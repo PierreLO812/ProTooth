@@ -427,8 +427,8 @@ namespace Etabli.Tests
         }
 
         // --------------------------------------------------------------
-        // T73 (m5, m7) : Boot.Save atomique (sans suppression prealable),
-        // DefaultRootDir avec Path.Combine, option --root.
+        // T73 (m5, m7, m9) : Boot.Save atomique (sans suppression prealable),
+        // DefaultRootDir avec Path.Combine, option --root, CenterScreen.
         // --------------------------------------------------------------
         private static void T73BootAndCliM5M7()
         {
@@ -437,16 +437,38 @@ namespace Etabli.Tests
             Boot.DataFolder = Path.Combine(dir, "d1");
             Boot.Save();
             Check(File.Exists(Boot.CfgPath), "T73 boot.cfg cree");
+            // m5 : Boot.Save ne doit jamais appeler File.Delete(CfgPath) avant Move/Replace
+            string storeSrc = File.ReadAllText(Path.Combine(FindRepo(), "src", "Store.cs"));
+            Check(!storeSrc.Contains("File.Delete(CfgPath)"), "T73 (m5) Boot.Save ne supprime pas CfgPath avant remplacement");
             // 2e ecriture atomique : boot.cfg existe et contient la nouvelle valeur
             Boot.DataFolder = Path.Combine(dir, "d2");
             Boot.Save();
             Check(File.Exists(Boot.CfgPath), "T73 boot.cfg existe apres 2e Save");
             string content = File.ReadAllText(Boot.CfgPath);
             Check(content.Contains("d2"), "T73 boot.cfg mis a jour");
-            // Verifie que DefaultRootDir utilise bien Path.Combine (pas de double separateur)
+            // m7 : DefaultRootDir utilise Path.Combine
+            string appInfoSrc = File.ReadAllText(Path.Combine(FindRepo(), "src", "AppInfo.cs"));
+            Check(appInfoSrc.Contains("Path.Combine("), "T73 (m7) AppInfo.DefaultRootDir utilise Path.Combine");
             string def = AppInfo.DefaultRootDir();
             Check(!def.Contains("\\\\") && def.EndsWith(AppInfo.DataFolderName, StringComparison.OrdinalIgnoreCase),
                 "T73 DefaultRootDir propre (" + def + ")");
+            // m7 : parsing --root (espaces, guillemets, dossier inexistant cree)
+            string spaced = Path.Combine(dir, "mon dossier espace");
+            CheckEq(spaced, Boot.ParseRootArg(new string[] { "--root", spaced }), "T73 --root avec espaces");
+            CheckEq(spaced, Boot.ParseRootArg(new string[] { "--root=\"" + spaced + "\"" }), "T73 --root= avec guillemets");
+            string newRoot = Path.Combine(dir, "sous dossier", "nouveau root");
+            Check(!Directory.Exists(newRoot), "T73 dossier inexistant avant ApplyRootArg");
+            Check(Boot.ApplyRootArg(new string[] { "--root", newRoot }), "T73 ApplyRootArg retourne true");
+            Check(Directory.Exists(newRoot), "T73 ApplyRootArg cree le dossier inexistant");
+            CheckEq(Path.GetFullPath(newRoot), Boot.RootDir, "T73 Boot.RootDir fixe par --root");
+            Check(!Boot.ApplyRootArg(new string[] { "--atelier" }), "T73 sans --root retourne false");
+
+            // m9 : LoginForm et PassphrasePrompt en CenterScreen (pas CenterParent sans parent)
+            AddUsers();
+            using (LoginForm lf = new LoginForm(false))
+                CheckEq(FormStartPosition.CenterScreen, lf.StartPosition, "T73 (m9) LoginForm.StartPosition == CenterScreen");
+            using (PassphrasePrompt pp = new PassphrasePrompt())
+                CheckEq(FormStartPosition.CenterScreen, pp.StartPosition, "T73 (m9) PassphrasePrompt.StartPosition == CenterScreen");
         }
     }
 }

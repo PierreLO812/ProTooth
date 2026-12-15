@@ -8,3 +8,5 @@ Ce document consigne, pour chaque défaut corrigé dans la v1.0.1, le test de no
 | B2 | T56 | `Echec de la configuration : Aucune session ouverte.` ; `25 produits (eu [0])` ; initiales perdues ; 2ᵉ `Finish` : `Un utilisateur existe déjà.` (`16 assertions, 6 échec`) | `T56 B2 Assistant complet : 9253 ms, echecs: 0` (`16 assertions, 0 échec`) |
 | B3 | T57 | `abandon etape 1..4 : aucun fichier dans dataDir (trouve: ...\data\key.etk)` (`5 assertions, 4 échec`) | `T57 B3 Coffre differe : 7788 ms, echecs: 0` (`16 assertions, 0 échec`) |
 | M7 | T66 | `phrase en MAJUSCULES + espaces doubles acceptee` ; `P2/P1 sans phrase (blob local)` ; `AesBox v2 (attendu [2], eu [1])` ; `chi2=17903.9` (`18 assertions, 6 échec`) | `T66 M7 Coffre par poste et crypto : 16923 ms, echecs: 0` (`21 assertions, 0 échec`) |
+| m5, m7, m9, m10 | T73 | `Boot.Save ne supprime pas CfgPath avant remplacement` ; `DefaultRootDir utilise Path.Combine` ; `LoginForm CenterScreen` ; `PassphrasePrompt CenterScreen` (`15 assertions, 4 échec`) | `T73 m5-m7 Boot et CLI : 476 ms, echecs: 0` (`15 assertions, 0 échec`) |
+

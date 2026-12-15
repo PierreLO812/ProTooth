@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Poste d'atelier (mode --atelier) : fenetre plein ecran minimaliste.
 // Scanner/taper un numero de travail, choisir l'operateur (PIN 4
 // chiffres), Démarrer / Pause / Terminer / Problème. N'ecrit jamais dans
@@ -16,7 +16,6 @@ namespace Etabli
     {
         private AtelierPairing _pair;
         private string _operatorId;
-        private string _operatorName;
         private TextBox _work;
         private Label _status;
 
@@ -173,7 +172,6 @@ namespace Etabli
                 b.Click += delegate
                 {
                     _operatorId = opId;
-                    _operatorName = op.Initials;
                     foreach (Control c in ops.Controls)
                     {
                         ((FlatButton)c).BaseBackColor = Theme.Primary;

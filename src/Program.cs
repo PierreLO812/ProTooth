@@ -20,17 +20,25 @@ namespace Etabli
             {
                 if (a == "--atelier") atelier = true;
             }
+            bool customRoot = Boot.ApplyRootArg(args);
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             CrashLog.Install();
             Boot.Load();
 
+            string mutexSuffix = "";
+            if (customRoot && !string.IsNullOrEmpty(Boot.RootDir))
+            {
+                mutexSuffix = "." + Store.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(
+                    Path.GetFullPath(Boot.RootDir).TrimEnd('\\', '/').ToLowerInvariant())).Substring(0, 12);
+            }
+
             if (atelier)
             {
                 // poste d'atelier : jamais le conteneur, jamais le coffre
                 bool atelierCreated;
-                using (Mutex mx = new Mutex(true, AppInfo.Mutex + ".Atelier", out atelierCreated))
+                using (Mutex mx = new Mutex(true, AppInfo.Mutex + ".Atelier" + mutexSuffix, out atelierCreated))
                 {
                     if (!atelierCreated)
                     {
@@ -44,7 +52,7 @@ namespace Etabli
             }
 
             bool createdNew;
-            using (Mutex mx = new Mutex(true, AppInfo.Mutex, out createdNew))
+            using (Mutex mx = new Mutex(true, AppInfo.Mutex + mutexSuffix, out createdNew))
             {
                 if (!createdNew)
                 {

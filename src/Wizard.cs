@@ -31,7 +31,7 @@ namespace Etabli
         {
             _lockMode = lockMode;
             Text = lockMode ? "Session verrouillée - " + AppInfo.ProductName : "Connexion - " + AppInfo.ProductName;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = false;
             MinimizeBox = false; MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -152,7 +152,7 @@ namespace Etabli
         public PassphrasePrompt()
         {
             Text = "Récupération - " + AppInfo.ProductName;
-            StartPosition = FormStartPosition.CenterParent;
+            StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = false;
             MinimizeBox = false; MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;

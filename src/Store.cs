@@ -91,9 +91,59 @@ namespace Etabli
             sb.AppendLine("datafolder=" + DataFolder);
             string tmp = CfgPath + ".tmp";
             File.WriteAllText(tmp, sb.ToString(), Encoding.UTF8);
-            File.Delete(CfgPath);
-            try { File.Move(tmp, CfgPath); }
-            catch { try { File.Copy(tmp, CfgPath, true); File.Delete(tmp); } catch { } }
+            if (File.Exists(CfgPath))
+            {
+                try { File.Replace(tmp, CfgPath, null); }
+                catch
+                {
+                    try { File.Copy(tmp, CfgPath, true); File.Delete(tmp); } catch { }
+                }
+            }
+            else
+            {
+                try { File.Move(tmp, CfgPath); }
+                catch { try { File.Copy(tmp, CfgPath, true); File.Delete(tmp); } catch { } }
+            }
+        }
+
+        // Parse --root <dossier> ou --root=<dossier> depuis les arguments CLI (m7).
+        public static string ParseRootArg(string[] args)
+        {
+            if (args == null) return "";
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i];
+                if (string.IsNullOrEmpty(a)) continue;
+                if (string.Equals(a, "--root", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    return CleanRootPath(args[i + 1]);
+                }
+                if (a.StartsWith("--root=", StringComparison.OrdinalIgnoreCase))
+                {
+                    return CleanRootPath(a.Substring(7));
+                }
+            }
+            return "";
+        }
+
+        private static string CleanRootPath(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string s = raw.Trim();
+            if (s.Length >= 2 && s[0] == '"' && s[s.Length - 1] == '"')
+                s = s.Substring(1, s.Length - 2).Trim();
+            return s;
+        }
+
+        // Applique --root si present, cree le dossier s'il n'existe pas.
+        public static bool ApplyRootArg(string[] args)
+        {
+            string r = ParseRootArg(args);
+            if (r.Length == 0) return false;
+            string full = Path.GetFullPath(r);
+            if (!Directory.Exists(full)) Directory.CreateDirectory(full);
+            RootDir = full;
+            return true;
         }
 
         // Diagnostic pur de l'etat de demarrage d'un dossier de donnees (B3).
