@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Connexion (compteur d'echecs, delai progressif), deverrouillage par
 // phrase de recuperation, assistant de premier lancement (fiche labo,
 // mot de passe maitre avec jauge, phrase de recuperation 12 mots
@@ -521,6 +521,12 @@ namespace Etabli
             return true;
         }
 
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            base.OnFormClosed(e);
+            if (!Done) Vault.DiscardPending();
+        }
+
         private void NextStep()
         {
             if (!StepValid()) return;
@@ -528,25 +534,24 @@ namespace Etabli
 
             if (_step == 0)
             {
-                // applique le dossier choisi, cree le coffre + phrase
-                string f = _folder.Text.Trim();
-                Boot.DataFolder = f;
-                Boot.Save();
-                Store.DataDir = f;
-                try
+                // Prepare la cle maitresse et la phrase EN MEMOIRE sans rien ecrire (B3).
+                if (string.IsNullOrEmpty(_passphrase))
                 {
-                    _passphrase = Vault.CreateNew(f);
+                    try
+                    {
+                        _passphrase = Vault.Prepare();
+                    }
+                    catch (Exception ex)
+                    {
+                        Ui.NotifyError("Impossible de préparer le coffre : " + ex.Message);
+                        return;
+                    }
+                    // deux mots au hasard pour la validation
+                    byte[] rnd = new byte[2];
+                    using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(rnd);
+                    _idx1 = rnd[0] % 6;
+                    do { _idx2 = (rnd[1] % 6) + 6; } while (_idx2 == _idx1);
                 }
-                catch (Exception ex)
-                {
-                    Ui.NotifyError("Impossible de créer le coffre : " + ex.Message);
-                    return;
-                }
-                // deux mots au hasard pour la validation
-                byte[] rnd = new byte[2];
-                using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(rnd);
-                _idx1 = rnd[0] % 6;
-                do { _idx2 = (rnd[1] % 6) + 6; } while (_idx2 == _idx1);
             }
             if (_step == 3 && _idx1 == _idx2)
             {
@@ -560,6 +565,7 @@ namespace Etabli
         {
             try
             {
+                string f = _folder.Text.Trim();
                 Store.Data.Settings.RaisonSociale = _rs.Text.Trim();
                 Store.Data.Settings.FormeJuridique = _forme.Text.Trim();
                 Store.Data.Settings.Siret = _siret.Text.Trim();
@@ -569,13 +575,35 @@ namespace Etabli
                 Store.Data.Settings.Telephone = _tel.Text.Trim();
                 Store.Data.Settings.Email = _email.Text.Trim();
                 Store.Data.Settings.DossierInbox = _inbox.Text.Trim();
-                Store.Data.Settings.TrialStartedAt = Clock.Today();
+                if (string.IsNullOrEmpty(Store.Data.Settings.TrialStartedAt))
+                    Store.Data.Settings.TrialStartedAt = Clock.Today();
 
-                User gerant = Store.CreateInitialUser(_login.Text.Trim(),
-                    _displayName.Text.Trim().Length > 0 ? _displayName.Text.Trim() : _login.Text.Trim(),
-                    _pass1.Text);
-                gerant.TechnicianInitials = _initials.Text.Trim().ToUpperInvariant();
-                if (_sample != null && _sample.Checked) Store.InstallSampleCatalog();
+                string init = _initials.Text.Trim().ToUpperInvariant();
+                User gerant = null;
+                if (Store.Data.Users.Count == 0)
+                {
+                    string login = _login.Text.Trim();
+                    string disp = _displayName.Text.Trim().Length > 0 ? _displayName.Text.Trim() : login;
+                    gerant = Store.CreateInitialUser(login, disp, _pass1.Text, init, false);
+                }
+                else
+                {
+                    foreach (User u in Store.Data.Users)
+                    {
+                        if (u.Role == "gerant") { gerant = u; break; }
+                    }
+                    if (gerant == null) gerant = Store.Data.Users[0];
+                    if (init.Length > 0) gerant.TechnicianInitials = init;
+                }
+                Store.CurrentUser = gerant;
+
+                if (_sample != null && _sample.Checked) Store.InstallSampleCatalog(false);
+
+                // Ecrit boot.cfg et key.etk uniquement maintenant, juste avant le premier Save() (B3).
+                Boot.DataFolder = f;
+                Boot.Save();
+                Store.DataDir = f;
+                if (Vault.HasPending) Vault.Commit(f);
 
                 LicenseState.Evaluate();
                 Store.Save();
@@ -586,7 +614,9 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.Error(this, "Echec de la configuration : " + ex.Message);
+                try { CrashLog.Write(ex); } catch { }
+                if (_next != null) _next.Enabled = true;
+                Ui.Error(this, "Échec de la configuration : " + ex.Message);
             }
         }
     }

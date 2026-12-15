@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -203,8 +203,14 @@ namespace Etabli
         }
 
         // ---------------- notifications ----------------
+        internal static bool SuppressDialogs = false;
+        internal static string LastNotifyMessage = "";
+        internal static string LastErrorMessage = "";
+
         public static void Notify(string message)
         {
+            LastNotifyMessage = message ?? "";
+            if (SuppressDialogs) return;
             Toast t = new Toast(message, Theme.Ok);
             t.Show();
         }
@@ -216,6 +222,8 @@ namespace Etabli
 
         public static void NotifyError(string message)
         {
+            LastErrorMessage = message ?? "";
+            if (SuppressDialogs) return;
             Toast t = new Toast(message, Theme.Danger);
             t.Show();
         }
@@ -223,12 +231,14 @@ namespace Etabli
         // ---------------- dialogues ----------------
         public static bool Confirm(IWin32Window owner, string title, string message)
         {
+            if (SuppressDialogs) return true;
             DialogResult r = MessageBox.Show(owner, message, title, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             return r == DialogResult.OK;
         }
 
         public static bool Confirm(IWin32Window owner, string title, string message, bool danger)
         {
+            if (SuppressDialogs) return true;
             MessageBoxIcon icon = danger ? MessageBoxIcon.Warning : MessageBoxIcon.Question;
             DialogResult r = MessageBox.Show(owner, message, title, MessageBoxButtons.OKCancel, icon, MessageBoxDefaultButton.Button2);
             return r == DialogResult.OK;
@@ -236,11 +246,15 @@ namespace Etabli
 
         public static void Info(IWin32Window owner, string message)
         {
+            LastNotifyMessage = message ?? "";
+            if (SuppressDialogs) return;
             MessageBox.Show(owner, message, "Établi", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         public static void Error(IWin32Window owner, string message)
         {
+            LastErrorMessage = message ?? "";
+            if (SuppressDialogs) return;
             MessageBox.Show(owner, message, "Établi", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 

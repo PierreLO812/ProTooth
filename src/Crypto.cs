@@ -1,4 +1,4 @@
-﻿// Crypto : chiffrement au repos, gestion de cle, mots de passe.
+// Crypto : chiffrement au repos, gestion de cle, mots de passe.
 // AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC), PBKDF2-HMAC-SHA256 (310 000 iterations),
 // DPAPI (CurrentUser) pour la cle maitresse + phrase de recuperation admin.
 using System;
@@ -233,23 +233,96 @@ namespace Etabli
         public static string KeyFilePath;
 
         private static byte[] _entropy;     // entropy DPAPI du cabinet
+        private static byte[] _pendingMaster;
+        private static string _pendingPassphrase;
+
+        public static bool HasPending { get { return _pendingMaster != null; } }
 
         public static string KeyPathFor(string dataDir)
         {
             return Path.Combine(dataDir, KeyFileName);
         }
 
-        // Nouveau coffre (première utilisation) : retourne la phrase de
-        // recuperation généré, a montrer une seule fois.
-        public static string CreateNew(string dataDir)
+        // Prepare un nouveau coffre EN MEMOIRE sans rien ecrire sur disque (B3).
+        // Retourne la phrase de recuperation a afficher a l'utilisateur.
+        public static string Prepare()
         {
             byte[] master = new byte[32];
             using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(master);
             string passphrase = GeneratePassphrase();
-            WriteKeyFile(dataDir, master, passphrase);
-            MasterKey = master;
+            _pendingMaster = master;
+            _pendingPassphrase = passphrase;
+            return passphrase;
+        }
+
+        // Ecrit key.etk a partir du coffre prepare en memoire, juste avant le premier Save().
+        public static void Commit(string dataDir)
+        {
+            if (_pendingMaster == null || string.IsNullOrEmpty(_pendingPassphrase))
+                throw new InvalidOperationException("Aucun coffre préparé en mémoire.");
+            if (!Directory.Exists(dataDir)) Directory.CreateDirectory(dataDir);
+            WriteKeyFile(dataDir, _pendingMaster, _pendingPassphrase);
+            MasterKey = _pendingMaster;
             Unlocked = true;
             UnlockedWithPassphrase = false;
+            _pendingMaster = null;
+            _pendingPassphrase = null;
+        }
+
+        public static void DiscardPending()
+        {
+            if (_pendingMaster != null) Array.Clear(_pendingMaster, 0, _pendingMaster.Length);
+            _pendingMaster = null;
+            _pendingPassphrase = null;
+        }
+
+        // Tente de lire la cle maitresse sans muter l'etat global du coffre (diagnostic de demarrage).
+        internal static byte[] TryPeekMasterKey(string dataDir)
+        {
+            string kp = KeyPathFor(dataDir);
+            if (!File.Exists(kp)) return null;
+            if (Unlocked && MasterKey != null && MasterKey.Length == 32 &&
+                !string.IsNullOrEmpty(KeyFilePath) &&
+                string.Equals(Path.GetFullPath(KeyFilePath), Path.GetFullPath(kp), StringComparison.OrdinalIgnoreCase))
+            {
+                return (byte[])MasterKey.Clone();
+            }
+            try
+            {
+                using (FileStream fs = new FileStream(kp, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (BinaryReader r = new BinaryReader(fs))
+                {
+                    byte[] magic = r.ReadBytes(5);
+                    if (magic.Length != 5 || magic[0] != 'E' || magic[1] != 'T' || magic[2] != 'K' || magic[3] != 'E' || magic[4] != 'Y') return null;
+                    byte ver = r.ReadByte();
+                    if (ver != 1) return null;
+                    byte[] entropy = r.ReadBytes(16);
+                    int dpapiLen = r.ReadInt32();
+                    if (dpapiLen < 0 || dpapiLen > 65536) return null;
+                    byte[] dpapi = r.ReadBytes(dpapiLen);
+                    r.ReadBytes(16);
+                    r.ReadInt32();
+                    int passBlobLen = r.ReadInt32();
+                    if (passBlobLen < 0 || passBlobLen > 65536) return null;
+                    r.ReadBytes(passBlobLen);
+                    int checkBlobLen = r.ReadInt32();
+                    if (checkBlobLen < 0 || checkBlobLen > 65536) return null;
+                    byte[] checkBlob = r.ReadBytes(checkBlobLen);
+                    if (checkBlob.Length != checkBlobLen) return null;
+                    byte[] master = ProtectedData.Unprotect(dpapi, entropy, DataProtectionScope.CurrentUser);
+                    if (!MasterCheckOk(master, checkBlob)) { Array.Clear(master, 0, master.Length); return null; }
+                    return master;
+                }
+            }
+            catch { return null; }
+        }
+
+        // Nouveau coffre (première utilisation) : retourne la phrase de
+        // recuperation généré, a montrer une seule fois.
+        public static string CreateNew(string dataDir)
+        {
+            string passphrase = Prepare();
+            Commit(dataDir);
             return passphrase;
         }
 

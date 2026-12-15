@@ -4495,6 +4495,8 @@ namespace Etabli.Tests
             Run("T53 RGPD", T53Rgpd);
             Run("T54 Import CSV", T54ImportCsv);
             Run("T55 B1 PasswordIssue", T55PasswordIssueB1);
+            Run("T56 B2 Assistant complet", T56WizardCompleteB2);
+            Run("T57 B3 Coffre differe", T57VaultDeferredB3);
         }
     }
 }

@@ -95,6 +95,80 @@ namespace Etabli
             try { File.Move(tmp, CfgPath); }
             catch { try { File.Copy(tmp, CfgPath, true); File.Delete(tmp); } catch { } }
         }
+
+        // Diagnostic pur de l'etat de demarrage d'un dossier de donnees (B3).
+        public static BootStartupState StartupState(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return BootStartupState.Wizard;
+            string keyPath = Vault.KeyPathFor(dir);
+            string dbPath = Path.Combine(dir, AppInfo.ContainerFile);
+            bool hasKey = File.Exists(keyPath);
+            bool hasDb = File.Exists(dbPath);
+            if (!hasKey)
+            {
+                // Si un conteneur existe sans cle, ne jamais proposer l'assistant
+                // (qui risquerait d'ecraser des donnees existantes).
+                return hasDb ? BootStartupState.Unlock : BootStartupState.Wizard;
+            }
+            if (!hasDb)
+            {
+                // key.etk seul sans data.etdb : assistant interrompu avant Finish.
+                return BootStartupState.IncompleteInstall;
+            }
+            // Les deux existent : on verifie si le conteneur est lisible et sans utilisateur.
+            byte[] mk = Vault.TryPeekMasterKey(dir);
+            if (mk == null) return BootStartupState.Unlock;
+            try
+            {
+                int userCount;
+                if (Store.TryPeekUserCount(mk, dbPath, out userCount) && userCount == 0)
+                    return BootStartupState.IncompleteInstall;
+                return BootStartupState.Unlock;
+            }
+            finally
+            {
+                Array.Clear(mk, 0, mk.Length);
+            }
+        }
+
+        // Renomme key.etk (et un eventuel data.etdb vide) sans jamais supprimer (B3).
+        public static string ArchiveIncompleteKey(string dir)
+        {
+            string stamp = Clock.Now().ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            string keyPath = Vault.KeyPathFor(dir);
+            string archivedKey = "";
+            if (File.Exists(keyPath))
+            {
+                archivedKey = UniqueArchivePath(keyPath, ".inachevee-" + stamp);
+                File.Move(keyPath, archivedKey);
+            }
+            string dbPath = Path.Combine(dir, AppInfo.ContainerFile);
+            if (File.Exists(dbPath))
+            {
+                string archivedDb = UniqueArchivePath(dbPath, ".inachevee-" + stamp);
+                File.Move(dbPath, archivedDb);
+            }
+            return archivedKey;
+        }
+
+        private static string UniqueArchivePath(string path, string suffix)
+        {
+            string candidate = path + suffix;
+            int n = 2;
+            while (File.Exists(candidate))
+            {
+                candidate = path + suffix + "-" + n;
+                n++;
+            }
+            return candidate;
+        }
+    }
+
+    public enum BootStartupState
+    {
+        Wizard,
+        Unlock,
+        IncompleteInstall
     }
 
     // Le Store est 'partial' : chaque module ajoute ses methodes dans son
@@ -222,6 +296,24 @@ namespace Etabli
         }
 
         // ---------------- chargement / sauvegarde chiffres ----------------
+
+        internal static bool TryPeekUserCount(byte[] masterKey, string dbPath, out int userCount)
+        {
+            userCount = -1;
+            try
+            {
+                if (masterKey == null || masterKey.Length != 32 || !File.Exists(dbPath)) return false;
+                byte[] boxed = File.ReadAllBytes(dbPath);
+                byte[] plain;
+                if (!AesBox.TryDecrypt(masterKey, boxed, out plain)) return false;
+                string text = Encoding.UTF8.GetString(plain);
+                AppData d = FastJsonReader.Deserialize<AppData>(text);
+                if (d == null) return false;
+                userCount = d.Users != null ? d.Users.Count : 0;
+                return true;
+            }
+            catch { return false; }
+        }
 
         public static void Load()
         {
@@ -728,6 +820,11 @@ namespace Etabli
         // EnsureCan car aucune session n existe encore.
         public static User CreateInitialUser(string login, string displayName, string password)
         {
+            return CreateInitialUser(login, displayName, password, "", true);
+        }
+
+        public static User CreateInitialUser(string login, string displayName, string password, string initials, bool saveNow)
+        {
             if (Data.Users.Count > 0) throw new Exception("Un utilisateur existe déjà.");
             if (string.IsNullOrEmpty(login) || login.Trim().Length < 2)
                 throw new Exception("Identifiant trop court (2 caractères minimum).");
@@ -739,11 +836,11 @@ namespace Etabli
             u.DisplayName = displayName != null && displayName.Length > 0 ? displayName : login.Trim();
             u.Role = "gerant";
             u.PasswordHash = HashPassword(password);
-            u.TechnicianInitials = "";
+            u.TechnicianInitials = initials != null ? initials.Trim().ToUpperInvariant() : "";
             u.CreatedAt = NowISO();
             Data.Users.Add(u);
             Audit("user.create", "user", u.Id, "Premier utilisateur \"" + u.Login + "\" (gérant) créé par l'assistant.");
-            Save();
+            if (saveNow) Save();
             return u;
         }
 

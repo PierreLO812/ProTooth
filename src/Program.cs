@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Point d'entree : mutex mono-instance, mode atelier (--atelier),
 // assistant de premier lancement, deverrouillage du coffre (DPAPI ou
 // phrase de recuperation), chargement du conteneur, licence, connexion,
@@ -55,8 +55,23 @@ namespace Etabli
 
                 Store.DataDir = Boot.DataFolder;
 
+                BootStartupState state = Boot.StartupState(Store.DataDir);
+                if (state == BootStartupState.IncompleteInstall)
+                {
+                    DialogResult r = MessageBox.Show(
+                        "Installation inachevée détectée dans :\n" + Store.DataDir + "\n\n" +
+                        "La clé de démarrage existante sera conservée sous un nom d'archive (aucune suppression) " +
+                        "puis l'assistant de premier lancement va redémarrer.\n\n" +
+                        "Souhaitez-vous recommencer l'assistant ?",
+                        AppInfo.ProductName + " — Installation inachevée",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    if (r != DialogResult.Yes) return;
+                    Boot.ArchiveIncompleteKey(Store.DataDir);
+                    state = BootStartupState.Wizard;
+                }
+
                 // premier lancement : assistant (coffre + phrase + gerant)
-                if (!File.Exists(Vault.KeyPathFor(Store.DataDir)))
+                if (state == BootStartupState.Wizard)
                 {
                     using (FirstRunWizard wizard = new FirstRunWizard())
                     {
@@ -66,6 +81,15 @@ namespace Etabli
                 }
                 else
                 {
+                    if (!File.Exists(Vault.KeyPathFor(Store.DataDir)))
+                    {
+                        MessageBox.Show(
+                            "Des données chiffrées (" + AppInfo.ContainerFile + ") existent dans :\n" + Store.DataDir + "\n" +
+                            "mais le fichier de clé (" + AppInfo.KeyFile + ") est introuvable.\n\n" +
+                            "Restaurez " + AppInfo.KeyFile + " depuis une sauvegarde avant de relancer " + AppInfo.ProductName + ".",
+                            AppInfo.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
                     // deverrouillage : DPAPI du poste, sinon phrase de recuperation
                     if (!Vault.UnlockWithDpapi(Store.DataDir))
                     {

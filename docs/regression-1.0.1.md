@@ -5,3 +5,5 @@ Ce document consigne, pour chaque défaut corrigé dans la v1.0.1, le test de no
 | Défaut | Test | Sortie d'échec réelle (rouge sur 1.0.0) | Sortie de réussite (vert en 1.0.1) |
 |---|---|---|---|
 | B1 | T55 | `ECHEC: T55 PasswordIssue(Fictif-Labo-2026!) non null` ; `EXCEPTION: System.NullReferenceException` dans `Etabli.FirstRunWizard.UpdateStrength()` (`15 assertions, 7 échec`) | `T55 B1 PasswordIssue : 12886 ms, echecs: 0` (`25 assertions, 0 échec`) |
+| B2 | T56 | `Echec de la configuration : Aucune session ouverte.` ; `25 produits (eu [0])` ; initiales perdues ; 2ᵉ `Finish` : `Un utilisateur existe déjà.` (`16 assertions, 6 échec`) | `T56 B2 Assistant complet : 9253 ms, echecs: 0` (`16 assertions, 0 échec`) |
+| B3 | T57 | `abandon etape 1..4 : aucun fichier dans dataDir (trouve: ...\data\key.etk)` (`5 assertions, 4 échec`) | `T57 B3 Coffre differe : 7788 ms, echecs: 0` (`16 assertions, 0 échec`) |

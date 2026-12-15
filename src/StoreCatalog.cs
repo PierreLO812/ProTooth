@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Catalogue, tarifs par client, paliers de remise, kits et modeles d'etapes
 // (M4). Import/export CSV (separateur ;, UTF-8 BOM, decimales a virgule).
 // Les prix sont des listes locales saisies par le laboratoire.
@@ -244,13 +244,22 @@ namespace Etabli
 
         public static void InstallSampleCatalog()
         {
+            InstallSampleCatalog(true);
+        }
+
+        internal static void InstallSampleCatalog(bool saveNow)
+        {
             EnsureCan("settings.write");
             foreach (Produit p in SampleCatalog())
             {
-                if (FindProduitByCode(p.Code) == null) SaveProduit(p);
+                if (FindProduitByCode(p.Code) == null)
+                {
+                    if (string.IsNullOrEmpty(p.Id)) p.Id = NewId();
+                    Data.Produits.Add(p);
+                }
             }
             Audit("catalog.sample", "labo", "", "Catalogue d'exemple installé (prix à 0 EUR, à renseigner).");
-            Save();
+            if (saveNow) Save();
         }
     }
 }
