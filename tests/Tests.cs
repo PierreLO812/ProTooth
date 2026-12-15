@@ -4502,6 +4502,7 @@ namespace Etabli.Tests
             Run("T57 B3 Coffre differe", T57VaultDeferredB3);
             Run("T58 B4 PDF octal WinAnsi", T58PdfOctalEncodingB4);
             Run("T66 M7 Coffre par poste et crypto", T66VaultStationKeyM7);
+            Run("T69 M10 Declaration MDR et pagination", T69MdrDeclarationWrapM10);
             Run("T73 m5-m7 Boot et CLI", T73BootAndCliM5M7);
         }
     }

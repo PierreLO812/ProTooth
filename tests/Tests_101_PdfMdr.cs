@@ -256,5 +256,199 @@ namespace Etabli.Tests
             Check(!wrongDecoded.Contains("Élodie"),
                 "T58 (c) test negatif : le decodeur decimal ne retrouve pas Élodie");
         }
+
+        // Enregistreur d'appels DocCanvas pour verifier retour a la ligne,
+        // non-depassement, pagination et absence de chevauchement vertical.
+        private class RecordedText
+        {
+            public int Page;
+            public float X, Y, W, SizePt;
+            public bool Bold;
+            public string Text;
+        }
+
+        private class RecordingDocCanvas : DocCanvas
+        {
+            public List<RecordedText> Calls = new List<RecordedText>();
+            public RecordingDocCanvas(float w, float h)
+            {
+                WidthMm = w;
+                HeightMm = h;
+                _page = 1;
+                PageCount = 1;
+            }
+            public override void Text(float xMm, float yMm, float wMm, string font,
+                float sizePt, bool bold, int align, string text)
+            {
+                Calls.Add(new RecordedText
+                {
+                    Page = _page,
+                    X = xMm,
+                    Y = yMm,
+                    W = wMm,
+                    SizePt = sizePt,
+                    Bold = bold,
+                    Text = text ?? ""
+                });
+            }
+            public override void Line(float x1, float y1, float x2, float y2, float widthPt) { }
+            public override void Rect(float xMm, float yMm, float wMm, float hMm, bool fill) { }
+            public override void Image(byte[] jpeg, float xMm, float yMm, float wMm, float hMm) { }
+            public override void NewPage()
+            {
+                _page++;
+                PageCount++;
+            }
+            public override byte[] ToBytes() { return new byte[0]; }
+        }
+
+        // --------------------------------------------------------------
+        // T69 (M10) : Declaration MDR — retour a la ligne, pagination,
+        // lieu et date de fabrication, caracteristiques obligatoires.
+        // --------------------------------------------------------------
+        private static void T69MdrDeclarationWrapM10()
+        {
+            Client cl = StdSetup();
+            Patient pat = Store.SavePatient(new Patient { ClientId = cl.Id, Nom = "Durand", Prenom = "Élise", Initiales = "ÉD" });
+            Prescripteur pr = Store.SavePrescripteur(new Prescripteur { ClientId = cl.Id, Nom = "Dr Martin", Rpps = "10001234567" });
+            Produit prod = AddProduit("P69", "Couronne zircone multicouche haute translucidité", 12000, true, false, 48, "dent");
+
+            // 12 materiaux pour declencher la pagination (2 pages)
+            List<Materiau> mats = new List<Materiau>();
+            List<Lot> lots = new List<Lot>();
+            for (int i = 1; i <= 12; i++)
+            {
+                Materiau m = AddMateriau("Matériau biocompatible zircone céramique n°" + i + " translucide", "REF-M69-" + i, true);
+                m.Fabricant = "Fabricant Européen Médical SA";
+                m.UdiDi = "03760000000" + i.ToString("00", CultureInfo.InvariantCulture);
+                Store.SaveMateriau(m);
+                mats.Add(m);
+                lots.Add(AddLot(m, "LOT69-" + i.ToString("00", CultureInfo.InvariantCulture), "2028-01-01", 5000));
+            }
+
+            // Travail SANS instructions saisies : Caracteristiques doit etre pre-rempli depuis les lignes
+            List<LigneTravail> lignes = new List<LigneTravail>();
+            lignes.Add(new LigneTravail
+            {
+                ProduitId = prod.Id,
+                Designation = prod.Libelle,
+                Dents = "11, 21",
+                Teinte = "A2",
+                Materiau = mats[0].Libelle,
+                Quantite = 2,
+                PrixHtCents = prod.PrixHtCents,
+                TvaBp = prod.TvaBp,
+                RegimeTva = prod.RegimeTva
+            });
+            Travail tr = Store.CreateWork(cl.Id, pat.Id, pr.Id, lignes, FixedNow, "", "manuel");
+            string lineId = Store.LinesFor(tr.Id)[0].Id;
+            for (int i = 0; i < lots.Count; i++)
+                Store.UseLot(tr.Id, lineId, lots[i].Id, 100, "");
+
+            // Texte de conformite de > 400 caracteres
+            string longText =
+                "Le fabricant soussigné déclare solennellement que le dispositif médical sur mesure mentionné ci-dessus " +
+                "est destiné à l'usage exclusif d'un patient identifié par sa prescription nominative, et qu'il satisfait " +
+                "aux exigences générales de sécurité et de performance énoncées à l'Annexe I du règlement (UE) 2017/745. " +
+                "Les éventuelles exigences non satisfaites en totalité ainsi que leurs motifs cliniques sont détaillés ci-après. " +
+                "La présente déclaration est établie conformément à l'Annexe XIII dudit règlement et conservée dix ans.";
+            Check(longText.Length > 400, "T69 texte de test > 400 caracteres (" + longText.Length + ")");
+            Store.Data.Settings.DeclarationTexte = longText;
+
+            Declaration prep = Store.GenerateDeclaration(tr.Id, "Aucune réserve clinique particulière à signaler sur la teinte et l'occlusion.");
+            Check(!string.IsNullOrEmpty(prep.Instantane.Caracteristiques) &&
+                  prep.Instantane.Caracteristiques.Contains("Couronne zircone") &&
+                  prep.Instantane.Caracteristiques.Contains("A2"),
+                "T69 Caracteristiques pre-remplies depuis les lignes meme sans instructions");
+            CheckEq("2", prep.Instantane.Quantite, "T69 Quantite = 2 unites");
+
+            // SignDeclaration refuse si Caracteristiques vide
+            Declaration emptyCarac = Store.GenerateDeclaration(tr.Id, "");
+            emptyCarac.Instantane.Caracteristiques = "   ";
+            CheckThrowsMsg(delegate { Store.SignDeclaration(emptyCarac, _uGerant); },
+                "Renseignez les caractéristiques prescrites",
+                "T69 SignDeclaration refuse si Caracteristiques vide");
+
+            // Signature valide
+            Declaration decl = Store.SignDeclaration(prep, _uGerant);
+
+            // Rendu sur RecordingDocCanvas
+            RecordingDocCanvas rec = new RecordingDocCanvas(210, 297);
+            MdrDocs.WriteDeclaration(decl, tr, rec);
+
+            // 1) Aucune ligne emise ne depasse sa zone de largeur wMm
+            int overflowCount = 0;
+            string firstOverflow = "";
+            foreach (RecordedText rt in rec.Calls)
+            {
+                if (string.IsNullOrEmpty(rt.Text)) continue;
+                float actualMm = PdfCanvas.TextWidthPt(rt.Text, rt.SizePt, rt.Bold) / DocCanvas.MmPerPoint;
+                if (actualMm > rt.W + 1.0f)
+                {
+                    overflowCount++;
+                    if (firstOverflow.Length == 0)
+                        firstOverflow = actualMm.ToString("0.0", CultureInfo.InvariantCulture) + "mm > " +
+                            rt.W.ToString("0.0", CultureInfo.InvariantCulture) + "mm : \"" +
+                            (rt.Text.Length > 50 ? rt.Text.Substring(0, 50) + "..." : rt.Text) + "\"";
+                }
+            }
+            Check(overflowCount == 0, "T69 aucune ligne ne depasse sa largeur (" + overflowCount + " debordements, ex: " + firstOverflow + ")");
+
+            // 2) Contenu integral du texte de 400+ caracteres retrouve en concatenant les lignes
+            StringBuilder allText = new StringBuilder();
+            foreach (RecordedText rt in rec.Calls)
+            {
+                if (!string.IsNullOrEmpty(rt.Text)) allText.Append(rt.Text).Append(' ');
+            }
+            string joined = allText.ToString();
+            while (joined.Contains("  ")) joined = joined.Replace("  ", " ");
+            Check(joined.Contains("solennellement") && joined.Contains("Annexe I") &&
+                  joined.Contains("Annexe XIII") && joined.Contains("conservée dix ans."),
+                "T69 contenu integral du texte de 400 caracteres retrouve sans troncature");
+            Check(joined.Contains("Texte fourni à titre d'aide"), "T69 mention aide conservee");
+
+            // 3) Lieu ET date de fabrication (", le 10/03/2026")
+            Check(joined.Contains(", le 10/03/2026"),
+                "T69 lieu et date de fabrication presents (', le 10/03/2026')");
+
+            // 4) Pagination : 12 materiaux -> >= 2 pages, aucune coordonnee Y > 289, aucun chevauchement vertical
+            Check(rec.PageCount >= 2, "T69 declaration avec 12 materiaux paginee sur >= 2 pages (eu " + rec.PageCount + ")");
+            bool anyOutOfPage = false;
+            int overlapCount = 0;
+            string firstOverlap = "";
+            for (int a = 0; a < rec.Calls.Count; a++)
+            {
+                RecordedText ra = rec.Calls[a];
+                if (string.IsNullOrEmpty(ra.Text)) continue;
+                if (ra.Y > 290f || ra.Y < 5f) anyOutOfPage = true;
+                for (int b = a + 1; b < rec.Calls.Count; b++)
+                {
+                    RecordedText rb = rec.Calls[b];
+                    if (rb.Page != ra.Page || string.IsNullOrEmpty(rb.Text)) continue;
+                    // Intervalles X qui se recouvrent ?
+                    bool xOverlap = ra.X < rb.X + rb.W - 0.5f && rb.X < ra.X + ra.W - 0.5f;
+                    if (!xOverlap) continue;
+                    float minGap = Math.Min(ra.SizePt, rb.SizePt) / DocCanvas.MmPerPoint * 0.85f;
+                    if (Math.Abs(ra.Y - rb.Y) < minGap)
+                    {
+                        overlapCount++;
+                        if (firstOverlap.Length == 0)
+                            firstOverlap = "p" + ra.Page + " y=" + ra.Y.ToString("0.0", CultureInfo.InvariantCulture) +
+                                " vs " + rb.Y.ToString("0.0", CultureInfo.InvariantCulture) + " (\"" + ra.Text + "\" / \"" + rb.Text + "\")";
+                    }
+                }
+            }
+            Check(!anyOutOfPage, "T69 aucune ligne hors page (Y dans [5, 290])");
+            Check(overlapCount == 0, "T69 aucun chevauchement vertical (" + overlapCount + ", ex: " + firstOverlap + ")");
+
+            // 5) Octets PDF reels : accents corrects (B4) et >= 2 pages dans le PDF
+            byte[] realPdf = MdrDocs.DeclarationPdf(decl, tr);
+            string pdfDecoded = DecodePdfOctalWinAnsi(realPdf);
+            Check(pdfDecoded.Contains("DÉCLARATION DE CONFORMITÉ"), "T69 PDF reel contient accents valides");
+            Check(pdfDecoded.Contains("conservée dix ans."), "T69 PDF reel contient la fin du texte long");
+            Check(Encoding.ASCII.GetString(realPdf).Contains("/Count " + rec.PageCount),
+                "T69 PDF reel contient /Count " + rec.PageCount);
+        }
     }
 }
+

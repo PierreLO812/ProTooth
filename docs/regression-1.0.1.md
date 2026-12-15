@@ -10,5 +10,7 @@ Ce document consigne, pour chaque défaut corrigé dans la v1.0.1, le test de no
 | M7 | T66 | `phrase en MAJUSCULES + espaces doubles acceptee` ; `P2/P1 sans phrase (blob local)` ; `AesBox v2 (attendu [2], eu [1])` ; `chi2=17903.9` (`18 assertions, 6 échec`) | `T66 M7 Coffre par poste et crypto : 16923 ms, echecs: 0` (`21 assertions, 0 échec`) |
 | m5, m7, m9, m10 | T73 | `Boot.Save ne supprime pas CfgPath avant remplacement` ; `DefaultRootDir utilise Path.Combine` ; `LoginForm CenterScreen` ; `PassphrasePrompt CenterScreen` (`15 assertions, 4 échec`) | `T73 m5-m7 Boot et CLI : 476 ms, echecs: 0` (`15 assertions, 0 échec`) |
 | B4 | T58 | `octets bruts contiennent (\351) Tj pour 'é'` ; `table cp1252` (32 caractères) ; `DeclarationPdf contient DÉCLARATION DE CONFORMITÉ` (`84 assertions, 83 échec`) | `T58 B4 PDF octal WinAnsi : 1124 ms, echecs: 0` (`87 assertions, 0 échec`) |
+| M10 | T69 | `Caracteristiques pre-remplies depuis les lignes` ; `SignDeclaration refuse si Caracteristiques vide (aucune exception levee)` ; débordement de largeur et absence de pagination (`5 assertions, 3 échec`) | `T69 M10 Declaration MDR et pagination : 2000 ms, echecs: 0` (`14 assertions, 0 échec`) |
+
 
 
