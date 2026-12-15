@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // tests/Tests.cs — suite d'acceptation autonome (spec §10) : mini-framework
 // d'assertions sans dependance externe, code de sortie non nul en cas
 // d'echec, ligne finale "N assertions, 0 échec".
@@ -24,7 +24,7 @@ using System.Windows.Forms;
 
 namespace Etabli.Tests
 {
-    public static class Tests
+    public static partial class Tests
     {
         // --------------------------------------------------------------
         // Mini-framework
@@ -186,7 +186,7 @@ namespace Etabli.Tests
             string dir = Environment.CurrentDirectory;
             for (int i = 0; i < 8; i++)
             {
-                if (File.Exists(Path.Combine(dir, "PROMPT_V1.md")) && Directory.Exists(Path.Combine(dir, "src"))) return dir;
+                if ((File.Exists(Path.Combine(dir, "build.cmd")) || File.Exists(Path.Combine(dir, "PROMPT_V1.md"))) && Directory.Exists(Path.Combine(dir, "src"))) return dir;
                 DirectoryInfo parent = Directory.GetParent(dir);
                 if (parent == null) break;
                 dir = parent.FullName;
