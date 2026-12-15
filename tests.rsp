@@ -68,3 +68,5 @@ src\WorkForm.cs
 src\WorkUi.cs
 tests\Tests.cs
 tests\Tests_101_BootVault.cs
+tests\Tests_101_PdfMdr.cs
+

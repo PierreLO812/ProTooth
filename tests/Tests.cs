@@ -369,7 +369,9 @@ namespace Etabli.Tests
         // --------------------------------------------------------------
         private static string ExtractPdfText(byte[] pdf)
         {
-            string all = Encoding.GetEncoding(1252).GetString(pdf);
+            // 1.0.1 : B4 — decodage octal WinAnsi (cp1252) correct pour 128..255
+            Encoding cp1252 = Encoding.GetEncoding(1252);
+            string all = cp1252.GetString(pdf);
             StringBuilder sb = new StringBuilder();
             int i = 0;
             while (i < all.Length)
@@ -377,9 +379,9 @@ namespace Etabli.Tests
                 int open = all.IndexOf('(', i);
                 if (open < 0) break;
                 // marche AVANT depuis la parenthese ouvrante : les parentheses
-                // internes sont echappees \( \) et les octets >= 128 codent \ddd
+                // internes sont echappees \( \) et les octets >= 128 codent \ddd octal
                 int j = open + 1;
-                StringBuilder tok = new StringBuilder();
+                List<byte> tokBytes = new List<byte>();
                 bool closed = false;
                 while (j < all.Length)
                 {
@@ -399,22 +401,23 @@ namespace Etabli.Tests
                                 k++;
                             }
                             j++;
-                            tok.Append((char)oct);
+                            tokBytes.Add((byte)(oct & 0xFF));
                             continue;
                         }
-                        tok.Append(n);
+                        tokBytes.Add((byte)(n & 0xFF));
                         j += 2;
                         continue;
                     }
                     if (ch == ')') { closed = true; j++; break; }
-                    tok.Append(ch);
+                    byte[] rawCh = cp1252.GetBytes(new char[] { ch });
+                    foreach (byte rb in rawCh) tokBytes.Add(rb);
                     j++;
                 }
                 if (!closed) break;
                 // seuls les jetons de texte ") Tj" comptent (titre, dictionnaires ignores)
                 if (j + 3 <= all.Length && all[j] == ' ' && all[j + 1] == 'T' && all[j + 2] == 'j')
                 {
-                    sb.Append(tok.ToString()).Append('\n');
+                    sb.Append(cp1252.GetString(tokBytes.ToArray())).Append('\n');
                 }
                 i = j;
             }
@@ -4497,6 +4500,7 @@ namespace Etabli.Tests
             Run("T55 B1 PasswordIssue", T55PasswordIssueB1);
             Run("T56 B2 Assistant complet", T56WizardCompleteB2);
             Run("T57 B3 Coffre differe", T57VaultDeferredB3);
+            Run("T58 B4 PDF octal WinAnsi", T58PdfOctalEncodingB4);
             Run("T66 M7 Coffre par poste et crypto", T66VaultStationKeyM7);
             Run("T73 m5-m7 Boot et CLI", T73BootAndCliM5M7);
         }

@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Impression et PDF (spec §8.4) : UNE API de dessin en millimetres
 // (Text, Line, Rect, Image, NewPage) avec DEUX rendus : PdfCanvas (PDF
 // Helvetica WinAnsi, table de largeurs integree, rectangles, JPEG
@@ -127,7 +127,7 @@ namespace Etabli
                 case '\u0153': return 156;
                 case '\u0160': return 138;
                 case '\u0161': return 154;
-                case '\u0178': return 158;
+                case '\u0178': return 159;
                 case '\u017D': return 142;
                 case '\u017E': return 158;
                 default: return -1;
@@ -166,7 +166,7 @@ namespace Etabli
                 else
                 {
                     int b = WinAnsiByte(c);
-                    if (b >= 128) sb.Append("\\").Append(b.ToString("000", CultureInfo.InvariantCulture));
+                    if (b >= 128) sb.Append('\\').Append(Convert.ToString(b, 8).PadLeft(3, '0'));
                     else sb.Append(c);
                 }
             }
