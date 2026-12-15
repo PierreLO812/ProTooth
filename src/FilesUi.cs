@@ -1,0 +1,465 @@
+﻿// Établi — AGPL-3.0
+// Fichiers : boite de reception des scans (dossier surveille) et panneau
+// des pieces jointes d'un travail (imports chiffres, versionnes, exports
+// CAO en clair avertis, visionneuse 3D).
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+
+namespace Etabli
+{
+    // ------------------------------------------------------------------
+    // Page Reception : fichiers deposés par le scanner / mail / cle USB
+    // dans le dossier surveille. Import chiffre puis deplacement vers
+    // _importes (ou suppression) selon le reglage ; jamais de suppression
+    // avant un import verifie.
+    // ------------------------------------------------------------------
+    public class ReceptionPage : UserControl
+    {
+        private DataGridView _grid;
+        private Label _hint;
+        private List<string> _paths = new List<string>();
+        private Timer _timer;
+
+        public event Action<Travail> OpenWork;
+        public Action<string> RequestQuickEntry;   // pre-remplit la saisie rapide
+
+        public ReceptionPage()
+        {
+            Dock = DockStyle.Fill;
+            BackColor = Theme.Bg;
+
+            Panel top = new Panel();
+            top.Dock = DockStyle.Top;
+            top.Height = 52;
+            top.BackColor = Theme.Panel;
+            Controls.Add(top);
+
+            Label title = Ui.Caption("Réception des scans", true, 14f);
+            title.Location = new Point(16, 8);
+            top.Controls.Add(title);
+
+            _hint = Ui.Muted("");
+            _hint.Location = new Point(16, 30);
+            top.Controls.Add(_hint);
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Bottom;
+            bar.Height = 48;
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.Padding = new Padding(8);
+            bar.BackColor = Theme.Bg;
+            Controls.Add(bar);
+
+            FlatButton create = FlatButton.PrimaryBtn("Créer un travail depuis ce fichier");
+            create.Click += delegate { CreateFromSelected(); };
+            FlatButton attach = FlatButton.SecondaryBtn("Associer à un travail…");
+            attach.Click += delegate { AttachSelected(); };
+            FlatButton refresh = FlatButton.GhostBtn("Actualiser (F5)");
+            refresh.Click += delegate { RefreshData(); };
+            bar.Controls.Add(create);
+            bar.Controls.Add(attach);
+            bar.Controls.Add(refresh);
+
+            _grid = new DataGridView();
+            UiGrid.Setup(_grid);
+            _grid.Dock = DockStyle.Fill;
+            _grid.Columns.Add("f", "Fichier");
+            _grid.Columns.Add("t", "Taille");
+            _grid.Columns.Add("d", "Déposé le");
+            _grid.Columns.Add("s", "État");
+            _grid.CellDoubleClick += delegate { CreateFromSelected(); };
+            Controls.Add(_grid);
+            _grid.BringToFront();
+
+            _timer = new Timer();
+            _timer.Interval = 15000;
+            _timer.Tick += delegate { if (Visible) RefreshData(); };
+            _timer.Start();
+
+            RefreshData();
+        }
+
+        public void RefreshData()
+        {
+            _paths.Clear();
+            _grid.Rows.Clear();
+            string inbox = Store.Data != null && Store.Data.Settings != null ? Store.Data.Settings.DossierInbox : "";
+            if (inbox.Length == 0 || !Directory.Exists(inbox))
+            {
+                _hint.Text = "Dossier surveillé : non configuré (Paramètres › Laboratoire › Dossier inbox).";
+                return;
+            }
+            _hint.Text = "Dossier surveillé : " + inbox;
+            string[] files;
+            try { files = Directory.GetFiles(inbox); }
+            catch { return; }
+            foreach (string p in files)
+            {
+                // fichier encore en cours d'ecriture par le scanner : on
+                // reessaiera au prochain passage, jamais d'import partiel.
+                try
+                {
+                    using (FileStream fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write))
+                    {
+                        if (fs.Length == 0) continue;
+                    }
+                }
+                catch { continue; }
+                _paths.Add(p);
+                FileInfo fi = new FileInfo(p);
+                _grid.Rows.Add(Path.GetFileName(p), HumanSize(fi.Length), fi.LastWriteTime.ToString("dd/MM/yyyy HH:mm"), "");
+            }
+        }
+
+        private string SelectedPath()
+        {
+            if (_grid.CurrentRow == null) { Ui.NotifyError("Sélectionnez un fichier."); return null; }
+            return _paths[_grid.CurrentRow.Index];
+        }
+
+        private void CreateFromSelected()
+        {
+            string p = SelectedPath();
+            if (p == null) return;
+            if (RequestQuickEntry != null)
+                RequestQuickEntry(Path.GetFileNameWithoutExtension(p));
+        }
+
+        private void AttachSelected()
+        {
+            string p = SelectedPath();
+            if (p == null) return;
+            Travail t = WorkPickerDialog.Pick(this);
+            if (t == null) return;
+            try
+            {
+                FichierRef f = Store.ImportFile(p, t.Id, FileTypeOf(p), Path.GetFileName(p));
+                if (f == null) throw new Exception("Import refusé.");
+                MoveAfterImport(p);
+                Ui.Notify("Fichier importé et chiffré sur le travail " + t.Numero + ".");
+                if (OpenWork != null) OpenWork(t);
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+            RefreshData();
+        }
+
+        // L'import etant verifie (SHA-256 calcule a l'import), le fichier
+        // source peut etre deplace ou supprime selon le reglage.
+        private void MoveAfterImport(string path)
+        {
+            string mode = Store.Data.Settings.InboxMoveMode;
+            try
+            {
+                if (mode == "supprimer")
+                {
+                    File.Delete(path);
+                    return;
+                }
+            }
+            catch
+            {
+                // suppression impossible : on garde le fichier, aucun risque
+            }
+            try
+            {
+                string inbox = Store.Data.Settings.DossierInbox;
+                string dir = Path.Combine(inbox, "_importes");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                string target = Path.Combine(dir, Path.GetFileName(path));
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(path, target);
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError("Fichier importé, mais le déplacement vers _importes a échoué : " + ex.Message);
+            }
+        }
+
+        public static string FileTypeOf(string path)
+        {
+            string ext = (Path.GetExtension(path) ?? "").ToLowerInvariant();
+            if (ext == ".stl" || ext == ".ply" || ext == ".obj") return "scan";
+            if (ext == ".pdf") return "pdf";
+            if (ext == ".jpg" || ext == ".jpeg" || ext == ".png") return "photo";
+            return "autre";
+        }
+
+        public static string HumanSize(long bytes)
+        {
+            if (bytes >= 1024 * 1024) return (bytes / 1024.0 / 1024.0).ToString("0.0") + " Mo";
+            if (bytes >= 1024) return (bytes / 1024.0).ToString("0") + " Ko";
+            return bytes + " o";
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Petit dialogue de choix d'un travail (recherche par numero, client,
+    // patient). Reutilise par la reception et les imports CAO.
+    // ------------------------------------------------------------------
+    public class WorkPickerDialog : TvForm
+    {
+        private TextBox _search;
+        private DataGridView _grid;
+        private List<Travail> _results = new List<Travail>();
+        private Travail _picked;
+
+        public static Travail Pick(IWin32Window owner)
+        {
+            using (WorkPickerDialog dlg = new WorkPickerDialog())
+            {
+                if (dlg.ShowDialog(owner) == DialogResult.OK) return dlg._picked;
+                return null;
+            }
+        }
+
+        public WorkPickerDialog()
+        {
+            Text = "Choisir un travail";
+            StartPosition = FormStartPosition.CenterParent;
+            ShowInTaskbar = false;
+            MinimizeBox = false; MaximizeBox = false;
+            ClientSize = new Size(760, 480);
+            BackColor = Theme.Bg;
+            KeyPreview = true;
+
+            _search = Ui.Input();
+            _search.Dock = DockStyle.Top;
+            _search.TextChanged += delegate { RunSearch(); };
+            Controls.Add(_search);
+
+            _grid = new DataGridView();
+            UiGrid.Setup(_grid);
+            _grid.Dock = DockStyle.Fill;
+            _grid.Columns.Add("n", "N°");
+            _grid.Columns.Add("c", "Cabinet");
+            _grid.Columns.Add("p", "Patient");
+            _grid.Columns.Add("s", "Statut");
+            _grid.Columns.Add("d", "Livraison promise");
+            _grid.CellDoubleClick += delegate { Ok(); };
+            Controls.Add(_grid);
+            _grid.BringToFront();
+
+            FlowLayoutRow row = new FlowLayoutRow(this);
+            FlatButton ok = FlatButton.PrimaryBtn("Ouvrir");
+            ok.Click += delegate { Ok(); };
+            FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
+            cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            row.Add(cancel);
+            row.Add(ok);
+
+            KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
+            };
+            RunSearch();
+        }
+
+        private void RunSearch()
+        {
+            _results = Store.SearchWorks(_search.Text, 200);
+            _grid.Rows.Clear();
+            foreach (Travail t in _results)
+            {
+                Patient p = Store.GetPatient(t.PatientId);
+                _grid.Rows.Add(t.Numero, Store.ClientName(t.ClientId),
+                    p != null ? (p.Nom.Length > 0 ? p.Nom : p.Code) : "",
+                    UiGrid.StatusLabel(t.Statut), UiGrid.DateFr(t.DateLivraisonPromise));
+            }
+            if (_results.Count > 0 && _grid.Rows.Count > 0) _grid.CurrentCell = _grid.Rows[0].Cells[0];
+        }
+
+        private void Ok()
+        {
+            if (_grid.CurrentRow == null) return;
+            _picked = _results[_grid.CurrentRow.Index];
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Panneau des pieces jointes d'un travail.
+    // ------------------------------------------------------------------
+    public class WorkFilesPanel : UserControl
+    {
+        private string _travailId;
+        private DataGridView _grid;
+        private List<FichierRef> _files = new List<FichierRef>();
+
+        public WorkFilesPanel(string travailId)
+        {
+            _travailId = travailId;
+            Dock = DockStyle.Fill;
+            BackColor = Theme.Bg;
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 48;
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.Padding = new Padding(8);
+            bar.BackColor = Theme.Bg;
+            Controls.Add(bar);
+
+            Travail t = Store.GetTravail(travailId);
+            bool locked = t != null && (t.Statut == "livre" || t.Statut == "facture" || t.ArchiveAnnee != 0);
+
+            FlatButton add = FlatButton.PrimaryBtn("Ajouter un fichier…");
+            add.Enabled = !locked && Store.Can("files.write");
+            add.Click += delegate { AddFiles(); };
+            FlatButton view3d = FlatButton.SecondaryBtn("Visionneuse 3D");
+            view3d.Click += delegate { View3D(); };
+            FlatButton open = FlatButton.SecondaryBtn("Ouvrir (temporaire)");
+            open.Click += delegate { OpenSelected(); };
+            FlatButton cad = FlatButton.GhostBtn("Exporter pour la CAO…");
+            cad.Click += delegate { ExportCad(); };
+            FlatButton del = FlatButton.DangerBtn("Supprimer…");
+            del.Enabled = !locked && Store.Can("files.write");
+            del.Click += delegate { DeleteSelected(); };
+            bar.Controls.Add(add);
+            bar.Controls.Add(view3d);
+            bar.Controls.Add(open);
+            bar.Controls.Add(cad);
+            bar.Controls.Add(del);
+
+            _grid = new DataGridView();
+            UiGrid.Setup(_grid);
+            _grid.Dock = DockStyle.Fill;
+            _grid.Columns.Add("n", "Nom");
+            _grid.Columns.Add("t", "Type");
+            _grid.Columns.Add("v", "Version");
+            _grid.Columns.Add("s", "Taille");
+            _grid.Columns.Add("d", "Ajouté le");
+            _grid.Columns.Add("u", "Par");
+            Controls.Add(_grid);
+            _grid.BringToFront();
+
+            RefreshData();
+        }
+
+        public void RefreshData()
+        {
+            _files = Store.FilesFor(_travailId);
+            _grid.Rows.Clear();
+            foreach (FichierRef f in _files)
+            {
+                _grid.Rows.Add(f.Nom, f.Type, f.Version.ToString(), ReceptionPage.HumanSize(f.TailleOctets),
+                    UiGrid.DateFr(f.Utc), f.ParUser);
+                _grid.Rows[_grid.Rows.Count - 1].Tag = f;
+            }
+        }
+
+        private FichierRef Selected()
+        {
+            if (_grid.CurrentRow == null) { Ui.NotifyError("Sélectionnez un fichier."); return null; }
+            return (FichierRef)_grid.CurrentRow.Tag;
+        }
+
+        private void AddFiles()
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "Ajouter des fichiers au travail";
+                dlg.Multiselect = true;
+                dlg.Filter = "Tous les fichiers (*.*)|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                foreach (string p in dlg.FileNames)
+                {
+                    try
+                    {
+                        Store.ImportFile(p, _travailId, ReceptionPage.FileTypeOf(p), Path.GetFileName(p));
+                    }
+                    catch (Exception ex)
+                    {
+                        Ui.NotifyError(Path.GetFileName(p) + " : " + ex.Message);
+                    }
+                }
+                Ui.Notify("Import chiffré terminé.");
+            }
+            RefreshData();
+        }
+
+        private void View3D()
+        {
+            FichierRef f = Selected();
+            if (f == null) return;
+            string ext = (Path.GetExtension(f.Nom) ?? "").ToLowerInvariant();
+            if (ext != ".stl" && ext != ".ply" && ext != ".obj")
+            {
+                Ui.Notify("La visionneuse 3D n'ouvre que les fichiers STL, PLY et OBJ.");
+                return;
+            }
+            FichierRef prev = null;
+            foreach (FichierRef other in _files)
+            {
+                if (other.Id != f.Id && other.Nom == f.Nom && other.Version == f.Version - 1) prev = other;
+            }
+            ScanViewerForm v = new ScanViewerForm(f, prev);
+            v.Show(this);
+        }
+
+        private void OpenSelected()
+        {
+            FichierRef f = Selected();
+            if (f == null) return;
+            try
+            {
+                Shell.Open(Store.MaterializeFile(f));
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+        }
+
+        // Export CAO : copie en clair des fichiers choisis vers un dossier
+        // designe par l'utilisateur, avec avertissement.
+        private void ExportCad()
+        {
+            FichierRef f = Selected();
+            if (f == null) return;
+            if (!Ui.Confirm(this, "Exporter en clair ?", "Les fichiers seront copiés NON CHIFFRÉS dans le dossier choisi.\n" +
+                "Pensez à les supprimer après usage.", true)) return;
+            using (FolderBrowserDialog dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "Dossier d'export CAO (contenu non chiffré)";
+                if (dlg.ShowDialog() != DialogResult.OK) return;
+                try
+                {
+                    string tmp = Store.MaterializeFile(f);
+                    string target = Path.Combine(dlg.SelectedPath, f.Nom);
+                    if (File.Exists(target)) File.Delete(target);
+                    File.Copy(tmp, target);
+                    Ui.Notify("Fichier exporté (non chiffré) : " + target);
+                    Shell.Open(dlg.SelectedPath);
+                }
+                catch (Exception ex)
+                {
+                    Ui.NotifyError(ex.Message);
+                }
+            }
+        }
+
+        private void DeleteSelected()
+        {
+            FichierRef f = Selected();
+            if (f == null) return;
+            if (!Ui.Confirm(this, "Supprimer la pièce ?", "Le fichier sera définitivement supprimé du dossier MDR si la durée de conservation est écoulée ; sinon la suppression est refusée.", true)) return;
+            try
+            {
+                Store.DeleteFile(f, "suppression demandée depuis la fiche travail");
+                Ui.Notify("Pièce supprimée.");
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+            RefreshData();
+        }
+    }
+}

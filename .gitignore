@@ -1,0 +1,13 @@
+dist/
+*.exe
+*.pdb
+*.tmp
+*.dll
+uicheck.dll
+reference-toothvibe/
+private-tools/
+PROMPT_V1.md
+api-index.txt
+tests-output.txt
+tests-final.txt
+tools/smoke-last.txt

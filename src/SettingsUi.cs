@@ -1,0 +1,1080 @@
+﻿// Établi — AGPL-3.0
+// Parametres : laboratoire, utilisateurs, sauvegardes, licence, journal
+// d'audit, RGPD, archives, import de reprise, a propos.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+
+namespace Etabli
+{
+    public class SettingsPage : UserControl
+    {
+        private TabControl _tabs;
+        private Dictionary<string, TextBox> _lab = new Dictionary<string, TextBox>();
+        private DataGridView _usersGrid, _auditGrid, _backupsGrid, _sitesGrid;
+        private List<User> _userList = new List<User>();
+        private List<BackupInfo> _backupList = new List<BackupInfo>();
+        private TextBox _auditFilter;
+        private Label _labSaved;
+
+        public SettingsPage()
+        {
+            Dock = DockStyle.Fill;
+            BackColor = Theme.Bg;
+
+            Panel top = new Panel();
+            top.Dock = DockStyle.Top;
+            top.Height = 52;
+            top.BackColor = Theme.Panel;
+            Controls.Add(top);
+            Label title = Ui.Caption("Paramètres", true, 14f);
+            title.Location = new Point(16, 8);
+            top.Controls.Add(title);
+            _labSaved = Ui.Muted("");
+            _labSaved.Location = new Point(200, 12);
+            top.Controls.Add(_labSaved);
+
+            _tabs = new TabControl();
+            _tabs.Dock = DockStyle.Fill;
+            _tabs.Font = new Font("Segoe UI", 9.5f);
+            Controls.Add(_tabs);
+
+            BuildLabTab();
+            BuildUsersTab();
+            BuildBackupTab();
+            BuildLicenseTab();
+            BuildAuditTab();
+            BuildRgpdTab();
+            BuildArchiveTab();
+            BuildImportTab();
+            BuildAtelierTab();
+            BuildAboutTab();
+
+            RefreshData();
+        }
+
+        // ---------------- laboratoire ----------------
+
+        private void BuildLabTab()
+        {
+            TabPage tp = new TabPage("Laboratoire");
+            _tabs.TabPages.Add(tp);
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.AutoScroll = true;
+            body.Padding = new Padding(20);
+            tp.Controls.Add(body);
+
+            FlowLayoutPanel saveBar = new FlowLayoutPanel();
+            saveBar.Dock = DockStyle.Bottom;
+            saveBar.Height = 48;
+            saveBar.FlowDirection = FlowDirection.RightToLeft;
+            saveBar.BackColor = Theme.Bg;
+            tp.Controls.Add(saveBar);
+            FlatButton save = FlatButton.PrimaryBtn("Enregistrer");
+            save.Click += delegate { SaveLab(); };
+            saveBar.Controls.Add(save);
+
+            AddLabField(body, "Raison sociale", "RaisonSociale");
+            AddLabField(body, "Forme juridique", "FormeJuridique");
+            AddLabField(body, "Capital (si société)", "Capital");
+            AddLabField(body, "SIRET", "Siret");
+            AddLabField(body, "Adresse", "Adresse");
+            AddLabField(body, "Code postal", "CodePostal");
+            AddLabField(body, "Ville", "Ville");
+            AddLabField(body, "Téléphone", "Telephone");
+            AddLabField(body, "Email", "Email");
+            AddLabField(body, "N° d'activité ANSM (simple rappel affiché sur la déclaration)", "NumeroAnsm");
+            AddLabField(body, "Date de déclaration ANSM (yyyy-mm-dd)", "DateDeclarationAnsm");
+            AddLabField(body, "Responsable MDR (identifiant utilisateur)", "ResponsableMdr");
+            AddLabField(body, "Dossier de réception des scans (inbox)", "DossierInbox");
+            AddLabField(body, "Régime TVA par défaut (exonere_261_4_1|normal|franchise_293b)", "RegimeTvaDefaut");
+            AddLabField(body, "Texte des pénalités de retard", "TextePenalitesRetard");
+            AddLabField(body, "Indemnité de recouvrement (€)", "IndemniteEur");
+            AddLabField(body, "Escompte (texte)", "EscompteTexte");
+            AddLabField(body, "Catégorie d'opération par défaut", "CategorieOperationDefaut");
+            AddLabField(body, "Conservation par défaut (années, 10 ou 15 si implantable)", "ConservationAnsDefaut");
+            AddLabField(body, "Confidentialité patient : code | nom", "ConfidentialitePatient");
+            AddLabField(body, "Délai de paiement par défaut (jours)", "JoursPaiementDefaut");
+            AddLabField(body, "Verrouillage de session après (minutes, 0 = jamais)", "SessionLockMinutes");
+            AddLabField(body, "Archivage des travaux livrés depuis (mois)", "ArchiveApresMois");
+            AddLabField(body, "Dossier des sauvegardes (vide = dossier données/backups)", "BackupFolder");
+            AddLabField(body, "Fichiers inbox après import : deplacer | supprimer", "InboxMoveMode");
+
+            Label sitesTitle = Ui.Caption("Sites de fabrication (alimentent la déclaration de conformité)", true, 10f);
+            sitesTitle.Dock = DockStyle.Top;
+            sitesTitle.Padding = new Padding(0, 16, 0, 4);
+            body.Controls.Add(sitesTitle);
+            _sitesGrid = new DataGridView();
+            UiGrid.Setup(_sitesGrid);
+            _sitesGrid.Dock = DockStyle.Top;
+            _sitesGrid.Height = 140;
+            _sitesGrid.Columns.Add("n", "Nom");
+            _sitesGrid.Columns.Add("a", "Adresse");
+            _sitesGrid.Columns.Add("p", "Pays");
+            _sitesGrid.AllowUserToAddRows = true;
+            _sitesGrid.AllowUserToDeleteRows = true;
+            _sitesGrid.ReadOnly = false;
+            _sitesGrid.Columns[2].ReadOnly = false;
+            body.Controls.Add(_sitesGrid);
+        }
+
+        private void AddLabField(Panel body, string label, string key)
+        {
+            TextBox box = Ui.Input();
+            _lab[key] = box;
+            Panel p = Ui.Field(label, box);
+            p.Dock = DockStyle.Top;
+            p.Height = 64;
+            body.Controls.Add(p);
+        }
+
+        private void SaveLab()
+        {
+            try
+            {
+                Store.EnsureCan("settings.write");
+                LabSettings s = Store.Data.Settings;
+                s.RaisonSociale = _lab["RaisonSociale"].Text.Trim();
+                s.FormeJuridique = _lab["FormeJuridique"].Text.Trim();
+                s.Capital = _lab["Capital"].Text.Trim();
+                s.Siret = _lab["Siret"].Text.Trim();
+                s.Adresse = _lab["Adresse"].Text.Trim();
+                s.CodePostal = _lab["CodePostal"].Text.Trim();
+                s.Ville = _lab["Ville"].Text.Trim();
+                s.Telephone = _lab["Telephone"].Text.Trim();
+                s.Email = _lab["Email"].Text.Trim();
+                s.NumeroAnsm = _lab["NumeroAnsm"].Text.Trim();
+                s.DateDeclarationAnsm = _lab["DateDeclarationAnsm"].Text.Trim();
+                s.ResponsableMdr = _lab["ResponsableMdr"].Text.Trim();
+                s.DossierInbox = _lab["DossierInbox"].Text.Trim();
+                s.RegimeTvaDefaut = _lab["RegimeTvaDefaut"].Text.Trim();
+                s.TextePenalitesRetard = _lab["TextePenalitesRetard"].Text.Trim();
+                s.EscompteTexte = _lab["EscompteTexte"].Text.Trim();
+                s.CategorieOperationDefaut = _lab["CategorieOperationDefaut"].Text.Trim();
+                s.ConfidentialitePatient = _lab["ConfidentialitePatient"].Text.Trim();
+                s.BackupFolder = _lab["BackupFolder"].Text.Trim();
+                s.InboxMoveMode = _lab["InboxMoveMode"].Text.Trim();
+                int indem;
+                int.TryParse(_lab["IndemniteEur"].Text.Trim(), out indem);
+                s.IndemniteRecouvrementCents = (indem <= 0 ? 40 : indem) * 100;
+                int cons;
+                if (int.TryParse(_lab["ConservationAnsDefaut"].Text.Trim(), out cons) && cons >= 1) s.ConservationAnsDefaut = cons;
+                int jours;
+                if (int.TryParse(_lab["JoursPaiementDefaut"].Text.Trim(), out jours)) s.JoursPaiementDefaut = jours;
+                int lockMin;
+                if (int.TryParse(_lab["SessionLockMinutes"].Text.Trim(), out lockMin)) s.SessionLockMinutes = lockMin;
+                int arch;
+                if (int.TryParse(_lab["ArchiveApresMois"].Text.Trim(), out arch) && arch >= 1) s.ArchiveApresMois = arch;
+
+                // sites de fabrication depuis la grille
+                List<SiteFab> sites = new List<SiteFab>();
+                foreach (DataGridViewRow row in _sitesGrid.Rows)
+                {
+                    if (row.IsNewRow) continue;
+                    string nom = Convert.ToString(row.Cells[0].Value);
+                    if (string.IsNullOrEmpty(nom)) continue;
+                    SiteFab sf = new SiteFab();
+                    sf.Nom = nom.Trim();
+                    sf.Adresse = Convert.ToString(row.Cells[1].Value) ?? "";
+                    sf.Pays = (Convert.ToString(row.Cells[2].Value) ?? "").Trim();
+                    if (sf.Pays.Length == 0) sf.Pays = "France";
+                    sites.Add(sf);
+                }
+                s.SitesFabrication = sites;
+
+                Store.Audit("settings.write", "settings", "", "Paramètres du laboratoire enregistrés.");
+                Store.Save();
+                Ui.Notify("Paramètres enregistrés.");
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+            RefreshData();
+        }
+
+        // ---------------- utilisateurs ----------------
+
+        private void BuildUsersTab()
+        {
+            TabPage tp = new TabPage("Utilisateurs");
+            _tabs.TabPages.Add(tp);
+            _usersGrid = new DataGridView();
+            UiGrid.Setup(_usersGrid);
+            _usersGrid.Dock = DockStyle.Fill;
+            _usersGrid.Columns.Add("l", "Identifiant");
+            _usersGrid.Columns.Add("n", "Nom affiché");
+            _usersGrid.Columns.Add("r", "Rôle");
+            _usersGrid.Columns.Add("i", "Initiales");
+            _usersGrid.Columns.Add("a", "Actif");
+            tp.Controls.Add(_usersGrid);
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 48;
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.Padding = new Padding(8);
+            bar.BackColor = Theme.Bg;
+            tp.Controls.Add(bar);
+            _usersGrid.BringToFront();
+
+            FlatButton add = FlatButton.PrimaryBtn("Nouvel utilisateur…");
+            add.Click += delegate { AddUser(); };
+            FlatButton pass = FlatButton.SecondaryBtn("Changer le mot de passe…");
+            pass.Click += delegate { ChangePassword(); };
+            FlatButton deact = FlatButton.DangerBtn("Désactiver…");
+            deact.Click += delegate { DeactivateSelected(); };
+            FlatButton mypass = FlatButton.GhostBtn("Mon mot de passe…");
+            mypass.Click += delegate { ChangeMyPassword(); };
+            bar.Controls.Add(add);
+            bar.Controls.Add(pass);
+            bar.Controls.Add(deact);
+            bar.Controls.Add(mypass);
+        }
+
+        private void AddUser()
+        {
+            Form f = new TvForm();
+            f.Text = "Nouvel utilisateur";
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.ShowInTaskbar = false;
+            f.ClientSize = new Size(460, 380);
+            TextBox login = Ui.Input();
+            TextField(f, "Identifiant :", login);
+            TextBox name = Ui.Input();
+            TextField(f, "Nom affiché :", name);
+            ComboBox role = Ui.Combo();
+            role.Items.Add("technicien");
+            role.Items.Add("secretariat");
+            role.Items.Add("lecture");
+            role.Items.Add("gerant");
+            role.SelectedIndex = 0;
+            TextField(f, "Rôle :", role);
+            TextBox initials = Ui.Input();
+            TextField(f, "Initiales :", initials);
+            TextBox p1 = Ui.Input();
+            p1.UseSystemPasswordChar = true;
+            TextField(f, "Mot de passe :", p1);
+            TextBox p2 = Ui.Input();
+            p2.UseSystemPasswordChar = true;
+            TextField(f, "Confirmation :", p2);
+            Label strength = Ui.Muted("");
+            strength.Dock = DockStyle.Top;
+            strength.Height = 24;
+            f.Controls.Add(strength);
+            p1.TextChanged += delegate
+            {
+                string issue = Store.PasswordIssue(p1.Text);
+                strength.Text = issue.Length == 0 ? "Robustesse suffisante." : issue;
+                strength.ForeColor = issue.Length == 0 ? Theme.Ok : Theme.Danger;
+            };
+            FlowLayoutPanel row = new FlowLayoutPanel();
+            row.Dock = DockStyle.Bottom;
+            row.Height = 46;
+            row.FlowDirection = FlowDirection.RightToLeft;
+            row.Padding = new Padding(8);
+            f.Controls.Add(row);
+            FlatButton ok = FlatButton.PrimaryBtn("Créer");
+            ok.Click += delegate
+            {
+                try
+                {
+                    if (p1.Text != p2.Text) throw new Exception("Les mots de passe ne correspondent pas.");
+                    Store.CreateUser(login.Text.Trim(), name.Text.Trim(), role.Text, p1.Text, initials.Text.Trim().ToUpperInvariant());
+                    Ui.Notify("Utilisateur créé.");
+                    f.DialogResult = DialogResult.OK;
+                    f.Close();
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            };
+            FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
+            cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
+            row.Controls.Add(ok);
+            row.Controls.Add(cancel);
+            f.ShowDialog(this);
+            RefreshData();
+        }
+
+        private static void TextField(Form f, string label, Control c)
+        {
+            Label l = Ui.Muted(label);
+            l.Dock = DockStyle.Top;
+            l.Padding = new Padding(8, 6, 8, 2);
+            f.Controls.Add(l);
+            c.Dock = DockStyle.Top;
+            f.Controls.Add(c);
+        }
+
+        private void ChangePassword()
+        {
+            User u = SelectedUser();
+            if (u == null) return;
+            string p1 = WorkForm.PromptText(this, "Changer le mot de passe", "Nouveau mot de passe pour " + u.DisplayName + " :");
+            if (p1 == null) return;
+            try
+            {
+                Store.SaveUserPassword(u, p1);
+                Ui.Notify("Mot de passe changé.");
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+        }
+
+        private void ChangeMyPassword()
+        {
+            if (Store.CurrentUser == null) return;
+            User u = Store.CurrentUser;
+            string p1 = WorkForm.PromptText(this, "Mon mot de passe", "Nouveau mot de passe :");
+            if (p1 == null) return;
+            try
+            {
+                Store.SaveUserPassword(u, p1);
+                Ui.Notify("Mot de passe changé.");
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+        }
+
+        private void DeactivateSelected()
+        {
+            User u = SelectedUser();
+            if (u == null) return;
+            if (u.Id == Store.CurrentUser.Id) { Ui.NotifyError("Impossible de désactiver votre propre compte."); return; }
+            if (!Ui.ConfirmTyped(this, "Désactiver l'utilisateur ?", "L'utilisateur " + u.DisplayName +
+                " ne pourra plus ouvrir de session. Ses travaux et audits sont conservés.", u.DisplayName)) return;
+            try
+            {
+                Store.DeactivateUser(u);
+                Ui.Notify("Utilisateur désactivé.");
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+            RefreshData();
+        }
+
+        private User SelectedUser()
+        {
+            if (_usersGrid.CurrentRow == null) { Ui.NotifyError("Sélectionnez un utilisateur."); return null; }
+            return _userList[_usersGrid.CurrentRow.Index];
+        }
+
+        // ---------------- sauvegardes ----------------
+
+        private void BuildBackupTab()
+        {
+            TabPage tp = new TabPage("Sauvegardes");
+            _tabs.TabPages.Add(tp);
+            _backupsGrid = new DataGridView();
+            UiGrid.Setup(_backupsGrid);
+            _backupsGrid.Dock = DockStyle.Fill;
+            _backupsGrid.Columns.Add("n", "Fichier");
+            _backupsGrid.Columns.Add("k", "Type");
+            _backupsGrid.Columns.Add("d", "Date");
+            _backupsGrid.Columns.Add("s", "Taille");
+            tp.Controls.Add(_backupsGrid);
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 48;
+            bar.Padding = new Padding(8);
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.BackColor = Theme.Bg;
+            tp.Controls.Add(bar);
+            _backupsGrid.BringToFront();
+
+            FlatButton create = FlatButton.PrimaryBtn("Sauvegarder maintenant");
+            create.Click += delegate
+            {
+                try
+                {
+                    string p = BackupEngine.CreateBackup(BackupFolder(), "manuel");
+                    Ui.Notify("Sauvegarde chiffrée créée : " + Path.GetFileName(p));
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                RefreshData();
+            };
+            FlatButton restore = FlatButton.SecondaryBtn("Restaurer la sélection…");
+            restore.Click += delegate { RestoreSelected(); };
+            bar.Controls.Add(create);
+            bar.Controls.Add(restore);
+
+            Label hint = Ui.Muted("Rotation 7 quotidennes / 4 hebdo / 12 mensuelles. Les sauvegardes sont chiffrées (conteneur + fichiers + archives).");
+            hint.Dock = DockStyle.Bottom;
+            hint.Height = 24;
+            hint.Padding = new Padding(8, 4, 0, 0);
+            tp.Controls.Add(hint);
+        }
+
+        private string BackupFolder()
+        {
+            string f = Store.Data.Settings.BackupFolder;
+            if (string.IsNullOrEmpty(f)) return Store.BackupDir;
+            return f;
+        }
+
+        private void RestoreSelected()
+        {
+            if (_backupsGrid.CurrentRow == null) { Ui.NotifyError("Sélectionnez une sauvegarde."); return; }
+            BackupInfo b = _backupList[_backupsGrid.CurrentRow.Index];
+            if (!Ui.ConfirmTyped(this, "Restaurer la sauvegarde ?",
+                "La restauration remplace les données actuelles par la sauvegarde " + Path.GetFileName(b.Path) +
+                ". Un instantané préalable est créé automatiquement. Fermez les autres postes avant de continuer.", Path.GetFileName(b.Path))) return;
+            try
+            {
+                BackupEngine.Restore(b.Path);
+                Ui.Notify("Restauration terminée. Redémarrez Établi pour recharger les données.");
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+        }
+
+        // ---------------- licence ----------------
+
+        private void BuildLicenseTab()
+        {
+            TabPage tp = new TabPage("Licence");
+            _tabs.TabPages.Add(tp);
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(24);
+            body.AutoScroll = true;
+            tp.Controls.Add(body);
+
+            Label status = Ui.Caption("", true, 12f);
+            status.Dock = DockStyle.Top;
+            status.Height = 60;
+            status.Name = "licStatus";
+            body.Controls.Add(status);
+
+            Label price = Ui.Muted("Tarif : " + AppInfo.PriceText + ". Essai complet 14 jours sans carte bancaire. " +
+                "Après l'essai et la période de courtoisie, le logiciel passe en lecture seule : vos données et vos exports restent toujours accessibles.");
+            price.Dock = DockStyle.Top;
+            price.Height = 60;
+            body.Controls.Add(price);
+
+            Label installLbl = Ui.Muted("Collez ici le contenu du fichier de licence fourni par l'éditeur :");
+            installLbl.Dock = DockStyle.Top;
+            installLbl.Padding = new Padding(0, 12, 0, 4);
+            body.Controls.Add(installLbl);
+            TextBox lic = new TextBox();
+            lic.Multiline = true;
+            lic.Dock = DockStyle.Top;
+            lic.Height = 120;
+            lic.Font = new Font("Consolas", 9.5f);
+            body.Controls.Add(lic);
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 48;
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.Padding = new Padding(0, 8, 0, 0);
+            body.Controls.Add(bar);
+            FlatButton fromFile = FlatButton.SecondaryBtn("Ouvrir un fichier de licence…");
+            fromFile.Click += delegate
+            {
+                using (OpenFileDialog d = new OpenFileDialog())
+                {
+                    d.Filter = "Licence (*.etlic;*.txt)|*.etlic;*.txt|Tous les fichiers (*.*)|*.*";
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                    try { lic.Text = File.ReadAllText(d.FileName); }
+                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                }
+            };
+            FlatButton install = FlatButton.PrimaryBtn("Installer la licence");
+            install.Click += delegate
+            {
+                try
+                {
+                    string cabinet = LicenseState.Install(lic.Text.Trim());
+                    Ui.Notify("Licence installée : " + cabinet + ".");
+                    lic.Text = "";
+                    RefreshData();
+                }
+                catch (Exception ex)
+                {
+                    Ui.NotifyError(ex.Message);
+                }
+            };
+            FlatButton buy = FlatButton.PrimaryBtn("Acheter une licence");
+            buy.Visible = AppInfo.BuyUrl.Length > 0;
+            buy.Click += delegate { Shell.Open(AppInfo.BuyUrl); };
+            bar.Controls.Add(install);
+            bar.Controls.Add(fromFile);
+            bar.Controls.Add(buy);
+        }
+
+        // ---------------- audit ----------------
+
+        private void BuildAuditTab()
+        {
+            TabPage tp = new TabPage("Journal d'audit");
+            _tabs.TabPages.Add(tp);
+            _auditGrid = new DataGridView();
+            UiGrid.Setup(_auditGrid);
+            _auditGrid.Dock = DockStyle.Fill;
+            _auditGrid.Columns.Add("d", "Date");
+            _auditGrid.Columns.Add("u", "Utilisateur");
+            _auditGrid.Columns.Add("a", "Action");
+            _auditGrid.Columns.Add("c", "Cible");
+            _auditGrid.Columns.Add("x", "Détail");
+            _auditGrid.Columns.Add("h", "Hash");
+            tp.Controls.Add(_auditGrid);
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 48;
+            bar.Padding = new Padding(8);
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.BackColor = Theme.Bg;
+            tp.Controls.Add(bar);
+            _auditGrid.BringToFront();
+
+            Label l = Ui.Muted("Filtre :");
+            l.Height = 28; l.Width = 48; l.TextAlign = ContentAlignment.MiddleRight;
+            _auditFilter = Ui.Input();
+            _auditFilter.Width = 260;
+            _auditFilter.TextChanged += delegate { FillAudit(); };
+            FlatButton verify = FlatButton.SecondaryBtn("Vérifier la chaîne");
+            verify.Click += delegate
+            {
+                int brokenAt;
+                if (Store.VerifyAuditChain(out brokenAt)) Ui.Notify("Chaîne d'audit intacte (" + Store.Data.Audit.Count + " entrées).");
+                else Ui.NotifyError("Chaîne rompue à l'entrée n° " + brokenAt + ".");
+            };
+            FlatButton export = FlatButton.GhostBtn("Exporter (CSV)…");
+            export.Click += delegate { ExportAudit(); };
+            bar.Controls.Add(l);
+            bar.Controls.Add(_auditFilter);
+            bar.Controls.Add(verify);
+            bar.Controls.Add(export);
+        }
+
+        private void FillAudit()
+        {
+            _auditGrid.Rows.Clear();
+            string term = Store.Normalize(_auditFilter.Text.Trim());
+            List<AuditEntry> entries = Store.Data.Audit;
+            for (int i = entries.Count - 1; i >= 0 && _auditGrid.Rows.Count < 2000; i--)
+            {
+                AuditEntry a = entries[i];
+                if (term.Length > 0 &&
+                    !Store.Normalize(a.Action).Contains(term) &&
+                    !Store.Normalize(a.Detail).Contains(term) &&
+                    !Store.Normalize(a.UserName).Contains(term) &&
+                    !Store.Normalize(a.Cible).Contains(term)) continue;
+                _auditGrid.Rows.Add(UiGrid.DateFr(a.Utc), a.UserName, a.Action, a.Cible, a.Detail, a.Hash.Substring(0, Math.Min(12, a.Hash.Length)) + "…");
+            }
+        }
+
+        private void ExportAudit()
+        {
+            using (SaveFileDialog d = new SaveFileDialog())
+            {
+                d.FileName = "audit-" + Clock.Today() + ".csv";
+                d.Filter = "CSV (*.csv)|*.csv";
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                StringBuilder sb = new StringBuilder();
+                sb.Append("Seq;Utc;Utilisateur;Action;Cible;Entite;Detail;Hash\r\n");
+                foreach (AuditEntry a in Store.Data.Audit)
+                {
+                    sb.Append(a.Seq + ";" + a.Utc + ";" + Store.CsvQuote(a.UserName) + ";" + a.Action + ";" + a.Cible + ";" +
+                        a.EntityId + ";" + Store.CsvQuote(a.Detail) + ";" + a.Hash + "\r\n");
+                }
+                File.WriteAllText(d.FileName, sb.ToString(), Encoding.UTF8);
+                Ui.Notify("Journal exporté (sortie volontaire).");
+                Shell.Open(d.FileName);
+            }
+        }
+
+        // ---------------- RGPD ----------------
+
+        private void BuildRgpdTab()
+        {
+            TabPage tp = new TabPage("RGPD");
+            _tabs.TabPages.Add(tp);
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(24);
+            body.AutoScroll = true;
+            tp.Controls.Add(body);
+
+            Label intro = Ui.Muted("Export des données d'un patient et anonymisation. L'anonymisation est refusée tant que la " +
+                "durée de conservation MDR d'un de ses travaux n'est pas écoulée (l'obligation légale prime). " +
+                "Ce logiciel n'héberge aucune donnée de santé à distance : tout reste sur vos postes et sauvegardes. " +
+                "À valider avec votre conseil juridique ou votre fédération (UNPPD).");
+            intro.Dock = DockStyle.Top;
+            intro.Height = 90;
+            body.Controls.Add(intro);
+
+            Label pl = Ui.Muted("Code ou nom du patient :");
+            pl.Dock = DockStyle.Top;
+            pl.Padding = new Padding(0, 12, 0, 4);
+            body.Controls.Add(pl);
+            TextBox patient = Ui.Input();
+            patient.Dock = DockStyle.Top;
+            body.Controls.Add(patient);
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 48;
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.Padding = new Padding(0, 8, 0, 0);
+            body.Controls.Add(bar);
+            FlatButton export = FlatButton.PrimaryBtn("Exporter le dossier du patient (CSV + pièces déchiffrées)…");
+            export.Click += delegate { ExportPatientDossier(patient.Text.Trim()); };
+            FlatButton anonym = FlatButton.DangerBtn("Anonymiser le patient…");
+            anonym.Click += delegate { AnonymizePatient(patient.Text.Trim()); };
+            bar.Controls.Add(export);
+            bar.Controls.Add(anonym);
+
+            FlatButton purge = FlatButton.SecondaryBtn("Purger les données MDR arrivées à échéance…");
+            purge.Dock = DockStyle.Top;
+            purge.Click += delegate
+            {
+                if (!Ui.ConfirmTyped(this, "Purger les données expirées ?",
+                    "Les travaux dont la durée de conservation est écoulée seront supprimés définitivement (jamais les factures). " +
+                    "Confirmation par saisie de : PURGER", "PURGER")) return;
+                try
+                {
+                    int n = Store.PurgeExpiredWorkData();
+                    Ui.Notify(n + " travail(x) purgé(s).");
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            };
+            body.Controls.Add(purge);
+        }
+
+        private void ExportPatientDossier(string term)
+        {
+            if (term.Length == 0) { Ui.NotifyError("Indiquez un code (ex. P-00123) ou un nom."); return; }
+            Patient p = null;
+            foreach (Patient x in Store.Data.Patients)
+            {
+                if (string.Equals(x.Code, term, StringComparison.OrdinalIgnoreCase) ||
+                    Store.Normalize(x.Nom) == Store.Normalize(term)) { p = x; break; }
+            }
+            if (p == null) { Ui.NotifyError("Patient introuvable."); return; }
+            using (FolderBrowserDialog d = new FolderBrowserDialog())
+            {
+                d.Description = "Dossier d'export du dossier patient (contenu non chiffré)";
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    string zip = Pseudonymizer.ExportPatient(p.Id, d.SelectedPath);
+                    Ui.Notify("Export créé : " + zip);
+                    Shell.Open(d.SelectedPath);
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            }
+        }
+
+        private void AnonymizePatient(string term)
+        {
+            if (term.Length == 0) { Ui.NotifyError("Indiquez un code (ex. P-00123) ou un nom."); return; }
+            Patient p = null;
+            foreach (Patient x in Store.Data.Patients)
+            {
+                if (string.Equals(x.Code, term, StringComparison.OrdinalIgnoreCase) ||
+                    Store.Normalize(x.Nom) == Store.Normalize(term)) { p = x; break; }
+            }
+            if (p == null) { Ui.NotifyError("Patient introuvable."); return; }
+            if (!Ui.Confirm(this, "Anonymiser le patient ?", "Le nom, le prénom et les initiales de " +
+                (p.Nom.Length > 0 ? p.Nom : p.Code) + " seront effacés. Le code patient (non nominatif) est conservé.", true)) return;
+            try
+            {
+                Pseudonymizer.PseudonymizePatient(p.Id);
+                Ui.Notify("Patient anonymisé.");
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+        }
+
+        // ---------------- archives ----------------
+
+        private void BuildArchiveTab()
+        {
+            TabPage tp = new TabPage("Archives");
+            _tabs.TabPages.Add(tp);
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(24);
+            tp.Controls.Add(body);
+
+            Label intro = Ui.Muted("Clôture annuelle : les travaux livrés depuis plus de " + Store.Data.Settings.ArchiveApresMois +
+                " mois et facturés sont déplacés vers archive-AAAA.etdb (chiffré, lecture seule). " +
+                "Ils restent consultables et imprimables, la recherche et les rappels de lots les couvrent toujours. " +
+                "Opération atomique : en cas d'interruption rien ne change.");
+            intro.Dock = DockStyle.Top;
+            intro.Height = 80;
+            body.Controls.Add(intro);
+
+            Label yl = Ui.Muted("Année à archiver (les travaux livrés cette année-là) :");
+            yl.Dock = DockStyle.Top;
+            yl.Padding = new Padding(0, 12, 0, 4);
+            body.Controls.Add(yl);
+            TextBox year = Ui.Input();
+            year.Text = (Clock.Now().Year - 1).ToString();
+            year.Dock = DockStyle.Top;
+            body.Controls.Add(year);
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 48;
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.Padding = new Padding(0, 8, 0, 0);
+            body.Controls.Add(bar);
+            FlatButton dry = FlatButton.SecondaryBtn("Simuler (rien n'écrit)");
+            dry.Click += delegate
+            {
+                try
+                {
+                    int y = int.Parse(year.Text.Trim());
+                    int n = Store.RunAnnualArchive(y, true);
+                    Ui.Notify("Simulation : " + n + " travail(x) seraient archivés.");
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            };
+            FlatButton run = FlatButton.PrimaryBtn("Archiver maintenant…");
+            run.Click += delegate
+            {
+                try
+                {
+                    int y = int.Parse(year.Text.Trim());
+                    if (!Ui.Confirm(this, "Lancer l'archivage " + y + " ?", "Les travaux éligibles seront déplacés vers l'archive annuelle (opération atomique).", false)) return;
+                    int n = Store.RunAnnualArchive(y, false);
+                    Ui.Notify(n + " travail(x) archivé(s).");
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            };
+            bar.Controls.Add(dry);
+            bar.Controls.Add(run);
+        }
+
+        // ---------------- import de reprise ----------------
+
+        private void BuildImportTab()
+        {
+            TabPage tp = new TabPage("Import de reprise");
+            _tabs.TabPages.Add(tp);
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(20);
+            tp.Controls.Add(body);
+
+            Label intro = Ui.Muted("Import CSV (séparateur ; ou ,, UTF-8 ou ANSI, décimales à la virgule). " +
+                "Aperçu sans écriture d'abord : aucune ligne en erreur, sinon rien n'est importé (tout-ou-rien).");
+            intro.Dock = DockStyle.Top;
+            intro.Height = 50;
+            body.Controls.Add(intro);
+
+            ComboBox kind = Ui.Combo();
+            kind.Items.Add("clients");
+            kind.Items.Add("prescripteurs");
+            kind.Items.Add("catalogue");
+            kind.Items.Add("materiaux");
+            kind.Items.Add("lots");
+            kind.SelectedIndex = 0;
+            kind.Dock = DockStyle.Top;
+            body.Controls.Add(kind);
+
+            FlatButton pick = FlatButton.SecondaryBtn("Choisir un fichier CSV…");
+            pick.Dock = DockStyle.Top;
+            TextBox preview = new TextBox();
+            pick.Click += delegate
+            {
+                using (OpenFileDialog d = new OpenFileDialog())
+                {
+                    d.Filter = "CSV (*.csv;*.txt)|*.csv;*.txt|Tous les fichiers (*.*)|*.*";
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                    try
+                    {
+                        preview.Tag = Store.ReadTextSmart(d.FileName);
+                        preview.Text = d.FileName;
+                    }
+                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                }
+            };
+            body.Controls.Add(pick);
+
+            FlatButton run = FlatButton.PrimaryBtn("Aperçu / Importer…");
+            run.Dock = DockStyle.Top;
+            run.Click += delegate
+            {
+                string text = preview.Tag as string;
+                if (text == null) { Ui.NotifyError("Choisissez d'abord un fichier CSV."); return; }
+                try
+                {
+                    ImportPreview p = Store.ParseImportCsv(kind.Text, text);
+                    if (p.Invalid > 0)
+                    {
+                        Ui.Error(this, p.Invalid + " ligne(s) en erreur sur " + p.Rows.Count + " :\r\n\r\n" + p.ErrorReport() +
+                            "\r\nAucune écriture effectuée.");
+                        return;
+                    }
+                    if (!Ui.Confirm(this, "Importer " + p.Valid + " ligne(s) ?", kind.Text + " : l'import est atomique et audité.", false)) return;
+                    int n = Store.ApplyImport(kind.Text, p);
+                    Ui.Notify(n + " ligne(s) importée(s).");
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            };
+            body.Controls.Add(run);
+        }
+
+        // ---------------- pointage atelier ----------------
+
+        private void BuildAtelierTab()
+        {
+            TabPage tp = new TabPage("Atelier");
+            _tabs.TabPages.Add(tp);
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(24);
+            body.AutoScroll = true;
+            tp.Controls.Add(body);
+
+            Label intro = Ui.Muted("Pointage atelier (postes légers) : chaque technicien reçoit un PIN à 4 chiffres. " +
+                "Le fichier de jumelage atelier.etpair est importé une fois sur le poste d'atelier (Etabli.exe --atelier). " +
+                "Les pointages sont validés puis appliqués ici toutes les 30 s.");
+            intro.Dock = DockStyle.Top;
+            intro.Height = 70;
+            body.Controls.Add(intro);
+
+            _atelierGrid = new DataGridView();
+            UiGrid.Setup(_atelierGrid);
+            _atelierGrid.Dock = DockStyle.Top;
+            _atelierGrid.Height = 180;
+            _atelierGrid.Columns.Add("u", "Utilisateur");
+            _atelierGrid.Columns.Add("i", "Initiales");
+            _atelierGrid.Columns.Add("p", "PIN défini");
+            _atelierGrid.Columns.Add("a", "Actif");
+            body.Controls.Add(_atelierGrid);
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 48;
+            bar.FlowDirection = FlowDirection.LeftToRight;
+            bar.Padding = new Padding(0, 8, 0, 0);
+            body.Controls.Add(bar);
+            FlatButton setPin = FlatButton.SecondaryBtn("Définir le PIN du technicien sélectionné…");
+            setPin.Click += delegate
+            {
+                User u = SelectedTech(_atelierGrid, _atelierUsers);
+                if (u == null) return;
+                string pin = WorkForm.PromptText(this, "PIN d'atelier", "PIN à 4 chiffres pour " + u.DisplayName + " :");
+                if (pin == null) return;
+                try
+                {
+                    Store.SetAtelierPin(u.Id, pin.Trim());
+                    Ui.Notify("PIN défini.");
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                RefreshData();
+            };
+            FlatButton revoke = FlatButton.DangerBtn("Révoquer l'opérateur…");
+            revoke.Click += delegate
+            {
+                User u = SelectedTech(_atelierGrid, _atelierUsers);
+                if (u == null) return;
+                if (!Ui.Confirm(this, "Révoquer " + u.DisplayName + " ?", "Ses pointages seront refusés. Refaites ensuite le jumelage des postes d'atelier.", true)) return;
+                try
+                {
+                    Store.DeactivateAtelierOperator(u.Id);
+                    Ui.Notify("Opérateur révoqué.");
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                RefreshData();
+            };
+            FlatButton export = FlatButton.PrimaryBtn("Exporter le fichier de jumelage…");
+            export.Click += delegate
+            {
+                string p1 = WorkForm.PromptText(this, "Jumelage", "Phrase de protection du fichier (8 caractères minimum) :");
+                if (p1 == null || p1.Trim().Length < 8) { Ui.NotifyError("Phrase trop courte."); return; }
+                string p2 = WorkForm.PromptText(this, "Jumelage", "Confirmez la phrase :");
+                if (p2 == null || p1 != p2) { Ui.NotifyError("Les phrases ne correspondent pas."); return; }
+                using (SaveFileDialog d = new SaveFileDialog())
+                {
+                    d.Filter = "Fichier de jumelage (*.etpair)|*.etpair";
+                    d.FileName = "atelier" + Atelier.PairExt;
+                    if (d.ShowDialog(this) != DialogResult.OK) return;
+                    try
+                    {
+                        Atelier.BuildPairingFile(p1, d.FileName);
+                        Store.Audit("atelier.pairing", "atelier", "", "Fichier de jumelage atelier exporté : " + Path.GetFileName(d.FileName) + ".");
+                        Store.Save();
+                        Ui.Notify("Jumelage exporté. Importez-le sur le poste d'atelier (Etabli.exe --atelier).");
+                        Shell.Open(Path.GetDirectoryName(d.FileName));
+                    }
+                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                }
+            };
+            bar.Controls.Add(setPin);
+            bar.Controls.Add(revoke);
+            bar.Controls.Add(export);
+        }
+
+        private DataGridView _atelierGrid;
+        private List<User> _atelierUsers = new List<User>();
+
+        private User SelectedTech(DataGridView grid, List<User> list)
+        {
+            if (grid.CurrentRow == null) { Ui.NotifyError("Sélectionnez un technicien."); return null; }
+            return list[grid.CurrentRow.Index];
+        }
+
+        // ---------------- a propos ----------------
+
+        private void BuildAboutTab()
+        {
+            TabPage tp = new TabPage("À propos");
+            _tabs.TabPages.Add(tp);
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(24);
+            tp.Controls.Add(body);
+
+            Label name = Ui.Caption(AppInfo.ProductName + " " + AppInfo.Version, true, 15f);
+            name.Dock = DockStyle.Top;
+            name.Height = 40;
+            body.Controls.Add(name);
+
+            Label agpl = Ui.Muted("Logiciel libre sous licence AGPL-3.0 (voir le fichier LICENSE). " +
+                "Le code source complet est disponible selon les termes de cette licence.\r\n" +
+                "Logiciel local, hors ligne par défaut : aucune donnée ne quitte votre poste, aucune télémétrie.\r\n" +
+                "Gestion de laboratoire de prothèse dentaire : travaux, production, matériaux et traçabilité, " +
+                "aide à la conformité MDR (déclaration de conformité Annexe XIII), livraisons, facturation, échange signé avec les cabinets.\r\n\r\n" +
+                "Ce logiciel ne traite aucune donnée de sécurité sociale et ne fournit aucune fonction d'analyse médicale. " +
+                "Les mentions légales et la liste exacte de ce qu'il ne fait pas figurent dans la documentation (docs/).");
+            agpl.Dock = DockStyle.Top;
+            agpl.Height = 160;
+            agpl.ForeColor = Theme.Text;
+            body.Controls.Add(agpl);
+
+            FlatButton logBtn = FlatButton.SecondaryBtn("Ouvrir le journal des plantages");
+            logBtn.Dock = DockStyle.Top;
+            logBtn.Click += delegate
+            {
+                try
+                {
+                    string latest = CrashLog.LatestLog();
+                    if (latest == null) { Ui.Notify("Aucun plantage enregistré."); return; }
+                    Shell.Open(latest);
+                }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            };
+            body.Controls.Add(logBtn);
+        }
+
+        // ---------------- rafraichissement ----------------
+
+        public void RefreshData()
+        {
+            LabSettings s = Store.Data.Settings;
+            _lab["RaisonSociale"].Text = s.RaisonSociale;
+            _lab["FormeJuridique"].Text = s.FormeJuridique;
+            _lab["Capital"].Text = s.Capital;
+            _lab["Siret"].Text = s.Siret;
+            _lab["Adresse"].Text = s.Adresse;
+            _lab["CodePostal"].Text = s.CodePostal;
+            _lab["Ville"].Text = s.Ville;
+            _lab["Telephone"].Text = s.Telephone;
+            _lab["Email"].Text = s.Email;
+            _lab["NumeroAnsm"].Text = s.NumeroAnsm;
+            _lab["DateDeclarationAnsm"].Text = s.DateDeclarationAnsm;
+            _lab["ResponsableMdr"].Text = s.ResponsableMdr;
+            _lab["DossierInbox"].Text = s.DossierInbox;
+            _lab["RegimeTvaDefaut"].Text = s.RegimeTvaDefaut;
+            _lab["TextePenalitesRetard"].Text = s.TextePenalitesRetard;
+            _lab["IndemniteEur"].Text = (s.IndemniteRecouvrementCents / 100).ToString();
+            _lab["EscompteTexte"].Text = s.EscompteTexte;
+            _lab["CategorieOperationDefaut"].Text = s.CategorieOperationDefaut;
+            _lab["ConservationAnsDefaut"].Text = s.ConservationAnsDefaut.ToString();
+            _lab["ConfidentialitePatient"].Text = s.ConfidentialitePatient;
+            _lab["JoursPaiementDefaut"].Text = s.JoursPaiementDefaut.ToString();
+            _lab["SessionLockMinutes"].Text = s.SessionLockMinutes.ToString();
+            _lab["ArchiveApresMois"].Text = s.ArchiveApresMois.ToString();
+            _lab["BackupFolder"].Text = s.BackupFolder;
+            _lab["InboxMoveMode"].Text = s.InboxMoveMode;
+
+            _sitesGrid.Rows.Clear();
+            foreach (SiteFab sf in s.SitesFabrication)
+            {
+                _sitesGrid.Rows.Add(sf.Nom, sf.Adresse, sf.Pays);
+            }
+
+            _userList = new List<User>();
+            _usersGrid.Rows.Clear();
+            foreach (User u in Store.Data.Users)
+            {
+                _userList.Add(u);
+                _usersGrid.Rows.Add(u.Login, u.DisplayName, Store.RoleLabel(u.Role), u.TechnicianInitials, u.Actif ? "oui" : "non");
+            }
+
+            _backupList = new List<BackupInfo>();
+            _backupsGrid.Rows.Clear();
+            try
+            {
+                List<BackupInfo> backups = BackupEngine.ListBackups(BackupFolder());
+                backups.Reverse();
+                foreach (BackupInfo b in backups)
+                {
+                    _backupList.Add(b);
+                    _backupsGrid.Rows.Add(Path.GetFileName(b.Path), b.Kind, b.Date.ToString("dd/MM/yyyy HH:mm"), ReceptionPage.HumanSize(b.Size));
+                }
+            }
+            catch { }
+
+            foreach (Control c in _tabs.TabPages)
+            {
+                TabPage tp = (TabPage)c;
+                if (tp.Text == "Licence")
+                {
+                    foreach (Control cc in tp.Controls)
+                    {
+                        foreach (Control c3 in cc.Controls)
+                        {
+                            if (c3.Name == "licStatus")
+                            {
+                                Label l = (Label)c3;
+                                l.Text = "Licence : " + LicenseState.StatusText();
+                                l.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
+                            }
+                        }
+                    }
+                }
+            }
+
+            _atelierUsers = new List<User>();
+            _atelierGrid.Rows.Clear();
+            foreach (User u in Store.Data.Users)
+            {
+                if (u.Role != "technicien" || !u.Actif) continue;
+                _atelierUsers.Add(u);
+                AtelierOperator op = null;
+                foreach (AtelierOperator o in Store.Data.AtelierOperators)
+                {
+                    if (o.UserId == u.Id) { op = o; break; }
+                }
+                _atelierGrid.Rows.Add(u.DisplayName, u.TechnicianInitials,
+                    op != null && op.PinHash.Length > 0 ? "oui" : "non",
+                    op == null || op.Actif ? "oui" : "non");
+            }
+
+            FillAudit();
+        }
+    }
+}

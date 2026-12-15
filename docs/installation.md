@@ -1,0 +1,98 @@
+# Installation et exploitation
+
+Ce document décrit les configurations prises en charge par Établi 1.0.0 : poste seul, multi-poste avec dossier de données sur NAS, poste d'atelier, sauvegarde/restauration, et les procédures de secours (mot de passe perdu, phrase de récupération perdue). Le premier lancement (assistant en six étapes, phrase de récupération) est décrit dans le `README.md`.
+
+Dans tous les cas : Windows 10/11, .NET Framework 4.x actif (inclus dans Windows), aucun droit administrateur nécessaire. Les données sont chiffrées (AES-256) dans le dossier que vous choisissez.
+
+## 1. Poste seul
+
+1. Copiez `Etabli.exe` dans un dossier (ou installez avec le programme d'installation, voir §8).
+2. Lancez-le : l'assistant de premier lancement demande le **dossier des données** — acceptez l'emplacement proposé (`%APPDATA%\Etabli` par défaut) ou choisissez-en un autre.
+3. Notez la **phrase de récupération de 12 mots** à l'étape 4 : elle est affichée une seule fois.
+
+Le dossier de données contient notamment : `data.etdb` (conteneur chiffré), `key.etk` (clé maîtresse protégée par DPAPI pour ce poste et par la phrase de récupération), `files\` (pièces chiffrées), `backups\` (sauvegardes chiffrées), `license.etlic` (licence installée), `writer.lock` (verrou d'écriture, en multi-poste), `archive-AAAA.etdb` (archives annuelles, en lecture seule), `events\` (pointage atelier).
+
+## 2. Multi-poste avec dossier réseau (NAS)
+
+Plusieurs postes peuvent partager **le même dossier de données** sur un NAS ou un serveur de fichiers :
+
+- **Un seul poste écrit à la fois** (verrou `writer.lock`, battement de cœur toutes les 30 secondes). Les autres postes fonctionnent en **lecture seule** : consultation, recherche, impression et exports sont possibles ; toute écriture est refusée avec un message clair.
+- La barre d'état indique « Poste écrivain » ou « Lecture seule (verrou d'un autre poste) » ; le bouton **« Demander la main »** tente de prendre le verrou (le détenteur doit fermer Établi ou attendre l'expiration du verrou, 2 minutes).
+- Si le dossier réseau devient inaccessible en cours de session, le poste passe en lecture seule : aucune perte silencieuse, aucune écriture partielle.
+- Le poste qui possède le verrou exécute la maintenance : sauvegardes planifiées, ingestion du pointage atelier.
+
+Mise en place :
+
+1. Créez le dossier de données sur le NAS (avec les droits d'écriture pour les postes concernés).
+2. Sur le **premier poste**, lancez l'assistant et choisissez ce dossier (`\\serveur\partage\Etabli-data` par exemple). L'assistant crée le coffre et enregistre le dossier dans `%APPDATA%\Etabli\boot.cfg` (ligne `datafolder=…`).
+3. Sur chaque **autre poste** : avant le premier lancement, indiquez le même dossier de données dans le fichier `boot.cfg` du poste — soit en recopiant ce petit fichier depuis le premier poste, soit en créant `%APPDATA%\Etabli\boot.cfg` contenant la ligne `datafolder=\\serveur\partage\Etabli-data`. Lancez ensuite Établi : la clé DPAPI du poste d'origine n'est pas lisible, le logiciel demande la **phrase de récupération de 12 mots** ; la session s'ouvre ensuite normalement.
+4. **Avertissement** : ne lancez jamais l'assistant de premier lancement en pointant vers un dossier de données qui contient déjà une clé `key.etk` — l'assistant créerait une nouvelle clé maîtresse et les données existantes deviendraient indéchiffrables. Sur un poste supplémentaire, passez toujours par `boot.cfg` puis la phrase de récupération.
+
+Conseils : placez le dossier de sauvegardes sur un volume distinct du conteneur si possible (*Paramètres › Laboratoire* › « Dossier des sauvegardes ») ; testez la vitesse d'ouverture sur votre réseau avant de généraliser (le conteneur est conçu pour rester léger grâce aux archives annuelles).
+
+## 3. Poste d'atelier (`--atelier`)
+
+Un poste d'atelier (ou une tablette Windows) sert uniquement au pointage : il **n'accède jamais** aux données.
+
+1. Sur le **poste principal** : *Paramètres › Atelier* — définissez un **PIN à 4 chiffres** pour chaque technicien qui pointe, puis **Exporter le fichier de jumelage** (`atelier.etpair`), protégé par une phrase d'au moins 8 caractères (confirmation demandée).
+2. Sur le poste d'atelier : lancez `Etabli.exe --atelier` (créez un raccourci avec cet argument). Au premier démarrage, l'écran **Jumelage du poste d'atelier** demande le fichier `.etpair` et la phrase. Le jumelage est ensuite mémorisé pour ce poste (protégé par DPAPI).
+3. Utilisation : bouton d'opérateur (initiales), PIN, scan ou saisie du numéro de travail, puis Démarrer / Pause / Terminé / Problème. Chaque action écrit un événement chiffré dans le dossier de données ; le poste écrivain les applique toutes les 30 secondes après validation.
+4. Révocation d'un opérateur (*Paramètres › Atelier*) : ses pointages seront refusés ; refaites le jumelage des postes d'atelier.
+
+À savoir : un seul poste d'atelier par machine Windows (protection par mutex) ; les événements invalides (MAC faux, opérateur révoqué, rejeu, travail inconnu, action illégale) sont déplacés dans `events\_rejetes` avec un fichier explicatif et une alerte sur le poste principal — rien n'est jamais appliqué partiellement.
+
+## 4. Sauvegarde et restauration
+
+Les sauvegardes sont **chiffrées** et contiennent le conteneur, les pièces `files\` et les archives annuelles.
+
+- **Automatique** : sauvegarde quotidienne (à l'ouverture du poste écrivain), à la fermeture, hebdomadaire (lundi) et mensuelle (le 1er). Rotation : les **7** dernières quotidiennes, **4** hebdomadaires et **12** mensuelles sont conservées, les plus anciennes supprimées.
+- **Manuelle** : *Paramètres › Sauvegardes* › « Sauvegarder maintenant », ou palette de commandes (`Ctrl+K`) › « Sauvegarde immédiate ».
+- **Dossier** : par défaut `backups\` du dossier de données ; réglable (*Paramètres › Laboratoire*) — choisissez si possible un **volume différent** du dossier de données (un NAS distinct, un disque externe).
+- **Restauration** : sélectionnez la sauvegarde dans la liste, « Restaurer la sélection », confirmez en tapant le nom du fichier. Avant tout remplacement, le logiciel **crée un instantané de sécurité** de l'état actuel, vérifie l'intégrité de la sauvegarde (elle doit être ouvrable avec la clé maîtresse du poste), puis remplace le conteneur, les pièces et les archives. Fermez les autres postes avant de restaurer, et redémarrez Établi ensuite.
+
+Recommandation : testez une restauration sur un poste de test après la première semaine d'utilisation ; une sauvegarde jamais restaurée n'est pas une garantie.
+
+## 5. Perte du mot de passe d'un compte
+
+Il n'existe pas de mot de passe universel ni de procédure de contournement.
+
+- **Mot de passe d'un technicien / secrétariat / lecture** : le **gérant** le change depuis *Paramètres › Utilisateurs* › « Changer le mot de passe… ».
+- **Mot de passe du gérant** : c'est **un autre utilisateur gérant** qui le réinitialise de la même façon. Si le gérant est l'unique compte, créez dès l'installation un second compte gérant de secours (désactivé ou peu utilisé) pour couvrir ce cas — sans lui, personne ne peut réinitialiser le mot de passe.
+
+Le changement de mot de passe reste possible en mode lecture seule de licence (c'est une opération de sécurité, pas une donnée métier).
+
+## 6. Perte de la clé ou de la phrase de récupération
+
+Le fonctionnement du coffre : la clé maîtresse de `key.etk` est protégée **à la fois** par DPAPI (compte Windows du poste qui a fait l'assistant) **et** par la phrase de 12 mots (PBKDF2, 310 000 itérations).
+
+- **Autre poste, autre compte Windows** : DPAPI ne fonctionne plus ; le logiciel demande la **phrase de récupération**. C'est le cas normal en multi-poste.
+- **Phrase perdue, poste d'origine disponible** : les données continuent de s'ouvrir normalement (DPAPI). Recommandation dans ce cas : dès que possible, rouvrez sur le poste d'origine, exportez ce que vous voulez conserver, et refaites une installation propre en notant la nouvelle phrase. La phrase n'est **jamais** réaffichée.
+- **Phrase perdue ET poste d'origine perdu** (disque mort, profil Windows supprimé, `key.etk` effacé) : **les données sont indéchiffrables**. C'est le but du chiffrement — ni l'éditeur ni aucun outil ne peut les rouvrir. Vos seuls recours sont les sauvegardes **restaurées depuis un poste qui peut encore ouvrir le coffre**, c'est-à-dire : un autre poste de travail qui a déjà déverrouillé avec la phrase, ou… la phrase. D'où les deux règles :
+  1. notez la phrase **sur papier**, hors de l'ordinateur et hors du local ;
+  2. vérifiez que vos sauvegardes sont restaurables **régulièrement** (voir §4).
+
+## 7. Portable depuis une clé USB ou un dossier réseau
+
+`Etabli.exe` fonctionne depuis n'importe quel dossier, y compris amovible :
+
+1. Copiez `Etabli.exe` sur la clé (avec `LICENSE` et, si vous voulez, le `README`).
+2. Lancez-le depuis la clé ; à l'assistant, choisissez le dossier de données : un dossier **fixe** (recommandé : les données ne doivent pas voyager par accident) ou un dossier sur la clé (assurez-vous alors d'avoir des sauvegardes ailleurs — une clé USB n'est pas un stockage de confiance).
+
+Les limites du mode portable sont celles de Windows : DPAPI est lié au compte et à la machine, donc un autre poste demandera la phrase de récupération ; et n'arrachez jamais la clé pendant que le logiciel écrit.
+
+## 8. Programme d'installation (Inno Setup)
+
+Le script `installer/Etabli.iss` (Inno Setup 6) produit `Etabli-Setup-1.0.0.exe` :
+
+- installation **par utilisateur**, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\Établi` ;
+- icône de bureau facultative, groupe « Démarrer », langue française ;
+- association facultative des extensions `.dentpack` et `.dentkey` (par utilisateur, clés `HKCU`) ; une tâche « Ne pas créer d'associations de fichiers » couvre le mode portable ;
+- à la fin de l'installation, un message rappelle de sauvegarder la phrase de récupération affichée au premier lancement ;
+- **la désinstallation ne supprime jamais les données** : `%APPDATA%\Etabli` et le dossier de données choisi sont conservés ; seule l'application est retirée.
+
+Pour compiler l'installeur : installez Inno Setup 6, ouvrez `Etabli.iss`, compilez (le script attend `dist\Etabli.exe` — lancez `build.cmd` d'abord). Si vous distribuez l'installeur, signez-le avec votre certificat (`signtool`, cf. `build.cmd` et le `README`).
+
+## 9. Mise à jour et désinstallation
+
+- **Mise à jour** : remplacez `Etabli.exe` par la nouvelle version. Le format du conteneur est versionné : si un jour un conteneur plus récent que le binaire est présent, le logiciel refuse les écritures (message clair) plutôt que de risquer une corruption ; dans le sens inverse, les migrations prévues s'appliquent au premier lancement. Avant toute mise à jour, faites une sauvegarde manuelle. La vérification automatique de mise à jour est désactivée par défaut et n'envoie aucune donnée.
+- **Désinstallation** : via le panneau Windows (installeur) ou en supprimant l'exécutable (portable). Dans les deux cas, **les données restent** — supprimez vous-même le dossier de données (et ses sauvegardes) si vous voulez réellement tout effacer, après avoir vérifié qu'aucune obligation de conservation ne s'y oppose (voir `docs/mdr.md` et `docs/rgpd.md`).
