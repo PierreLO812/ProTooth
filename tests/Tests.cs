@@ -4497,6 +4497,8 @@ namespace Etabli.Tests
             Run("T55 B1 PasswordIssue", T55PasswordIssueB1);
             Run("T56 B2 Assistant complet", T56WizardCompleteB2);
             Run("T57 B3 Coffre differe", T57VaultDeferredB3);
+            Run("T66 M7 Coffre par poste et crypto", T66VaultStationKeyM7);
+            Run("T73 m5-m7 Boot et CLI", T73BootAndCliM5M7);
         }
     }
 }

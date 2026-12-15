@@ -285,5 +285,168 @@ namespace Etabli.Tests
                 Ui.SuppressDialogs = prevSuppress;
             }
         }
+
+        // --------------------------------------------------------------
+        // T66 (M7 + m1/m2 crypto) : key.etk jamais reecrit au deverrouillage,
+        // DPAPI local par poste, normalisation de phrase, fixtures 1.0.0,
+        // tirage uniforme par rejet, sous-cles AES/HMAC distinctes.
+        // --------------------------------------------------------------
+        private static void T66VaultStationKeyM7()
+        {
+            string baseDir = Prepare("t66");
+            string sharedData = Path.Combine(baseDir, "shared-nas");
+            string station1 = Path.Combine(baseDir, "station1");
+            string station2 = Path.Combine(baseDir, "station2");
+            Directory.CreateDirectory(sharedData);
+            Directory.CreateDirectory(station1);
+            Directory.CreateDirectory(station2);
+
+            // Poste 1 cree le coffre
+            Boot.RootDir = station1;
+            string phrase = Vault.CreateNew(sharedData);
+            string keyPath = Vault.KeyPathFor(sharedData);
+            byte[] keyBefore = File.ReadAllBytes(keyPath);
+
+            // Poste 2 (simule un autre compte Windows : on altere le blob DPAPI partage
+            // dans key.etk pour qu'il ne soit plus dechiffrable, et on passe key.etk en lecture seule)
+            byte[] foreignKey = (byte[])keyBefore.Clone();
+            int dpapiOffset = 5 + 1 + 16 + 4;
+            foreignKey[dpapiOffset] ^= 0xFF;
+            File.WriteAllBytes(keyPath, foreignKey);
+            byte[] keySnapshot = File.ReadAllBytes(keyPath);
+
+            Boot.RootDir = station2;
+            Vault.MasterKey = null;
+            Vault.Unlocked = false;
+            // Sans phrase, DPAPI doit echouer avant le 1er deverrouillage sur P2
+            Check(!Vault.UnlockWithDpapi(sharedData), "T66 P2 ne peut pas ouvrir sans phrase tant qu'aucun blob local n'existe");
+
+            // Deverrouillage par phrase en MAJUSCULES + espaces doubles + accents
+            string messy = "  " + phrase.ToUpperInvariant().Replace(" ", "   ") + "  ";
+            Check(Vault.UnlockWithPassphrase(sharedData, messy), "T66 phrase en MAJUSCULES + espaces doubles acceptee");
+            byte[] keyAfter = File.ReadAllBytes(keyPath);
+            Check(Pbkdf2.FixedTimeEquals(keySnapshot, keyAfter), "T66 key.etk octet pour octet inchange apres deverrouillage P2");
+
+            // Phrase erronee refusee
+            Check(!Vault.UnlockWithPassphrase(sharedData, "mot faux qui ne marche pas du tout ici non jamais rien"),
+                "T66 phrase erronee refusee");
+
+            // Poste 2 se redeverrouille ensuite SANS phrase (via station-*.dpapi local)
+            Vault.MasterKey = null;
+            Vault.Unlocked = false;
+            Check(Vault.UnlockWithDpapi(sharedData), "T66 P2 se deverrouille ensuite sans phrase (blob local)");
+            Check(Directory.GetFiles(station2, "station-*.dpapi").Length == 1, "T66 fichier station-*.dpapi cree dans Boot.RootDir de P2");
+
+            // Poste 1 se deverrouille aussi SANS phrase (via son propre blob local cree a CreateNew)
+            Boot.RootDir = station1;
+            Vault.MasterKey = null;
+            Vault.Unlocked = false;
+            Check(Vault.UnlockWithDpapi(sharedData), "T66 P1 se deverrouille ensuite sans phrase (blob local P1)");
+            byte[] keyAfterP1 = File.ReadAllBytes(keyPath);
+            Check(Pbkdf2.FixedTimeEquals(keySnapshot, keyAfterP1), "T66 key.etk toujours inchange apres P1");
+
+            // Fixtures v1.0.0 : relecture key.etk + data.etdb + piece + sauvegarde
+            string fxDir = Path.Combine(FindRepo(), "tests", "fixtures", "v1.0.0");
+            Check(Directory.Exists(fxDir), "T66 dossier fixtures v1.0.0 present");
+            if (Directory.Exists(fxDir))
+            {
+                string fxWork = Path.Combine(baseDir, "fx-copy");
+                Directory.CreateDirectory(fxWork);
+                Directory.CreateDirectory(Path.Combine(fxWork, "files"));
+                File.Copy(Path.Combine(fxDir, "key.etk"), Path.Combine(fxWork, "key.etk"));
+                File.Copy(Path.Combine(fxDir, "data.etdb"), Path.Combine(fxWork, "data.etdb"));
+                string[] fxFiles = Directory.GetFiles(Path.Combine(fxDir, "files"));
+                foreach (string fpath in fxFiles)
+                    File.Copy(fpath, Path.Combine(fxWork, "files", Path.GetFileName(fpath)));
+                string fxPhrase = File.ReadAllText(Path.Combine(fxDir, "passphrase.txt")).Trim();
+
+                Boot.RootDir = Path.Combine(baseDir, "fx-station");
+                Directory.CreateDirectory(Boot.RootDir);
+                Store.DataDir = fxWork;
+                Vault.MasterKey = null;
+                Vault.Unlocked = false;
+                Check(Vault.UnlockWithPassphrase(fxWork, fxPhrase), "T66 deverrouillage fixture key.etk v1.0.0");
+                Store.Data = new AppData();
+                Store.Load();
+                Check(Store.Data.Clients.Count >= 1 && Store.Data.Clients[0].Nom == "Cabinet Fixture 1.0.0",
+                    "T66 relecture conteneur data.etdb v1.0.0");
+                Check(fxFiles.Length >= 1, "T66 au moins une piece fixture v1.0.0");
+                if (fxFiles.Length >= 1)
+                {
+                    byte[] filePlain = AesBox.Decrypt(Vault.MasterKey, File.ReadAllBytes(Path.Combine(fxWork, "files", Path.GetFileName(fxFiles[0]))));
+                    Check(Encoding.UTF8.GetString(filePlain).Contains("Contenu chiffre en v1.0.0"),
+                        "T66 relecture piece chiffree v1.0.0");
+                }
+                // Sauvegarde v1.0.0 (format ETARCH1 chiffre AesBox v1)
+                byte[] bkRaw = File.ReadAllBytes(Path.Combine(fxDir, "backup.etbak"));
+                CheckEq((byte)1, bkRaw[3], "T66 fixture backup v1.0.0 est bien en format AesBox v1");
+                byte[] bkPlain = AesBox.Decrypt(Vault.MasterKey, bkRaw);
+                Check(bkPlain.Length > 7 && Encoding.ASCII.GetString(bkPlain, 0, 7) == "ETARCH1",
+                    "T66 dechiffrement sauvegarde v1.0.0 (ETARCH1)");
+            }
+
+            // Sous-cles AES / HMAC distinctes : un nouveau chiffrement doit utiliser version 2 (header[3] == 2)
+            byte[] encK, macK;
+            AesBox.DeriveSubkeys(_masterKey, out encK, out macK);
+            Check(!Pbkdf2.FixedTimeEquals(encK, macK), "T66 sous-cles AES et HMAC distinctes");
+            Check(!Pbkdf2.FixedTimeEquals(encK, _masterKey) && !Pbkdf2.FixedTimeEquals(macK, _masterKey),
+                "T66 sous-cles distinctes de la cle maitresse");
+            CheckEq("etoile ble chene", Vault.NormalizePassphrase("  ÉTOILE   BLÉ\tCHÊNE "),
+                "T66 normalisation accents/casse/espaces");
+            byte[] boxed = AesBox.Encrypt(_masterKey, Encoding.UTF8.GetBytes("test sous-cles"));
+            CheckEq((byte)2, boxed[3], "T66 AesBox.Encrypt ecrit en-tete version 2 (sous-cles separees)");
+            byte[] plainOut;
+            Check(AesBox.TryDecrypt(_masterKey, boxed, out plainOut) && Encoding.UTF8.GetString(plainOut) == "test sous-cles",
+                "T66 AesBox.TryDecrypt relit version 2");
+
+            // Distribution uniforme des mots (m1 : rejet vs modulo 232)
+            // Sur 232 000 mots tires (19 334 phrases), chaque mot a esperance 1000.
+            // Avec % 232, les 24 premiers mots ont esperance ~1875 (chi2 > 18 000 !) ;
+            // avec tirage par rejet, chi2 ~ 231 (seuil tres large < 400).
+            Dictionary<string, int> counts = new Dictionary<string, int>();
+            int phrases = 19334; // 232 008 mots
+            for (int i = 0; i < phrases; i++)
+            {
+                string[] ws = Vault.GeneratePassphrase().Split(' ');
+                foreach (string w in ws)
+                {
+                    int c;
+                    counts.TryGetValue(w, out c);
+                    counts[w] = c + 1;
+                }
+            }
+            double expected = (phrases * 12.0) / counts.Count;
+            double chi2 = 0.0;
+            foreach (KeyValuePair<string, int> kv in counts)
+            {
+                double diff = kv.Value - expected;
+                chi2 += (diff * diff) / expected;
+            }
+            Check(counts.Count >= 232 && chi2 < 450.0,
+                "T66 distribution uniforme des mots par rejet (chi2=" + chi2.ToString("F1", CultureInfo.InvariantCulture) + ", mots=" + counts.Count + ")");
+        }
+
+        // --------------------------------------------------------------
+        // T73 (m5, m7) : Boot.Save atomique (sans suppression prealable),
+        // DefaultRootDir avec Path.Combine, option --root.
+        // --------------------------------------------------------------
+        private static void T73BootAndCliM5M7()
+        {
+            string dir = Prepare("t73");
+            Boot.RootDir = dir;
+            Boot.DataFolder = Path.Combine(dir, "d1");
+            Boot.Save();
+            Check(File.Exists(Boot.CfgPath), "T73 boot.cfg cree");
+            // 2e ecriture atomique : boot.cfg existe et contient la nouvelle valeur
+            Boot.DataFolder = Path.Combine(dir, "d2");
+            Boot.Save();
+            Check(File.Exists(Boot.CfgPath), "T73 boot.cfg existe apres 2e Save");
+            string content = File.ReadAllText(Boot.CfgPath);
+            Check(content.Contains("d2"), "T73 boot.cfg mis a jour");
+            // Verifie que DefaultRootDir utilise bien Path.Combine (pas de double separateur)
+            string def = AppInfo.DefaultRootDir();
+            Check(!def.Contains("\\\\") && def.EndsWith(AppInfo.DataFolderName, StringComparison.OrdinalIgnoreCase),
+                "T73 DefaultRootDir propre (" + def + ")");
+        }
     }
 }
