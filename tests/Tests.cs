@@ -712,9 +712,10 @@ namespace Etabli.Tests
             CheckThrowsMsg(delegate { Store.Login("gerant", Pw); }, "incorrect", "T08 login avec l'ancien refuse");
             Check(Store.Login("gerant", "Nouveau-Mdp-2026") != null, "T08 login avec le nouveau");
             // robustesse minimale exige
-            Check(Store.PasswordIssue("court1") != null, "T08 mot de passe trop court refuse");
-            Check(Store.PasswordIssue("toutenminuscules1") != null, "T08 melange de casse exige");
-            Check(Store.PasswordIssue("Bon-Mot-De-Passe-2026") == null, "T08 mot de passe robuste accepte");
+            // 1.0.1 : B1 — PasswordIssue renvoie "" quand valide (jamais null)
+            Check(Store.PasswordIssue("court1").Length > 0, "T08 mot de passe trop court refuse");
+            Check(Store.PasswordIssue("toutenminuscules1").Length > 0, "T08 melange de casse exige");
+            Check(Store.PasswordIssue("Bon-Mot-De-Passe-2026").Length == 0, "T08 mot de passe robuste accepte");
         }
 
         private static void T09Fichiers()
@@ -4493,6 +4494,7 @@ namespace Etabli.Tests
             Run("T52 Bout en bout", T52BoutEnBout);
             Run("T53 RGPD", T53Rgpd);
             Run("T54 Import CSV", T54ImportCsv);
+            Run("T55 B1 PasswordIssue", T55PasswordIssueB1);
         }
     }
 }

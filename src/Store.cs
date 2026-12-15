@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Persistance chiffree : conteneur AES-256-CBC + HMAC-SHA256 (data.etdb),
 // coffre de cle, fichiers chiffres (files\), audit chaine par empreinte,
 // RBAC au niveau des donnees, verrou mono-ecrivain (writer.lock) pour NAS.
@@ -663,7 +663,7 @@ namespace Etabli
             if (FindUser(login) != null) throw new Exception("Identifiant déjà utilisé : " + login);
             if (!IsValidRole(role)) throw new Exception("Rôle inconnu : " + role);
             string issue = PasswordIssue(password);
-            if (issue != null) throw new Exception(issue);
+            if (issue.Length > 0) throw new Exception(issue);
             User u = new User();
             u.Id = NewId();
             u.Login = login.Trim();
@@ -692,7 +692,7 @@ namespace Etabli
             if (u == null) throw new Exception("Aucun utilisateur désigné.");
             if (!own) EnsureCan("users.admin");
             string issue = PasswordIssue(password);
-            if (issue != null) throw new Exception(issue);
+            if (issue.Length > 0) throw new Exception(issue);
             u.PasswordHash = HashPassword(password);
             u.FailedCount = 0;
             Audit("user.password", "user", u.Id, "Mot de passe changé pour \"" + u.Login + "\".");
@@ -721,7 +721,7 @@ namespace Etabli
             }
             if (!lower || !upper || !digit)
                 return "Mot de passe faible : mélangez minuscules, majuscules et chiffres.";
-            return null;
+            return "";
         }
 
         // Premier utilisateur (assistant de premier lancement) : sans
@@ -732,7 +732,7 @@ namespace Etabli
             if (string.IsNullOrEmpty(login) || login.Trim().Length < 2)
                 throw new Exception("Identifiant trop court (2 caractères minimum).");
             string issue = PasswordIssue(password);
-            if (issue != null) throw new Exception(issue);
+            if (issue.Length > 0) throw new Exception(issue);
             User u = new User();
             u.Id = NewId();
             u.Login = login.Trim();

@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Parametres : laboratoire, utilisateurs, sauvegardes, licence, journal
 // d'audit, RGPD, archives, import de reprise, a propos.
 using System;
@@ -238,17 +238,29 @@ namespace Etabli
 
         private void AddUser()
         {
+            using (Form f = BuildAddUserDialog())
+            {
+                f.ShowDialog(this);
+            }
+            RefreshData();
+        }
+
+        internal Form BuildAddUserDialog()
+        {
             Form f = new TvForm();
             f.Text = "Nouvel utilisateur";
             f.FormBorderStyle = FormBorderStyle.FixedDialog;
             f.StartPosition = FormStartPosition.CenterParent;
             f.ShowInTaskbar = false;
-            f.ClientSize = new Size(460, 380);
+            f.ClientSize = new Size(460, 400);
             TextBox login = Ui.Input();
+            login.Name = "settings.user.login";
             TextField(f, "Identifiant :", login);
             TextBox name = Ui.Input();
+            name.Name = "settings.user.name";
             TextField(f, "Nom affiché :", name);
             ComboBox role = Ui.Combo();
+            role.Name = "settings.user.role";
             role.Items.Add("technicien");
             role.Items.Add("secretariat");
             role.Items.Add("lecture");
@@ -256,21 +268,25 @@ namespace Etabli
             role.SelectedIndex = 0;
             TextField(f, "Rôle :", role);
             TextBox initials = Ui.Input();
+            initials.Name = "settings.user.initials";
             TextField(f, "Initiales :", initials);
             TextBox p1 = Ui.Input();
+            p1.Name = "settings.user.pass1";
             p1.UseSystemPasswordChar = true;
             TextField(f, "Mot de passe :", p1);
             TextBox p2 = Ui.Input();
+            p2.Name = "settings.user.pass2";
             p2.UseSystemPasswordChar = true;
             TextField(f, "Confirmation :", p2);
             Label strength = Ui.Muted("");
+            strength.Name = "settings.user.strength";
             strength.Dock = DockStyle.Top;
             strength.Height = 24;
             f.Controls.Add(strength);
             p1.TextChanged += delegate
             {
                 string issue = Store.PasswordIssue(p1.Text);
-                strength.Text = issue.Length == 0 ? "Robustesse suffisante." : issue;
+                strength.Text = issue.Length == 0 ? "Robustesse : suffisante." : issue;
                 strength.ForeColor = issue.Length == 0 ? Theme.Ok : Theme.Danger;
             };
             FlowLayoutPanel row = new FlowLayoutPanel();
@@ -280,6 +296,7 @@ namespace Etabli
             row.Padding = new Padding(8);
             f.Controls.Add(row);
             FlatButton ok = FlatButton.PrimaryBtn("Créer");
+            ok.Name = "settings.user.ok";
             ok.Click += delegate
             {
                 try
@@ -293,11 +310,11 @@ namespace Etabli
                 catch (Exception ex) { Ui.NotifyError(ex.Message); }
             };
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
+            cancel.Name = "settings.user.cancel";
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
             row.Controls.Add(ok);
             row.Controls.Add(cancel);
-            f.ShowDialog(this);
-            RefreshData();
+            return f;
         }
 
         private static void TextField(Form f, string label, Control c)

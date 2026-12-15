@@ -67,4 +67,5 @@ src\Wizard.cs
 src\WorkForm.cs
 src\WorkUi.cs
 tests\Tests.cs
+tests\Tests_101_BootVault.cs
 /main:Etabli.Tests.Tests
