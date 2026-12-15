@@ -1,0 +1,38 @@
+name: Build & tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build (0 erreur, 0 avertissement requis)
+        shell: cmd
+        run: build.cmd
+
+      - name: Tests d'acceptation (T01-T54)
+        shell: cmd
+        run: dist\Etabli.Tests.exe
+
+      - name: Vérification de taille (< 2 Mo)
+        shell: pwsh
+        run: |
+          $size = (Get-Item dist\Etabli.exe).Length
+          if ($size -ge 2MB) { throw "Etabli.exe fait $size octets (>= 2 Mo)" }
+          Write-Output "Etabli.exe : $size octets"
+
+      - name: Publication des artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: etabli-portable
+          path: |
+            dist/Etabli.exe
+            LICENSE

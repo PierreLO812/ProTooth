@@ -1,11 +1,21 @@
 # Établi
 
-Établi est un logiciel de gestion pour laboratoires de prothèse dentaire, pour Windows 10/11 (64 bits). Il est **local-first** : toutes les données restent sur votre poste ou sur votre dossier réseau, chiffrées ; le logiciel ne fait **aucun appel réseau** et n'envoie **aucune télémétrie**.
+[![Build & tests](https://github.com/PierreLO812/ProTooth/actions/workflows/build.yml/badge.svg)](https://github.com/PierreLO812/ProTooth/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/PierreLO812/ProTooth)](https://github.com/PierreLO812/ProTooth/releases/latest)
+[![Licence AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue.svg)](LICENSE)
+[![Plateforme](https://img.shields.io/badge/plateforme-Windows%2010%2F11-0078D6.svg)](docs/installation.md)
+[![Tests](https://img.shields.io/badge/tests-160%20439%20assertions-success.svg)](docs/QA.md)
+
+Établi est un logiciel de gestion pour laboratoire de prothèse dentaire, pour Windows 10/11 (64 bits). Il est **local-first** : toutes les données restent sur votre poste ou sur votre dossier réseau, chiffrées ; le logiciel ne fait **aucun appel réseau** et n'envoie **aucune télémétrie**.
 
 - Un seul exécutable portable, `Etabli.exe`, sans installation obligatoire ni dépendance.
 - Interface en français, pilotable au clavier.
 - Code source ouvert sous licence **AGPL-3.0** (voir `LICENSE` et la page « À propos » du logiciel).
 - Version : **1.0.0**.
+
+## Démarrage en 1 clic
+
+Téléchargez **`Etabli.exe`** depuis la [dernière version publiée](https://github.com/PierreLO812/ProTooth/releases/latest), mettez-le où vous voulez, double-cliquez. C'est tout : aucun droit administrateur, aucune installation, aucune dépendance. L'assistant de premier lancement crée le coffre de données chiffré (AES-256) et vous affiche votre **phrase de récupération** de 12 mots — notez-la sur papier.
 
 Le périmètre couvert : cabinets clients et praticiens prescripteurs, patients, bons de travail (avec saisie rapide au clavier), catalogue et tarifs, production (tâches, file opérateur, contrôle qualité), réception de fichiers de scan et visionneuse 3D, matériaux et lots avec traçabilité, dossier d'aide à la conformité au règlement (UE) 2017/745 (déclaration de conformité Annexe XIII et fiche de traçabilité), livraisons et tournées, facturation mensuelle avec TVA par ligne et exports comptables, échange signé de fichiers `.dentpack` avec les cabinets, statistiques, archives annuelles, sauvegardes chiffrées et multi-postes sur NAS.
 
@@ -15,7 +25,7 @@ Le périmètre couvert : cabinets clients et praticiens prescripteurs, patients,
 
 ### Version portable (recommandée pour essayer)
 
-1. Récupérez `Etabli.exe` (par exemple depuis le dossier `dist/` d'un build, ou le ZIP de distribution accompagné de `LICENSE`).
+1. Récupérez `Etabli.exe` depuis la [dernière version publiée](https://github.com/PierreLO812/ProTooth/releases/latest) (ou le ZIP de distribution accompagné de `LICENSE`).
 2. Copiez-le où vous voulez (dossier local, dossier réseau, clé USB — il fonctionne depuis n'importe quel dossier, y compris amovible).
 3. Double-cliquez : l'assistant de premier lancement s'ouvre (voir ci-dessous).
 
