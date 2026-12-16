@@ -621,7 +621,7 @@ namespace Etabli
             using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.None))
             {
                 fs.Write(bytes, 0, bytes.Length);
-                fs.Flush(true);
+                fs.Flush();
             }
             if (File.Exists(path))
             {

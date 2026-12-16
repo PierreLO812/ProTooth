@@ -4240,6 +4240,8 @@ namespace Etabli.Tests
             byte[] boxedDiag = AesBox.Encrypt(Vault.MasterKey, Encoding.UTF8.GetBytes(jsonDiag));
             swEnc.Stop();
             Console.WriteLine("  T49 AesBox.Encrypt : " + swEnc.ElapsedMilliseconds + " ms");
+            jsonDiag = null;
+            boxedDiag = null;
             // sauvegarde chiffree
             Stopwatch sw = Stopwatch.StartNew();
             Store.Save();
@@ -4276,8 +4278,6 @@ namespace Etabli.Tests
             Check(sw.ElapsedMilliseconds < 3000, "T49 VerifyAuditChain < 3 s (" + sw.ElapsedMilliseconds + " ms)");
             // memoire : les tres gros temporaires du diagnostic sont liberes
             // avant la mesure (etat permanent du graphe en memoire)
-            jsonDiag = null;
-            boxedDiag = null;
             res = null;
             GC.Collect();
             GC.WaitForPendingFinalizers();
