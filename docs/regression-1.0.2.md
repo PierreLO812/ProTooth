@@ -189,16 +189,16 @@ Sur la base `v1.0.1` (`2db2e77`), l'exécution répétée et le journal d'évén
 
 | Thème UI/UX | Test | Rouge avant refonte | Vert après refonte |
 | --- | --- | --- | --- |
-| Design system, jetons, 0 en dur dans 14 pages | `T99` | 34 échecs (`Theme` incomplet + `new Font` en dur) | *À valider* |
-| Contrastes WCAG AA (clair & sombre) | `T100` | 1 échec (mode sombre absent) | *À valider* |
-| Boutons (4 variantes, hover/pressed/focus/disabled) | `T101` | 2 échecs (`ResolveColors` / anneau focus absents) | *À valider* |
-| Barre latérale vectorielle, en-tête, onglets sans doublon | `T102` | 15 échecs (`TabControl` 12 pages en double, `AccessibleName` absents) | *À valider* |
-| Grilles (32–36 px, sans traits verticaux, zébrage, pastilles) | `T103` | 5 échecs (22 px, grille `Single`, pas de pastilles) | *À valider* |
-| Champs (`UiFieldBox`, placeholder, erreur, focus) | `T104` | 3 échecs (`UiFieldBox`, `GetPlaceholder`, `SetFieldError` absents) | *À valider* |
-| États vides, toasts non bloquants, stepper, KPI Aujourd'hui | `T105` | 6 échecs (`EmptyStatePanel`, `ToastKind`, `Ui.Info`×4, `wiz.stepper`, KPI) | *À valider* |
-| Palette groupée (`Ctrl+K`), `Ctrl+1..9`, accessibilité Login | `T106` | 4 échecs (`palette.list`, `GroupHeaders`, `Ctrl+1..9`, `AccessibleName`) | *À valider* |
-| 1–2 actions primaires / écran, `Annuler` à gauche | `T107` | 1 échec (`ExchangePage` = 3 boutons primaires) | *À valider* |
-| Audit 100/125/150/200 % + 5 contrôles négatifs | `T108` | 3 échecs (`[field-invisible]`, `[out-of-bounds]`, `[contrast-aa]`) | *À valider* |
-| Handles GDI / fuite mémoire à la fermeture | `T109` | 0 échec (`delta=-76`) | *À valider* |
-| Version `1.0.2`, CI 3×, changelog, captures QA | `T110` | 6 échecs (`1.0.1`, CI, `CHANGELOG`, `docs/qa-screens`) | *À valider* |
+| Design system, jetons, 0 en dur dans 14 pages | `T99` | 34 échecs (`Theme` incomplet + `new Font` en dur) | **VERT** (0 échec, `S1..S6` / `Radius*` / `Px` / typographie et 14 pages centralisées) |
+| Contrastes WCAG AA (clair & sombre) | `T100` | 1 échec (mode sombre absent) | **VERT** (15 paires clair ≥ 4,57:1 ; 15 paires sombre ≥ 4,57:1 ; texte/fond 16,77 / 16,30) |
+| Boutons (4 variantes, hover/pressed/focus/disabled) | `T101` | 2 échecs (`ResolveColors` / anneau focus absents) | **VERT** (0 échec, `ResolveColors` + anneau focus + largeur non tronquée 100–200 %) |
+| Barre latérale vectorielle, en-tête, onglets sans doublon | `T102` | 15 échecs (`TabControl` 12 pages en double, `AccessibleName` absents) | **VERT** (0 échec, 12 icônes GDI+, 1 seul `TabControl` de fiches, `AccessibleName` + pastille) |
+| Grilles (32–36 px, sans traits verticaux, zébrage, pastilles) | `T103` | 5 échecs (22 px, grille `Single`, pas de pastilles) | **VERT** (0 échec, hauteur 32–36 px, `None`, zébrage, `PillColors` pour tous statuts) |
+| Champs (`UiFieldBox`, placeholder, erreur, focus) | `T104` | 3 échecs (`UiFieldBox`, `GetPlaceholder`, `SetFieldError` absents) | **VERT** (0 échec, bordures peintes, cue banner, validation en ligne) |
+| États vides, toasts non bloquants, stepper, KPI Aujourd'hui | `T105` | 6 échecs (`EmptyStatePanel`, `ToastKind`, `Ui.Info`×4, `wiz.stepper`, KPI) | **VERT** (0 échec, `EmptyStatePanel`, `ToastKind`, 0 `Ui.Info` restant, stepper 6 étapes, 4 KPI) |
+| Palette groupée (`Ctrl+K`), `Ctrl+1..9`, accessibilité Login | `T106` | 4 échecs (`palette.list`, `GroupHeaders`, `Ctrl+1..9`, `AccessibleName`) | **VERT** (0 échec, palette groupée, raccourcis `docs/raccourcis.md`, ordre tab = visuel) |
+| 1–2 actions primaires / écran, `Annuler` à gauche | `T107` | 1 échec (`ExchangePage` = 3 boutons primaires) | **VERT** (0 échec sur LoginForm, QuickEntry et les 12 pages) |
+| Audit 100/125/150/200 % + 5 contrôles négatifs | `T108` | 3 échecs (`[field-invisible]`, `[out-of-bounds]`, `[contrast-aa]`) | **VERT** (0 échec à 100/125/150/200 % réels + 5 détections négatives actives) |
+| Handles GDI / fuite mémoire à la fermeture | `T109` | 0 échec (`delta=-76`) | **VERT** (0 échec, `avant=860, apres=860, delta=0` après 200 changements ; 0 minuteur vivant) |
+| Version `1.0.2`, CI 3×, changelog, captures QA | `T110` | 6 échecs (`1.0.1`, CI, `CHANGELOG`, `docs/qa-screens`) | **VERT** (0 échec, `AppInfo.Version == 1.0.2`, CI 3×, `Etabli.Tests.exe` en release, captures QA) |
 

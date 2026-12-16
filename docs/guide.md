@@ -1,26 +1,26 @@
 # Guide utilisateur d'Établi
 
-Ce guide décrit l'utilisation d'Établi 1.0.1, écran par écran, **tel que le logiciel est implémenté**. Il ne comporte pas de captures ; les libellés cités entre guillemets sont ceux des boutons et des champs de l'interface. Pour l'installation, l'option `--root` et le premier lancement, voir `docs/installation.md` et le `README.md` ; pour les raccourcis et la grammaire de saisie rapide, `docs/raccourcis.md`.
+Ce guide décrit l'utilisation d'Établi 1.0.2, écran par écran, **tel que le logiciel est implémenté**. Il ne comporte pas de captures ; les libellés cités entre guillemets sont ceux des boutons et des champs de l'interface. Pour l'installation, l'option `--root` et le premier lancement, voir `docs/installation.md` et le `README.md` ; pour les raccourcis et la grammaire de saisie rapide, `docs/raccourcis.md`.
 
 ## Prise en main : la fenêtre principale
 
 La fenêtre principale se compose de :
 
-- une **barre latérale** : Aujourd'hui, Travaux, Production, Réception, Clients, Catalogue, Matériaux, Livraisons, Facturation, Stats, Échange, Paramètres ;
-- une zone à **onglets** : un onglet par page de la barre latérale, plus **un onglet par travail ouvert** (titre = numéro `TR-…`) ;
-- une **barre d'état** : état de la licence, état du verrou d'écriture (bouton « Demander la main » visible si un autre poste écrit), utilisateur connecté et rôle, dossier de données, compteur d'alertes.
+- une **barre latérale** repliable à icônes vectorielles : Aujourd'hui, Travaux, Production, Réception, Clients, Catalogue, Matériaux, Livraisons, Facturation, Stats, Échange, Paramètres ;
+- un **en-tête** affichant le titre du module, les **onglets des fiches de travail ouvertes** (titre `TR-…`, fermeture par croix ou `Ctrl+W`), la recherche globale (`Ctrl+K`) et la pastille utilisateur ;
+- une **barre d'état** sur une seule ligne : état de la licence (info-bulle détaillée au survol), état du verrou d'écriture (bouton « Demander la main » visible si un autre poste écrit), utilisateur connecté et rôle, dossier de données, compteur d'alertes.
 
-Un travail s'ouvre dans son propre onglet depuis n'importe quelle liste (double-clic ou `Entrée`). Plusieurs travaux peuvent être ouverts et modifiés simultanément. **Glisser un onglet de travail hors de la fenêtre le détache** en fenêtre autonome (ou clic droit › « Détacher dans une fenêtre ») ; le bouton « Rattacher à la fenêtre principale » le ramène. `Ctrl+W` ferme l'onglet actif, `Ctrl+Maj+T` rouvre le dernier fermé ; l'ensemble des onglets ouverts est mémorisé par utilisateur et restauré à la prochaine session.
+Un travail s'ouvre dans son propre onglet depuis n'importe quelle liste (double-clic ou `Entrée`). Plusieurs travaux peuvent être ouverts et modifiés simultanément. **Glisser un onglet de travail hors de la fenêtre le détache** en fenêtre autonome (ou clic droit › « Détacher dans une fenêtre ») ; le bouton « Rattacher à la fenêtre principale » le ramène. `Ctrl+W` ferme l'onglet actif, `Ctrl+Maj+T` rouvre le dernier fermé ; l'ensemble des onglets ouverts est mémorisé par utilisateur et restauré à la prochaine session. Les notifications d'information s'affichent en **toasts** discrets en bas à droite sans voler le focus.
 
-Les raccourcis globaux : `Ctrl+N` (saisie rapide), `Ctrl+K` (palette de commandes), `Ctrl+F` (recherche de travaux), `Ctrl+M` (production), `Ctrl+L` (matériaux), `Ctrl+Z` (annulation du dernier changement de statut, avec confirmation), `Ctrl+P` (impression de la fiche active), `Ctrl+,` (paramètres), `F5` (rafraîchir), `F11` (plein écran), `F1` (aide).
+Les raccourcis globaux : `Ctrl+1..9` (accès direct aux 9 premiers modules), `Ctrl+N` (saisie rapide), `Ctrl+K` (palette de commandes), `Ctrl+F` (recherche de travaux), `Ctrl+M` (production), `Ctrl+L` (matériaux), `Ctrl+Z` (annulation du dernier changement de statut, avec confirmation), `Ctrl+P` (impression de la fiche active), `Ctrl+,` (paramètres), `F5` (rafraîchir), `F11` (plein écran), `F1` (aide).
 
-La palette de commandes (`Ctrl+K`) donne accès en quelques lettres à : la navigation vers chaque page, « Nouveau travail (saisie rapide) », « Sauvegarde immédiate », « Vérifier la chaîne d'audit », « Verrouiller la session maintenant », « Aide et raccourcis », et la **recherche de travaux** (numéro, cabinet, patient — les 20 premiers résultats, `Entrée` ouvre).
+La palette de commandes (`Ctrl+K`) affiche des résultats **groupés** (**Pages**, **Actions**, **Travaux**, **Clients**) avec le raccourci associé à droite : navigation vers chaque page, « Nouveau travail (saisie rapide) », « Basculer thème clair / sombre », « Sauvegarde immédiate », « Vérifier la chaîne d'audit », « Verrouiller la session maintenant », « Aide et raccourcis », et recherche directe de travaux et clients (`Entrée` ouvre).
 
 ## Aujourd'hui
 
-La page d'accueil est un tableau de bord **entièrement calculé** à partir de vos données : rien n'y est inventé, et chaque carte affiche son compteur ou « Rien à signaler ». Un double-clic sur une ligne de travail ouvre la fiche correspondante ; `F5` rafraîchit, et la page se recalcule automatiquement toutes les 30 secondes.
+La page d'accueil est un tableau de bord **entièrement calculé** à partir de vos données : rien n'y est inventé. Quatre **cartes KPI** en haut résument l'essentiel (*À livrer aujourd'hui*, *En retard*, *Essayages du jour*, *Factures en retard*), suivies des cartes détaillées. Un double-clic sur une ligne de travail ouvre la fiche correspondante ; `F5` rafraîchit, et la page se recalcule automatiquement toutes les 30 secondes.
 
-Cartes affichées :
+Cartes détaillées affichées :
 
 - **À livrer aujourd'hui** et **À livrer demain** : travaux dont la date promise correspond, non livrés ;
 - **En retard** : date promise dépassée, travail non livré ;
@@ -32,7 +32,7 @@ Cartes affichées :
 - **Factures en retard** (avec montant et date d'échéance) ;
 - **État du poste** : sauvegarde du jour (OK ou à faire), état de la licence, du verrou d'écriture, et alertes générales du logiciel.
 
-Utilisation type : commencer la journée ici, traiter les cartes rouges (retards, lots, MDR incomplets), puis basculer en Production.
+Utilisation type : commencer la journée ici, traiter les alertes critiques (retards, lots, MDR incomplets), puis basculer en Production.
 
 ## Clients et praticiens
 
@@ -239,14 +239,14 @@ Le logiciel **ne déclare rien** aux autorités : les incidents graves sont à d
 La page **Paramètres** regroupe dix onglets :
 
 - **Laboratoire** : identité (raison sociale, forme juridique, capital, SIRET, adresse, code postal, ville, téléphone, email), **n° et date de déclaration d'activité ANSM** — *simple rappel affiché sur la déclaration, aucune transmission —***, responsable MDR (identifiant utilisateur autorisé à signer), dossier de réception des scans, régime de TVA par défaut, textes de facturation (pénalités de retard, indemnité de recouvrement — 40 € par défaut —, escompte, catégorie d'opération par défaut), conservation par défaut (années), confidentialité patient (`code` ou `nom`), délai de paiement par défaut, **verrouillage de session** (minutes, 0 = jamais), délai d'archivage (mois), dossier des sauvegardes, traitement des fichiers inbox après import (`deplacer` ou `supprimer`), et la grille des **sites de fabrication** (nom, adresse, pays) reprise dans la déclaration de conformité.
-- **Utilisateurs** : « Nouvel utilisateur… » (identifiant, nom affiché, rôle — technicien, secrétariat, lecture ou gérant —, initiales techniques, mot de passe avec jauge), « Changer le mot de passe… », « Désactiver… » (impossible sur son propre compte), « Mon mot de passe… ». Les droits sont appliqués par la couche domaine : un rôle non autorisé voit les boutons désactivés **et** l'action refusée au niveau des données. Cinq échecs de connexion verrouillent temporairement le compte (délai progressif).
+- **Utilisateurs** : « Nouvel utilisateur… » (identifiant, nom affiché, rôle — technicien, secrétariat, lecture ou gérant —, initiales techniques, mot de passe avec jauge), « Changer le mot de passe… », « Désactiver… » (impossible sur son propre compte), « Mon mot de passe… » (dialogue dédié avec vérification du mot de passe actuel et confirmation). Les droits sont appliqués par la couche domaine : un rôle non autorisé voit les boutons désactivés **et** l'action refusée au niveau des données. Cinq échecs de connexion verrouillent temporairement le compte (délai progressif).
 - **Sauvegardes** : liste des sauvegardes chiffrées (fichier, type, date, taille), « Sauvegarder maintenant », « Restaurer la sélection… » (gérant sur poste écrivain, confirmation par saisie du nom de fichier, **instantané de sécurité automatique avant restauration**, rechargement en direct sans redémarrage ; fermez les autres postes). Rotation : 7 quotidiennes, 4 hebdomadaires (lundi), 12 mensuelles (le 1er) ; sauvegarde quotidienne à l'ouverture du poste écrivain et à la fermeture.
-- **Licence** : état, tarif (29,90 € par mois et par site), rappel de l'essai de 14 jours sans carte bancaire puis des **15 jours de courtoisie** puis de la lecture seule — **données et exports toujours accessibles** ; « Installer la licence » depuis un fichier `.etlic` ou un texte collé ; bouton d'achat affiché seulement si l'éditeur l'a configuré.
+- **Licence** : état, tarif (29,90 € par mois et par site), rappel de l'essai de 14 jours sans carte bancaire puis des **15 jours de courtoisie** puis de la lecture seule — **données et exports toujours accessibles** ; « Installer la licence » depuis un fichier `.etlic` ou un texte collé ; « Réinitialiser le suivi de dates… » (sortie de secours auditée du gérant avec phrase de récupération de 12 mots en cas d'horloge décalée) ; bouton d'achat affiché seulement si l'éditeur l'a configuré.
 - **Journal d'audit** : filtre instantané (action, utilisateur, détail), « Vérifier la chaîne » (chaque entrée hache la précédente — une altération est détectée et localisée), « Exporter (CSV)… » (sortie volontaire).
 - **RGPD** : « Exporter le dossier du patient (CSV + pièces déchiffrées)… » — ZIP contenant le CSV des travaux du patient et toutes ses pièces, dans un dossier choisi (sortie en clair : à manipuler avec soin) ; « Anonymiser le patient… » — efface nom, prénom et initiales, **refusé tant que la conservation MDR court** (l'obligation légale prime) ; « Purger les données MDR arrivées à échéance… » (gérant, confirmation tapée, jamais les factures). Voir `docs/rgpd.md`.
 - **Archives** : clôture annuelle (voir module Archives).
 - **Import de reprise** : fichier CSV de clients, prescripteurs, catalogue, matériaux ou lots ; séparateur `;` ou `,`, UTF-8 ou ANSI détectés, décimales à la virgule ; **aperçu sans écriture** avec rapport d'erreurs exportable ; l'import est **atomique** (tout ou rien) et audité.
-- **Atelier** : PIN des techniciens, révocation, export du fichier de jumelage (voir Pointage atelier).
+- **Atelier / Affichage** : choix du thème d'interface par poste (**Clair**, **Sombre**, **Système**, appliqué à chaud et mémorisé localement), PIN des techniciens, révocation, export du fichier de jumelage (voir Pointage atelier).
 - **À propos** : version, licence AGPL-3.0 et disponibilité du code source (obligation de la licence), rappel que le logiciel est local et hors ligne et qu'il ne traite aucune donnée de sécurité sociale, **journal des plantages** local (registre consultable).
 
 Rappels d'exploitation : le verrou d'écran suit le délai configuré (verrouillage immédiat possible par la palette) ; la fermeture de l'application sauvegarde (si activé), libère le verrou d'écriture et nettoie les fichiers temporaires ; sur un poste non écrivain, le bouton **« Demander la main »** de la barre d'état tente de récupérer le verrou (le détenteur doit fermer Établi ou attendre l'expiration, 2 minutes).

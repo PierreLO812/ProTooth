@@ -1,5 +1,41 @@
 # Journal des modifications
 
+## 1.0.2 — 16/12/2026
+
+Correctif de fiabilité multi-postes et refonte visuelle complète (conformité WCAG AA, thèmes clair/sombre, DPI réel 100–200 %).
+
+### Corrigé
+
+- **Horloge et essai hors ligne entre postes (N1)** : borne de saut maximal vers l'avant (`MaxForwardJumpDays = 2`) empêchant une machine mal réglée d'empoisonner le conteneur partagé ; récupération automatique en écriture dès que l'horloge système revient dans la tolérance ; sortie de secours auditée du gérant par phrase de récupération (« Réinitialiser le suivi de dates… » dans *Paramètres › Licence*) conservant la date de début d'essai ; garde-fou anti-recul M5 maintenu.
+- **Stabilité à la fermeture WinForms / Win32 `0xC000041D` (N2)** : surcharge `Dispose(bool)` sur `MainForm`, `ReceptionPage` et `Toast` pour libérer tous les minuteurs WinForms et retirer le filtre de messages `IdleFilter`, et arrêt synchronisé du battement de cœur `NasLock._heartbeat`.
+- **Cases à cocher et captures réelles multi-DPI (N3)** : suppression de la double mise à l'échelle des `CheckBox` à 100 %, 125 %, 150 % et 200 % DPI ; ajout de captures réelles sans activation via `PrintWindow` et sous-processus PerMonitorV2 à 144 DPI (`--shots-150-real`).
+- **Adresse du laboratoire dans les déclarations MDR et PDF (N4)** : adresse postale du laboratoire exigée avant signature MDR (`SignDeclaration`) et à l'étape 2 de l'assistant ; suppression des virgules orphelines sur les PDF.
+- **Changement de son propre mot de passe (N5)** : dialogue dédié « Mon mot de passe… » vérifiant mot de passe actuel, nouveau mot de passe et confirmation, sans verrouiller le compte gérant en cas d'erreur de saisie.
+- **Clé locale DPAPI isolée par poste et dossier racine (N6)** : fichier local `station-<hashDossier>-<hashPoste>.dpapi` permettant `--root` partagé entre plusieurs profils ou postes Windows, avec migration transparente depuis `station.dpapi`.
+- **Chronologie de l'export FEC (N7)** : tri stable des factures et avoirs émis le même jour (`Facture` avant `Avoir`) avec équilibre strict débit = crédit.
+- **Rectifications documentaires et mentions (N8, N9)** : suppression des formulations prohibées et des chemins personnels dans les sources, documents et métadonnées PNG (`T13` étendu).
+- **Barre d'état et aide Atelier (N10)** : barre d'état strictement sur une ligne (libellé court « Lecture seule : licence expirée » avec info-bulle complète au survol) et texte d'aide *Paramètres › Atelier* lisible sans troncature ni débordement de 100 % à 200 %.
+- **Avoirs en négatif dans les PDF (U13)** : montants HT/TTC et prix unitaire des avoirs affichés en négatif dans le PDF d'avoir.
+- **Nettoyage des variables inutilisées (m10)** : code compilé sans variable locale morte dans `Program.cs`, `SettingsUi.cs` et les tests.
+- **Verrou mono-écrivain multi-hôte (T67)** : champ `startedUtc` dans `writer.lock` permettant d'identifier de manière fiable le processus détenteur sous Windows comme sous Mono/`dotnet` et de reprendre un PID réutilisé.
+- **Rafraîchissement après saisie rapide** : la création d'un travail via « Créer (Entrée) » rafraîchit immédiatement la page active (*Travaux*, *Aujourd'hui*, *Production*).
+
+### Interface
+
+- **Design system centralisé (`Theme`)** : palette sémantique (accent bleu canard `#0E7490`), thèmes **Clair** et **Sombre** (plus option **Système**) conformes WCAG AA, grille d'espacement 4/8 px, échelle typographique Segoe UI / Consolas sans couleur ni police codées en dur dans les pages.
+- **Coque épurée** : barre latérale sombre repliable avec icônes vectorielles GDI+ dessinées en code et suppression de la rangée d'onglets dupliquée pour les 12 pages ; en-tête unifié avec recherche globale (`Ctrl+K`), pastille utilisateur et onglets réservés aux fiches travail ouvertes.
+- **Contrôles et retour visuel** : `FlatButton` 4 variantes (primaire, secondaire, danger, discret) avec anneau de focus clavier, `UiFieldBox` avec texte indicatif et erreur en ligne, grilles `UiGrid` avec zébrage, absence de traits verticaux et pastilles de statut colorées avec libellé, états vides illustrés (`EmptyStatePanel`) avec bouton d'action, notifications `Toast` empilables non bloquantes remplaçant les boîtes d'information courantes.
+- **Parcours clés** : indicateur d'avancement en 6 étapes (*stepper*) sur l'assistant de premier lancement ; 4 cartes KPI dynamiques en tête de la page *Aujourd'hui* ; palette de commandes groupée (`Ctrl+K` : Pages, Actions dont bascule de thème, Travaux, Clients) et raccourcis `Ctrl+1..9`.
+
+### Ajouté
+
+- **Publication de `Etabli.Tests.exe`** : l'exécutable de la suite de tests autonome (`T01–T110`) est désormais publié dans les assets de la release GitHub et vérifié dans `SHA256SUMS.txt`.
+- **Tests T81–T110 et planches QA** : non-régression complète des correctifs N1–N10/U13/T67 et de la refonte UI/UX (contrastes WCAG AA clair et sombre, navigation clavier/tabulation/accessibilité, fuites GDI, captures 100 % et 150 % réel PerMonitorV2, planches comparatives avant/après `1.0.1` vs `1.0.2`).
+
+### Notes
+
+- Rectifications documentaires N8 appliquées ; le champ `LicenseCrypto.PublicKeyXml` reste vide dans le dépôt public (hors étape éditeur).
+
 ## 1.0.1 — 16/12/2026
 
 Correctif de stabilisation et d'interface après la 1.0.0 (assistant de premier lancement, chiffrement multi-postes, PDF WinAnsi, comptabilité/FEC, restauration à chaud, refonte de tous les écrans 100 % et 150 % DPI).

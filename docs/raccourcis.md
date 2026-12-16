@@ -6,8 +6,9 @@
 
 | Raccourci | Action |
 |---|---|
+| `Ctrl+1` à `Ctrl+9` | Accès direct aux 9 premiers modules de la barre latérale (Aujourd'hui à Facturation) |
 | `Ctrl+N` | Saisie rapide d'un nouveau travail |
-| `Ctrl+K` | Palette de commandes (navigation, sauvegarde immédiate, vérification de la chaîne d'audit, verrouillage de session, recherche de travaux) |
+| `Ctrl+K` | Palette de commandes groupée (Pages, Actions dont bascule thème clair/sombre, Travaux, Clients) |
 | `Ctrl+F` | Page Travaux, curseur dans la recherche |
 | `Ctrl+M` | Page Production (« ma file » de l'opérateur connecté) |
 | `Ctrl+L` | Page Matériaux (le champ de scan de lot y est en haut) |
@@ -72,6 +73,6 @@ Tout jeton non reconnu est **signalé**, jamais ignoré silencieusement.
 
 ## Divers
 
-- Palette de commandes (`Ctrl+K`) : flèches `↑`/`↓` pour naviguer, `Entrée` pour exécuter, `Échap` pour fermer ; la recherche filtre aussi les travaux (numéro, cabinet, patient).
+- Palette de commandes (`Ctrl+K`) : résultats groupés (**Pages**, **Actions**, **Travaux**, **Clients**), flèches `↑`/`↓` pour naviguer (les en-têtes de groupe sont sautés automatiquement), `Entrée` pour exécuter, `Échap` pour fermer ; permet aussi de basculer le thème clair / sombre.
 - Page Réception : rafraîchissement automatique toutes les 15 secondes (et `F5`).
 - La boîte d'aide `F1` renvoie vers cette page pour le détail.

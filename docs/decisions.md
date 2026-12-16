@@ -1,6 +1,6 @@
-# Décisions d'implémentation — Établi v1.0.1
+# Décisions d'implémentation — Établi v1.0.2
 
-Ce document recense les choix non imposés par le cahier des charges `PROMPT_V1.md`, les décisions issues du durcissement `1.0.1`, les écarts assumés et les limitations connues. Il est écrit en français et destiné à la maintenance future. La licence du projet est AGPL-3.0.
+Ce document recense les choix non imposés par le cahier des charges `PROMPT_V1.md`, les décisions issues des versions `1.0.1` et `1.0.2`, les écarts assumés et les limitations connues. Il est écrit en français et destiné à la maintenance future. La licence du projet est AGPL-3.0.
 
 ## 1. Choix de structure et de conformité au cahier des charges
 
@@ -14,9 +14,9 @@ Ce document recense les choix non imposés par le cahier des charges `PROMPT_V1.
    - Une valeur partagée aberrante (héritée d'un autre poste ou d'une base v1.0.1) est ignorée avec avertissement non bloquant, et le gérant dispose d'une **sortie de secours auditée** (« Réinitialiser le suivi de dates » dans Paramètres › Licence) protégée par la phrase de récupération de 12 mots, qui conserve la date de début d'essai d'origine.
    - **Limite connue et assumée** : Établi étant 100 % hors ligne et sans télémétrie, un utilisateur qui effacerait simultanément le dossier de données, le profil local et la clé de registre sur une machine vierge pourrait repartir à zéro ; ce compromis est assumé au profit de l'absence totale de serveur distant.
 6. **Classification des écritures en lecture seule licence (M6, N1).** `Store.Save()` lève `ReadOnlyException` dès que `LicenseState.ReadOnly` est vrai. Seules cinq écritures système techniques passent par `Store.SystemWrite(reason)` : compteur d'échecs/journalisation de connexion (`Store.Login`), sauvegarde de l'espace de travail à la fermeture (`Store.SetWorkspace`), changement de son propre mot de passe (`Store.SaveUserPassword` lorsque `own == true`), installation d'une licence valide (`LicenseState.Install`), et réinitialisation auditée du suivi de dates (`LicenseState.ResetTrialTracking`). Toutes les écritures métier et de réglages restent strictement bloquées en lecture seule.
-7. **Clé locale DPAPI par poste et compte Windows (M7).** Le fichier `key.etk` partagé dans le dossier de données contient la clé maîtresse enveloppée par la phrase de récupération de 12 mots (PBKDF2-SHA256, sel aléatoire). Sur un dossier partagé multi-postes, le coffre n'écrase **jamais** `key.etk` par un blob DPAPI propre à un autre poste : chaque poste/compte Windows stocke sa propre copie DPAPI (`CurrentUser`) localement dans `<Boot.RootDir>\station-<sha256>.dpapi`. Ainsi, la phrase de récupération n'est demandée **qu'une seule fois par poste/compte Windows**, y compris en lecteur seul NAS sans écriture dans le dossier partagé. La compatibilité lecture seule avec les anciens `key.etk` v1.0.0 reste transparente.
-8. **Code auxiliaire client (`Client.Code`) et export FEC (M1).** Chaque client dispose d'un champ `Client.Code` (`C00001`, `C00002`, …, attribué automatiquement s'il est absent et dédoublonné). L'export FEC inscrit `CompAuxNum = Client.Code` et `CompAuxLib = Client.Nom` uniquement sur les lignes du compte client `411000` (vides sur les comptes de produits `701000` et de TVA `445710`), ventile la TVA par taux distinct, et équilibre strictement débit/crédit sur factures et avoirs.
-9. **Convention comptable des avoirs (M2, U13).** Les avoirs (`Type == "avoir"`, numérotés `AV-AAAA-NNNNN`) sont stockés avec des montants `TotalHt`, `TotalTva` et `TotalTtc` **négatifs** (et `TotalTtc <= 0`), plafonnés au solde encore créditable de la facture d'origine (rejet si dépassement). Ils s'affichent en négatif dans l'interface Facturation, se déduisent du solde de la facture liée (`FactureResteDu`), du chiffre d'affaires Statistiques, du CSV des ventes, et génèrent des écritures inversées dans le FEC (crédit `411000`, débit `701000` et `445710`). Les avoirs hérités de bases v1.0.0 (positifs) sont normalisés en négatif au chargement.
+7. **Clé locale DPAPI par poste et compte Windows (M7, N6).** Le fichier `key.etk` partagé dans le dossier de données contient la clé maîtresse enveloppée par la phrase de récupération de 12 mots (PBKDF2-SHA256, sel aléatoire). Sur un dossier partagé multi-postes (ou avec `--root` partagé), le coffre n'écrase **jamais** `key.etk` par un blob DPAPI propre à un autre poste : chaque poste/compte Windows stocke sa propre copie DPAPI (`CurrentUser`) localement dans `<Boot.RootDir>\station-<hashDossier>-<hashPoste>.dpapi` (migration automatique depuis l'ancien format `station.dpapi` en 1.0.2). Ainsi, la phrase de récupération n'est demandée **qu'une seule fois par poste/compte Windows**, y compris en lecteur seul NAS sans écriture dans le dossier partagé. La compatibilité lecture seule avec les anciens `key.etk` v1.0.0 reste transparente.
+8. **Code auxiliaire client (`Client.Code`) et export FEC (M1, N7).** Chaque client dispose d'un champ `Client.Code` (`C00001`, `C00002`, …, attribué automatiquement s'il est absent et dédoublonné). L'export FEC inscrit `CompAuxNum = Client.Code` et `CompAuxLib = Client.Nom` uniquement sur les lignes du compte client `411000` (vides sur les comptes de produits `701000` et de TVA `445710`), ventile la TVA par taux distinct, trie factures et avoirs dans l'ordre chronologique y compris le même jour (`Facture` avant `Avoir`), et équilibre strictement débit/crédit.
+9. **Convention comptable des avoirs (M2, U13).** Les avoirs (`Type == "avoir"`, numérotés `AV-AAAA-NNNNN`) sont stockés avec des montants `TotalHt`, `TotalTva` et `TotalTtc` **négatifs** (et `TotalTtc <= 0`), plafonnés au solde encore créditable de la facture d'origine (rejet si dépassement). Ils s'affichent en négatif dans l'interface Facturation **et** dans le PDF de l'avoir, se déduisent du solde de la facture liée (`FactureResteDu`), du chiffre d'affaires Statistiques, du CSV des ventes, et génèrent des écritures inversées dans le FEC (crédit `411000`, débit `701000` et `445710`). Les avoirs hérités de bases v1.0.0 (positifs) sont normalisés en négatif au chargement.
 
 ## 2. Écarts et ajouts volontaires par rapport à la maquette
 
@@ -33,17 +33,17 @@ Ce document recense les choix non imposés par le cahier des charges `PROMPT_V1.
 11. **Événements atelier chiffrés.** Les événements du poste d'atelier sont chiffrés avec la clé de paire (64 octets dérivée du code de paire, comme spécifié) via `AesBox` ; les données du poste principal continuent d'utiliser la clé maîtresse. Le fichier d'appairage est protégé par DPAPI et par la phrase du coffre.
 12. **`--atelier`, `--root` et mutex distinct.** Le poste d'atelier peut tourner en même temps que le poste principal sur la même machine (mutex `.Atelier` distinct) pour les démonstrations ; l'option `--root <dossier>` permet d'isoler un profil complet (ex. tests de fumée, démonstration, profil secondaire) sans toucher `%APPDATA%\Etabli`, avec mutex scopé sur le hachage du chemin de profil.
 
-## 3. Correctifs issus des passes de tests (v1.0.0 et v1.0.1)
+## 3. Correctifs issus des passes de tests (v1.0.0 à v1.0.2)
 
-Les tests d'acceptation (T01–T54 en v1.0.0, puis T55–T80 en v1.0.1) ont acté les choix suivants :
+Les tests d'acceptation (`T01–T54` en v1.0.0, `T55–T80` en v1.0.1, `T81–T110` en v1.0.2) ont acté les choix suivants :
 
 1. **Lecture du conteneur réécrite (`FastJsonReader`).** `Store.Load` utilisait `JavaScriptSerializer` (réflexion pure) : plus de 10 s sur le jeu de 20 000 travaux / 100 000 entrées d'audit. Le lecteur compilé par arbres d'expressions relit le conteneur de 56 Mo en environ 2 s.
 2. **Index de recherche mémorisé et `Normalize` sans diacritiques.** Un index normalisé est maintenu au chargement et invalidé à chaque écriture (< 100 ms à 20 000 travaux) ; les marques diacritiques FormD sont retirées.
 3. **Règles de mots de passe unifiées (`PasswordIssue`, B1–B3).** L'assistant de premier lancement et `Store.CreateUser` partagent exactement les mêmes critères (≥ 10 caractères, lettre, chiffre) et le coffre n'est créé sur disque qu'à la validation finale de l'assistant.
-4. **Encodage PDF WinAnsi octal et pagination MDR (B4, M10).** `PdfCanvas` échappe tous les octets `>= 128` en octal 3 chiffres (`\ddd`), garantissant l'affichage des caractères français accentués et du symbole `€` (`\200`) dans tous les lecteurs PDF. Les déclarations MDR découpent automatiquement les paragraphes longs et paginent proprement sur plusieurs pages.
+4. **Encodage PDF WinAnsi octal et pagination MDR (B4, M10, N4).** `PdfCanvas` échappe tous les octets `>= 128` en octal 3 chiffres (`\ddd`), garantissant l'affichage des caractères français accentués et du symbole `€` (`\200`) dans tous les lecteurs PDF. Les déclarations MDR découpent automatiquement les paragraphes longs, paginent proprement sur plusieurs pages, et exigent une adresse de laboratoire renseignée avant signature.
 5. **Restauration en direct et sauvegarde de sécurité (B5, M3).** `BackupEngine.Restore` vérifie les droits gérant et le verrou écrivain, crée une sauvegarde pré-restauration horodatée, extrait les blobs et recharge `Store.Data` en mémoire sans redémarrage, tout en ne supprimant jamais de fichiers référencés, archivés ou récents.
-6. **Mise en page WinForms (`Ui.Stack`, `FlatButton` auto-dimensionné, harnais T74–T76).** L'ordre d'empilement `Dock` WinForms est centralisé par `Ui.Stack` (jamais d'ordre inversé), `FlatButton` calcule sa largeur via `TextRenderer.MeasureText`, et le harnais `LayoutAudit` bloque en CI tout recouvrement, débordement ou troncature à 100 % et 150 %.
-7. **Mémoire mesurée à l'état permanent.** Le seuil T49 (< 400 Mo) est mesuré après libération des temporaires de diagnostic du test lui-même et GC forcé.
+6. **Design system, barre latérale vectorielle et mise en page WinForms (`Theme`, `UiFieldBox`, `EmptyStatePanel`, `Toast`, `T74–T76`, `T99–T109`).** L'empilement `Dock` WinForms est centralisé par `Ui.Stack`, tous les jetons couleurs/polices/espacements vivent dans `Theme` (thèmes clair et sombre conformes WCAG AA, mémorisés localement dans `ui-prefs.json`), `FlatButton` calcule sa largeur via `TextRenderer.MeasureText` (variantes primaire/secondaire/danger/discret + anneau de focus), les cases à cocher évitent la double mise à l'échelle à 100–200 % DPI, les fenêtres avec minuteurs WinForms libèrent tous leurs `Timer` et filtres de messages dans `Dispose(bool)` (N2), et le harnais `LayoutAudit` bloque en CI tout recouvrement, débordement ou troncature à 100 %, 125 %, 150 % et 200 % DPI.
+7. **Mémoire et handles GDI.** Le seuil T49 (< 400 Mo) est mesuré après GC forcé, et T109 vérifie la stabilité des handles GDI après 200 changements de pages et l'absence de minuteur vivant à la fermeture.
 
 ## 4. Limitations connues (candidats v1.1)
 
@@ -53,18 +53,19 @@ Les tests d'acceptation (T01–T54 en v1.0.0, puis T55–T80 en v1.0.1) ont act�
 - `ClientTotalDue` ne compte que les factures en retard (les factures à échéance future ne gonflent pas le solde affiché).
 - `BonsForTournee` filtre les bons de travail livrés le jour même de la tournée (pas de fourchette de dates).
 - `ReceiveStock` ignore le paramètre GTIN : la réception se fait sur référence article.
-- Le programme d'installation Inno Setup (`installer/Etabli.iss`) est fourni et mis à jour en 1.0.1, mais non compilé : Inno Setup (`ISCC.exe`) n'est pas installé sur le poste de build ; la voie portable est la voie recommandée.
+- Le programme d'installation Inno Setup (`installer/Etabli.iss`) est fourni et mis à jour en 1.0.2, mais non compilé : Inno Setup (`ISCC.exe`) n'est pas installé sur le poste de build ; la voie portable est la voie recommandée.
 - Aucun test d'impression réelle ni de scanner physique n'a pu être mené (matériel absent) ; les documents sont générés en PDF, l'impression passe par le lecteur PDF.
 
 ## 5. Ce qui n'a pas pu être vérifié sur le poste de build
 
 - Impression réelle sur imprimante physique et acquisition directe depuis un scanner 3D (aucun périphérique connecté).
 - Compilation du script Inno Setup (`ISCC.exe` absent).
+- Compilateur `mcs` / Mono local (`mcs`/Mono absent sur ce poste Windows ; la compatibilité C# 5 strict et `NasLock.IsLiveEtabliProcess` pour `mono`/`dotnet` sont vérifiées dans `T98`).
 - Rotation de sauvegardes et concurrence multi-postes sur un vrai partage réseau NAS SMB (vérifiées sur dossiers locaux multi-instances et verrous atomiques `FileShare.None`).
 - Visionneuse 3D sur de très gros maillages au-delà du seuil de décimation (60 000 triangles).
 - Signature Authenticode de l'exécutable (pas de certificat de signature de code ; l'étape reste prête dans `build.cmd`).
 
-*(Note : le rendu en DPI 150 % est désormais vérifié à la fois par le harnais logiciel `Scale(1.5)` T75 sur les 50 captures et en exécution réelle Windows à 144 DPI via `tools/smoke-ui.ps1` ; voir `docs/QA.md`.)*
+*(Note : le rendu à 100 %, 125 %, 150 % et 200 % DPI est vérifié par le harnais logiciel `LayoutAudit` et les captures réelles Windows PerMonitorV2 à 144 DPI / 150 % ainsi que `tools/smoke-ui.ps1` ; voir `docs/QA.md`.)*
 
 ## 6. Hors périmètre
 
