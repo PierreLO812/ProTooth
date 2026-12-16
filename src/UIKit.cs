@@ -1,52 +1,42 @@
+// Établi — AGPL-3.0
+// Composants UI réutilisables : fenêtre DPI, boutons 4 variantes, cartes avec ombre,
+// champs UiFieldBox (placeholder + erreur en ligne + anneau de focus),
+// états vides illustrés GDI+, toasts empilables non bloquants.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace Etabli
 {
-    // ------------------------------------------------------------------
-    // Theme : palette clinique sobre, contrastes lisibles.
-    // ------------------------------------------------------------------
-    public static class Theme
+    public enum ButtonVariant
     {
-        public static Color Primary = Color.FromArgb(14, 116, 144);      // teal fonce
-        public static Color PrimaryDark = Color.FromArgb(11, 94, 117);
-        public static Color PrimaryLight = Color.FromArgb(224, 242, 247);
-        public static Color Accent = Color.FromArgb(20, 184, 166);
-        public static Color Bg = Color.FromArgb(241, 245, 249);
-        public static Color Panel = Color.White;
-        public static Color Text = Color.FromArgb(15, 23, 42);
-        public static Color Muted = Color.FromArgb(100, 116, 139);
-        public static Color Border = Color.FromArgb(203, 213, 225);
-        public static Color Danger = Color.FromArgb(220, 38, 38);
-        public static Color DangerBg = Color.FromArgb(254, 242, 242);
-        public static Color Ok = Color.FromArgb(22, 163, 74);
-        public static Color Warn = Color.FromArgb(217, 119, 6);
-        public static Color Amber = Color.FromArgb(245, 158, 11);
+        Primary,
+        Secondary,
+        Danger,
+        Ghost,
+        Custom
+    }
 
-        // statuts dents
-        public static Color ToothSain = Color.White;
-        public static Color ToothCarie = Color.FromArgb(239, 68, 68);
-        public static Color ToothResto = Color.FromArgb(59, 130, 246);
-        public static Color ToothAbsent = Color.FromArgb(203, 213, 225);
-        public static Color ToothCouronne = Color.FromArgb(245, 158, 11);
-        public static Color ToothImplant = Color.FromArgb(139, 92, 246);
-        public static Color ToothProthese = Color.FromArgb(20, 184, 166);
-        public static Color ToothIncluse = Color.FromArgb(226, 232, 240);
+    public enum ToastKind
+    {
+        Ok,
+        Info,
+        Warn,
+        Danger
     }
 
     // ------------------------------------------------------------------
-    // Fenêtre de base : mise a l'échelle DPI correcte partout. Sans
-    // AutoScaleDimensions, AutoScaleMode.Dpi ne met rien a l'échelle :
-    // la base fixe la reference 96 dpi UNE seule fois, avant le mode.
+    // Fenêtre de base : mise à l'échelle DPI correcte partout (96 dpi ref).
     // ------------------------------------------------------------------
     public class TvForm : Form
     {
         private const int WM_DPICHANGED = 0x02E0;
 
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        [StructLayout(LayoutKind.Sequential)]
         private struct DpiRect
         {
             public int Left, Top, Right, Bottom;
@@ -56,6 +46,7 @@ namespace Etabli
         {
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
+            Font = Theme.BodyFont;
         }
 
         protected override void WndProc(ref Message m)
@@ -64,7 +55,7 @@ namespace Etabli
             {
                 try
                 {
-                    DpiRect r = (DpiRect)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(DpiRect));
+                    DpiRect r = (DpiRect)Marshal.PtrToStructure(m.LParam, typeof(DpiRect));
                     if (r.Right > r.Left && r.Bottom > r.Top)
                     {
                         SetBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
@@ -93,28 +84,41 @@ namespace Etabli
             if (c == null) return;
             if (!string.IsNullOrEmpty(c.Name) && string.IsNullOrEmpty(c.AccessibleDescription))
                 c.AccessibleDescription = c.Name;
+            if (c is Button || c is CheckBox || c is RadioButton)
+            {
+                if (string.IsNullOrEmpty(c.AccessibleName) && !string.IsNullOrEmpty(c.Text))
+                    c.AccessibleName = c.Text.Trim();
+            }
             foreach (Control ch in c.Controls) SyncAccessibleIds(ch);
         }
     }
 
     // ------------------------------------------------------------------
-    // Bouton plat arrondi.
+    // Bouton moderne owner-drawn : 4 variantes, survol/pression/désactivé,
+    // anneau de focus clavier 2 px, icône vectorielle optionnelle.
     // ------------------------------------------------------------------
     public class FlatButton : Button
     {
         public Color BaseBackColor = Theme.Primary;
         public Color BaseForeColor = Color.White;
-        public int Radius = 6;
-        private bool _hover = false;
+        public ButtonVariant Variant = ButtonVariant.Primary;
+        public int Radius = Theme.RadiusControl;
+        public string IconKey = "";
+        public bool DrawFocusRingWhenUnfocused { get; set; }
+
+        private bool _hover;
+        private bool _pressed;
+        private bool _focused;
 
         public FlatButton()
         {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
-            BackColor = BaseBackColor;
-            ForeColor = BaseForeColor;
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            BackColor = Theme.Primary;
+            ForeColor = Color.White;
+            Font = Theme.BodyFont;
             Padding = new Padding(12, 0, 12, 0);
             MinimumSize = new Size(75, 32);
             AutoSize = true;
@@ -123,19 +127,91 @@ namespace Etabli
             Cursor = Cursors.Hand;
         }
 
-        public static FlatButton PrimaryBtn(string text) { return Styled(text, Theme.Primary, Color.White); }
-        public static FlatButton SecondaryBtn(string text) { return Styled(text, Color.White, Theme.Text); }
-        public static FlatButton DangerBtn(string text) { return Styled(text, Theme.Danger, Color.White); }
-        public static FlatButton GhostBtn(string text) { return Styled(text, Theme.Bg, Theme.Text); }
+        public static FlatButton PrimaryBtn(string text)
+        {
+            return CreateVariant(text, ButtonVariant.Primary, Theme.Primary, Color.White);
+        }
+
+        public static FlatButton SecondaryBtn(string text)
+        {
+            return CreateVariant(text, ButtonVariant.Secondary, Theme.Panel, Theme.Text);
+        }
+
+        public static FlatButton DangerBtn(string text)
+        {
+            return CreateVariant(text, ButtonVariant.Danger, Theme.Danger, Color.White);
+        }
+
+        public static FlatButton GhostBtn(string text)
+        {
+            return CreateVariant(text, ButtonVariant.Ghost, Theme.Bg, Theme.Text);
+        }
 
         public static FlatButton Styled(string text, Color back, Color fore)
         {
+            ButtonVariant v = ButtonVariant.Custom;
+            if (back == Theme.Primary) v = ButtonVariant.Primary;
+            else if (back == Theme.Danger) v = ButtonVariant.Danger;
+            else if (back == Theme.Panel) v = ButtonVariant.Secondary;
+            else if (back == Theme.Bg) v = ButtonVariant.Ghost;
+            return CreateVariant(text, v, back, fore);
+        }
+
+        private static FlatButton CreateVariant(string text, ButtonVariant variant, Color back, Color fore)
+        {
             FlatButton b = new FlatButton();
+            b.Variant = variant;
             b.BaseBackColor = back;
             b.BaseForeColor = fore;
+            b.BackColor = back;
+            b.ForeColor = fore;
             b.Text = text;
             b.FitToText();
             return b;
+        }
+
+        public void ResolveColors(bool hover, bool pressed, bool enabled, out Color back, out Color fore, out Color border)
+        {
+            if (!enabled)
+            {
+                back = Theme.DisabledBack;
+                fore = Theme.DisabledFore;
+                border = Theme.Border;
+                return;
+            }
+            if (Variant == ButtonVariant.Primary)
+            {
+                back = pressed ? Theme.PrimaryPressed : (hover ? Theme.PrimaryHover : Theme.Primary);
+                fore = Color.White;
+                border = back;
+                return;
+            }
+            if (Variant == ButtonVariant.Danger)
+            {
+                back = pressed ? Theme.DangerPressed : (hover ? Theme.DangerHover : Theme.Danger);
+                fore = Color.White;
+                border = back;
+                return;
+            }
+            if (Variant == ButtonVariant.Secondary)
+            {
+                back = pressed ? Theme.SecondaryPressed : (hover ? Theme.SecondaryHover : Theme.Panel);
+                fore = Theme.Text;
+                border = Theme.Border;
+                return;
+            }
+            if (Variant == ButtonVariant.Ghost)
+            {
+                back = pressed ? Theme.GhostPressed : (hover ? Theme.GhostHover : Theme.Bg);
+                fore = Theme.Text;
+                border = hover || pressed ? Theme.Border : back;
+                return;
+            }
+            // Custom fallback
+            back = pressed ? ControlPaint.Dark(BaseBackColor, 0.14f)
+                : (hover ? ControlPaint.Dark(BaseBackColor, 0.06f) : BaseBackColor);
+            fore = BaseForeColor;
+            border = back;
         }
 
         public void FitToText()
@@ -160,14 +236,16 @@ namespace Etabli
         public override Size GetPreferredSize(Size proposedSize)
         {
             Size sz = TextRenderer.MeasureText(Text ?? "", Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
-            int w = Math.Max(MinimumSize.Width, sz.Width + Padding.Horizontal + 12);
-            int h = Math.Max(MinimumSize.Height, sz.Height + 10);
+            int iconPad = string.IsNullOrEmpty(IconKey) ? 0 : 18;
+            int w = Math.Max(MinimumSize.Width, sz.Width + Padding.Horizontal + 12 + iconPad);
+            int h = Math.Max(MinimumSize.Height, sz.Height + 12);
             return new Size(w, h);
         }
 
         protected override void OnTextChanged(EventArgs e)
         {
             base.OnTextChanged(e);
+            if (!string.IsNullOrEmpty(Text)) AccessibleName = Text.Trim();
             FitToText();
         }
 
@@ -178,7 +256,11 @@ namespace Etabli
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { _focused = true; Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { _focused = false; Invalidate(); base.OnLostFocus(e); }
         protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -186,27 +268,504 @@ namespace Etabli
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+
+            Color parentBg = Parent != null ? Parent.BackColor : Theme.Bg;
+            g.Clear(parentBg);
+
+            Color back, fore, border;
+            ResolveColors(_hover, _pressed, Enabled, out back, out fore, out border);
+
+            Rectangle r = new Rectangle(1, 1, Math.Max(4, Width - 3), Math.Max(4, Height - 3));
             using (GraphicsPath path = Ui.RoundPath(r, Radius))
             {
-                Color back = BaseBackColor;
-                if (!Enabled) back = Color.FromArgb(148, 163, 184);
-                else if (_hover) back = ControlPaint.Dark(back, 0.05f);
                 using (SolidBrush b = new SolidBrush(back)) g.FillPath(b, path);
+                if (border != back)
+                {
+                    using (Pen bp = new Pen(border, 1f)) g.DrawPath(bp, path);
+                }
             }
-            TextRenderer.DrawText(g, Text, Font, r, Enabled ? BaseForeColor : Color.FromArgb(226, 232, 240),
+
+            if (_focused || DrawFocusRingWhenUnfocused)
+            {
+                Rectangle rf = new Rectangle(0, 0, Math.Max(4, Width - 1), Math.Max(4, Height - 1));
+                using (GraphicsPath fpath = Ui.RoundPath(rf, Radius + 1))
+                using (Pen fp = new Pen(Theme.BorderFocus, 2f))
+                {
+                    g.DrawPath(fp, fpath);
+                }
+            }
+
+            Rectangle textRect = r;
+            if (!string.IsNullOrEmpty(IconKey))
+            {
+                int sz = 14;
+                int ix = r.X + 10;
+                int iy = r.Y + (r.Height - sz) / 2;
+                UiIcons.Draw(g, IconKey, new Rectangle(ix, iy, sz, sz), fore);
+                textRect = new Rectangle(ix + sz + 4, r.Y, Math.Max(10, r.Width - (sz + 14)), r.Height);
+            }
+
+            TextRenderer.DrawText(g, Text, Font, textRect, fore,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
     }
 
     // ------------------------------------------------------------------
-    // Aides UI.
+    // Carte arrondie avec ombre douce (surface Panel + bordure Theme.Border).
+    // ------------------------------------------------------------------
+    public class CardPanel : Panel
+    {
+        public int Radius = Theme.RadiusCard;
+
+        public CardPanel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.Panel;
+            Padding = new Padding(Theme.S4);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color parentBg = Parent != null ? Parent.BackColor : Theme.Bg;
+            e.Graphics.Clear(parentBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle card = new Rectangle(1, 1, Math.Max(6, Width - 3), Math.Max(6, Height - 4));
+            Theme.DrawShadow(g, card, Radius);
+            using (GraphicsPath path = Ui.RoundPath(card, Radius))
+            {
+                using (SolidBrush br = new SolidBrush(Theme.Panel)) g.FillPath(br, path);
+                using (Pen p = new Pen(Theme.Border, 1f)) g.DrawPath(p, path);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Champ enveloppé avec bordure arrondie, focus accent 2 px et état erreur.
+    // ------------------------------------------------------------------
+    public class UiFieldBox : Panel
+    {
+        public Control Inner { get; private set; }
+        public bool HasError { get; set; }
+        private bool _focused;
+
+        public UiFieldBox(Control inner)
+        {
+            Inner = inner;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Padding = new Padding(8, 5, 8, 5);
+            BackColor = Theme.Panel;
+            Height = Math.Max(32, inner.Height + 10);
+
+            TextBox tb = inner as TextBox;
+            if (tb != null)
+            {
+                tb.BorderStyle = BorderStyle.None;
+                tb.BackColor = Theme.Panel;
+                tb.ForeColor = Theme.Text;
+                if (tb.Multiline) Height = Math.Max(64, tb.Height + 12);
+            }
+            ComboBox cb = inner as ComboBox;
+            if (cb != null)
+            {
+                cb.FlatStyle = FlatStyle.Flat;
+                cb.BackColor = Theme.Panel;
+                cb.ForeColor = Theme.Text;
+                Height = Math.Max(32, cb.Height + 6);
+                Padding = new Padding(4, 3, 4, 3);
+            }
+            DateTimePicker dp = inner as DateTimePicker;
+            if (dp != null)
+            {
+                Height = Math.Max(32, dp.Height + 6);
+                Padding = new Padding(4, 3, 4, 3);
+            }
+
+            inner.Dock = DockStyle.Fill;
+            inner.Enter += delegate { _focused = true; Invalidate(); };
+            inner.Leave += delegate { _focused = false; Invalidate(); };
+            Controls.Add(inner);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color parentBg = Parent != null ? Parent.BackColor : Theme.Bg;
+            e.Graphics.Clear(parentBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle r = new Rectangle(1, 1, Math.Max(4, Width - 3), Math.Max(4, Height - 3));
+            Color bg = (Inner != null && !Inner.Enabled) ? Theme.PanelAlt : Theme.Panel;
+            if (Inner != null && Inner.BackColor != bg && (Inner is TextBox || Inner is ComboBox))
+            {
+                try { Inner.BackColor = bg; } catch { }
+            }
+            using (GraphicsPath path = Ui.RoundPath(r, Theme.RadiusControl))
+            {
+                using (SolidBrush br = new SolidBrush(bg)) g.FillPath(br, path);
+                Color bc = HasError ? Theme.Danger : (_focused ? Theme.BorderFocus : Theme.Border);
+                float bw = (HasError || _focused) ? 2f : 1f;
+                using (Pen p = new Pen(bc, bw)) g.DrawPath(p, path);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // État vide illustré GDI+ avec message court et bouton d'action CTA.
+    // ------------------------------------------------------------------
+    public class EmptyStatePanel : Panel
+    {
+        public string TitleText { get; private set; }
+        public string SubtitleText { get; private set; }
+        public FlatButton ActionButton { get; private set; }
+
+        private Label _titleLbl;
+        private Label _subLbl;
+
+        public EmptyStatePanel(string title, string subtitle, string ctaText, EventHandler onAction)
+        {
+            TitleText = title ?? "";
+            SubtitleText = subtitle ?? "";
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.Bg;
+            Dock = DockStyle.Fill;
+
+            _titleLbl = new Label();
+            _titleLbl.Text = TitleText;
+            _titleLbl.Font = Theme.SectionFont;
+            _titleLbl.ForeColor = Theme.Text;
+            _titleLbl.TextAlign = ContentAlignment.MiddleCenter;
+            _titleLbl.AutoSize = false;
+            _titleLbl.Height = 28;
+
+            _subLbl = new Label();
+            _subLbl.Text = SubtitleText;
+            _subLbl.Font = Theme.BodyFont;
+            _subLbl.ForeColor = Theme.Muted;
+            _subLbl.TextAlign = ContentAlignment.TopCenter;
+            _subLbl.AutoSize = false;
+            _subLbl.Height = 40;
+
+            Controls.Add(_titleLbl);
+            Controls.Add(_subLbl);
+
+            if (!string.IsNullOrEmpty(ctaText))
+            {
+                ActionButton = FlatButton.PrimaryBtn(ctaText);
+                if (onAction != null) ActionButton.Click += onAction;
+                Controls.Add(ActionButton);
+            }
+
+            Resize += delegate { PositionContent(); };
+            PositionContent();
+        }
+
+        private void PositionContent()
+        {
+            int cx = Width / 2;
+            int contentW = Math.Max(220, Math.Min(440, Width - 32));
+            int totalH = 72 + 28 + 42 + (ActionButton != null ? 40 : 0);
+            int topY = Math.Max(16, (Height - totalH) / 2) + 72;
+
+            _titleLbl.SetBounds(cx - contentW / 2, topY, contentW, 28);
+            _subLbl.SetBounds(cx - contentW / 2, topY + 30, contentW, 38);
+            if (ActionButton != null)
+            {
+                ActionButton.FitToText();
+                ActionButton.Location = new Point(cx - ActionButton.Width / 2, topY + 74);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int cx = Width / 2;
+            int totalH = 72 + 28 + 42 + (ActionButton != null ? 40 : 0);
+            int iconTop = Math.Max(16, (Height - totalH) / 2);
+
+            Rectangle circle = new Rectangle(cx - 28, iconTop, 56, 56);
+            using (SolidBrush bgBr = new SolidBrush(Theme.PrimaryLight)) g.FillEllipse(bgBr, circle);
+            using (Pen ring = new Pen(Theme.Border, 1.5f)) g.DrawEllipse(ring, circle);
+            UiIcons.Draw(g, "works", new Rectangle(cx - 14, iconTop + 14, 28, 28), Theme.PrimaryText);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Icônes vectorielles GDI+ (GraphicsPath) pour barre latérale, en-tête et boutons.
+    // ------------------------------------------------------------------
+    public static class UiIcons
+    {
+        public static void Draw(Graphics g, string key, Rectangle r, Color color)
+        {
+            if (g == null || r.Width <= 2 || r.Height <= 2) return;
+            float x = r.X;
+            float y = r.Y;
+            float w = r.Width;
+            float h = r.Height;
+
+            using (Pen pen = new Pen(color, Math.Max(1.6f, w / 9.5f)))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+
+                using (GraphicsPath p = new GraphicsPath())
+                {
+                    switch (key)
+                    {
+                        case "today":
+                            // Soleil / calendrier du jour
+                            p.AddRectangle(new RectangleF(x + w * 0.14f, y + h * 0.22f, w * 0.72f, h * 0.64f));
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.14f, y + h * 0.42f, x + w * 0.86f, y + h * 0.42f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.34f, y + h * 0.12f, x + w * 0.34f, y + h * 0.28f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.66f, y + h * 0.12f, x + w * 0.66f, y + h * 0.28f);
+                            break;
+                        case "works":
+                            // Dossier / fiche travail
+                            p.AddRectangle(new RectangleF(x + w * 0.20f, y + h * 0.14f, w * 0.60f, h * 0.72f));
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.34f, y + h * 0.36f, x + w * 0.66f, y + h * 0.36f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.34f, y + h * 0.54f, x + w * 0.66f, y + h * 0.54f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.34f, y + h * 0.70f, x + w * 0.54f, y + h * 0.70f);
+                            break;
+                        case "prod":
+                            // Engrenage / flux de production
+                            p.AddEllipse(x + w * 0.28f, y + h * 0.28f, w * 0.44f, h * 0.44f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.50f, y + h * 0.10f, x + w * 0.50f, y + h * 0.24f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.50f, y + h * 0.76f, x + w * 0.50f, y + h * 0.90f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.10f, y + h * 0.50f, x + w * 0.24f, y + h * 0.50f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.76f, y + h * 0.50f, x + w * 0.90f, y + h * 0.50f);
+                            break;
+                        case "recep":
+                            // Boîte de réception avec flèche entrante
+                            p.AddLine(x + w * 0.16f, y + h * 0.56f, x + w * 0.16f, y + h * 0.84f);
+                            p.AddLine(x + w * 0.16f, y + h * 0.84f, x + w * 0.84f, y + h * 0.84f);
+                            p.AddLine(x + w * 0.84f, y + h * 0.84f, x + w * 0.84f, y + h * 0.56f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.50f, y + h * 0.14f, x + w * 0.50f, y + h * 0.62f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.32f, y + h * 0.44f, x + w * 0.50f, y + h * 0.62f);
+                            p.AddLine(x + w * 0.50f, y + h * 0.62f, x + w * 0.68f, y + h * 0.44f);
+                            break;
+                        case "clients":
+                            // Silhouette praticien / cabinet
+                            p.AddEllipse(x + w * 0.32f, y + h * 0.14f, w * 0.36f, h * 0.36f);
+                            p.StartFigure();
+                            p.AddArc(x + w * 0.16f, y + h * 0.56f, w * 0.68f, h * 0.50f, 180, 180);
+                            break;
+                        case "catalog":
+                            // Grille catalogue 2x2
+                            p.AddRectangle(new RectangleF(x + w * 0.16f, y + h * 0.16f, w * 0.26f, h * 0.26f));
+                            p.AddRectangle(new RectangleF(x + w * 0.58f, y + h * 0.16f, w * 0.26f, h * 0.26f));
+                            p.AddRectangle(new RectangleF(x + w * 0.16f, y + h * 0.58f, w * 0.26f, h * 0.26f));
+                            p.AddRectangle(new RectangleF(x + w * 0.58f, y + h * 0.58f, w * 0.26f, h * 0.26f));
+                            break;
+                        case "materials":
+                            // Prisme / lot matériau (hexagone + trait médian)
+                            p.AddPolygon(new PointF[]
+                            {
+                                new PointF(x + w * 0.50f, y + h * 0.12f),
+                                new PointF(x + w * 0.84f, y + h * 0.30f),
+                                new PointF(x + w * 0.84f, y + h * 0.70f),
+                                new PointF(x + w * 0.50f, y + h * 0.88f),
+                                new PointF(x + w * 0.16f, y + h * 0.70f),
+                                new PointF(x + w * 0.16f, y + h * 0.30f)
+                            });
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.16f, y + h * 0.30f, x + w * 0.50f, y + h * 0.50f);
+                            p.AddLine(x + w * 0.84f, y + h * 0.30f, x + w * 0.50f, y + h * 0.50f);
+                            p.AddLine(x + w * 0.50f, y + h * 0.50f, x + w * 0.50f, y + h * 0.88f);
+                            break;
+                        case "delivery":
+                            // Camion / tournée
+                            p.AddRectangle(new RectangleF(x + w * 0.12f, y + h * 0.26f, w * 0.50f, h * 0.42f));
+                            p.AddPolygon(new PointF[]
+                            {
+                                new PointF(x + w * 0.62f, y + h * 0.38f),
+                                new PointF(x + w * 0.84f, y + h * 0.38f),
+                                new PointF(x + w * 0.88f, y + h * 0.56f),
+                                new PointF(x + w * 0.88f, y + h * 0.68f),
+                                new PointF(x + w * 0.62f, y + h * 0.68f)
+                            });
+                            p.AddEllipse(x + w * 0.22f, y + h * 0.70f, w * 0.16f, h * 0.16f);
+                            p.AddEllipse(x + w * 0.66f, y + h * 0.70f, w * 0.16f, h * 0.16f);
+                            break;
+                        case "billing":
+                            // Facture / reçu
+                            p.AddRectangle(new RectangleF(x + w * 0.20f, y + h * 0.14f, w * 0.60f, h * 0.72f));
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.34f, y + h * 0.38f, x + w * 0.66f, y + h * 0.38f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.34f, y + h * 0.58f, x + w * 0.66f, y + h * 0.58f);
+                            break;
+                        case "stats":
+                            // Barres statistiques
+                            p.AddLine(x + w * 0.24f, y + h * 0.82f, x + w * 0.24f, y + h * 0.54f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.50f, y + h * 0.82f, x + w * 0.50f, y + h * 0.22f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.76f, y + h * 0.82f, x + w * 0.76f, y + h * 0.38f);
+                            break;
+                        case "exchange":
+                            // Flèches aller-retour
+                            p.AddLine(x + w * 0.18f, y + h * 0.36f, x + w * 0.82f, y + h * 0.36f);
+                            p.AddLine(x + w * 0.64f, y + h * 0.20f, x + w * 0.82f, y + h * 0.36f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.82f, y + h * 0.66f, x + w * 0.18f, y + h * 0.66f);
+                            p.AddLine(x + w * 0.36f, y + h * 0.82f, x + w * 0.18f, y + h * 0.66f);
+                            break;
+                        case "settings":
+                            // Curseurs / réglages
+                            p.AddLine(x + w * 0.16f, y + h * 0.30f, x + w * 0.84f, y + h * 0.30f);
+                            p.AddEllipse(x + w * 0.28f, y + h * 0.20f, w * 0.20f, h * 0.20f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.16f, y + h * 0.70f, x + w * 0.84f, y + h * 0.70f);
+                            p.AddEllipse(x + w * 0.56f, y + h * 0.60f, w * 0.20f, h * 0.20f);
+                            break;
+                        case "search":
+                            p.AddEllipse(x + w * 0.14f, y + h * 0.14f, w * 0.52f, h * 0.52f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.58f, y + h * 0.58f, x + w * 0.86f, y + h * 0.86f);
+                            break;
+                        case "plus":
+                            p.AddLine(x + w * 0.50f, y + h * 0.18f, x + w * 0.50f, y + h * 0.82f);
+                            p.StartFigure();
+                            p.AddLine(x + w * 0.18f, y + h * 0.50f, x + w * 0.82f, y + h * 0.50f);
+                            break;
+                        default:
+                            p.AddRectangle(new RectangleF(x + w * 0.20f, y + h * 0.20f, w * 0.60f, h * 0.60f));
+                            break;
+                    }
+                    g.DrawPath(pen, p);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Aides UI communes.
     // ------------------------------------------------------------------
     public static class Ui
     {
-        // Empilement WinForms deterministe (§5.1) :
-        // tops[0] tout en haut, puis tops[1..], bottoms[last] tout en bas,
-        // et fill en dernier plan (index 0) pour ne jamais recouvrir tops/bottoms.
+        private const int EM_SETCUEBANNER = 0x1501;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+
+        private static readonly List<KeyValuePair<WeakReference, string>> _placeholders = new List<KeyValuePair<WeakReference, string>>();
+        private static readonly List<KeyValuePair<WeakReference, FieldErrorState>> _fieldErrors = new List<KeyValuePair<WeakReference, FieldErrorState>>();
+
+        private sealed class FieldErrorState
+        {
+            public UiFieldBox Box;
+            public Label ErrorLabel;
+            public Panel Wrapper;
+            public int BaseHeight;
+        }
+
+        public static void SetPlaceholder(Control c, string placeholder)
+        {
+            if (c == null) return;
+            string ph = placeholder ?? "";
+            for (int i = _placeholders.Count - 1; i >= 0; i--)
+            {
+                object target = _placeholders[i].Key.Target;
+                if (target == null) { _placeholders.RemoveAt(i); continue; }
+                if (object.ReferenceEquals(target, c))
+                {
+                    _placeholders[i] = new KeyValuePair<WeakReference, string>(_placeholders[i].Key, ph);
+                    goto ApplyCue;
+                }
+            }
+            _placeholders.Add(new KeyValuePair<WeakReference, string>(new WeakReference(c), ph));
+
+        ApplyCue:
+            TextBox tb = c as TextBox;
+            if (tb != null && !tb.Multiline)
+            {
+                EventHandler apply = delegate
+                {
+                    try
+                    {
+                        if (tb.IsHandleCreated)
+                            SendMessage(tb.Handle, EM_SETCUEBANNER, new IntPtr(1), ph);
+                    }
+                    catch { }
+                };
+                tb.HandleCreated -= apply;
+                tb.HandleCreated += apply;
+                if (tb.IsHandleCreated) apply(tb, EventArgs.Empty);
+            }
+        }
+
+        public static string GetPlaceholder(Control c)
+        {
+            if (c == null) return "";
+            for (int i = _placeholders.Count - 1; i >= 0; i--)
+            {
+                object target = _placeholders[i].Key.Target;
+                if (target == null) { _placeholders.RemoveAt(i); continue; }
+                if (object.ReferenceEquals(target, c)) return _placeholders[i].Value ?? "";
+            }
+            return "";
+        }
+
+        public static void SetFieldError(Control c, string message)
+        {
+            if (c == null) return;
+            FieldErrorState state = null;
+            for (int i = _fieldErrors.Count - 1; i >= 0; i--)
+            {
+                object target = _fieldErrors[i].Key.Target;
+                if (target == null) { _fieldErrors.RemoveAt(i); continue; }
+                if (object.ReferenceEquals(target, c))
+                {
+                    state = _fieldErrors[i].Value;
+                    break;
+                }
+            }
+            if (state == null) return;
+            bool hasErr = !string.IsNullOrEmpty(message);
+            if (state.Box != null)
+            {
+                state.Box.HasError = hasErr;
+                state.Box.Invalidate();
+            }
+            if (state.ErrorLabel != null)
+            {
+                state.ErrorLabel.Text = message ?? "";
+                state.ErrorLabel.Visible = hasErr;
+                state.ErrorLabel.Height = hasErr ? 16 : 0;
+            }
+            if (state.Wrapper != null)
+            {
+                state.Wrapper.Height = state.BaseHeight + (hasErr ? 18 : 0);
+                if (state.Wrapper.Parent != null) state.Wrapper.Parent.PerformLayout();
+            }
+        }
+
+        // Empilement WinForms déterministe (§5.1)
         public static void Stack(Control host, Control fill, Control[] tops, Control[] bottoms)
         {
             host.SuspendLayout();
@@ -240,7 +799,6 @@ namespace Etabli
             TvForm.SyncAccessibleIds(host);
         }
 
-        // Empilement vertical simple de haut en bas (rows[0] en haut).
         public static void Form(Control host, params Control[] rowsTopToBottom)
         {
             Stack(host, null, rowsTopToBottom, null);
@@ -282,17 +840,17 @@ namespace Etabli
             }
         }
 
-        // En-tete de page standard sans chevauchement (titre + sous-titre).
+        // En-tête de page standard sans chevauchement (titre + sous-titre).
         public static Panel PageHeader(string titleText, string subText, out Label subLabel)
         {
             Panel head = new Panel();
             head.BackColor = Theme.Panel;
-            head.Padding = new Padding(16, 8, 16, 8);
+            head.Padding = new Padding(Theme.S4, Theme.S2, Theme.S4, Theme.S2);
             Label title = new Label();
             title.Text = titleText;
             title.AutoSize = false;
             title.Height = 28;
-            title.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
+            title.Font = Theme.TitleFont;
             title.ForeColor = Theme.Text;
             title.TextAlign = ContentAlignment.MiddleLeft;
 
@@ -300,7 +858,7 @@ namespace Etabli
             subLabel.Text = subText ?? "";
             subLabel.AutoSize = false;
             subLabel.Height = 20;
-            subLabel.Font = new Font("Segoe UI", 9f);
+            subLabel.Font = Theme.SmallFont;
             subLabel.ForeColor = Theme.Muted;
             subLabel.TextAlign = ContentAlignment.MiddleLeft;
 
@@ -309,7 +867,6 @@ namespace Etabli
             return head;
         }
 
-        // Barre d'outils en FlowLayoutPanel avec retour a la ligne automatique.
         public static FlowLayoutPanel Toolbar()
         {
             FlowLayoutPanel bar = new FlowLayoutPanel();
@@ -317,7 +874,7 @@ namespace Etabli
             bar.WrapContents = true;
             bar.AutoSize = true;
             bar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            bar.Padding = new Padding(12, 6, 12, 6);
+            bar.Padding = new Padding(Theme.S3, 6, Theme.S3, 6);
             bar.BackColor = Theme.Bg;
             return bar;
         }
@@ -329,7 +886,7 @@ namespace Etabli
             row.WrapContents = true;
             row.AutoSize = true;
             row.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            row.Padding = new Padding(12, 8, 12, 8);
+            row.Padding = new Padding(Theme.S3, Theme.S2, Theme.S3, Theme.S2);
             row.BackColor = Theme.Bg;
             return row;
         }
@@ -337,7 +894,9 @@ namespace Etabli
         public static GraphicsPath RoundPath(Rectangle r, int radius)
         {
             GraphicsPath p = new GraphicsPath();
-            int d = radius * 2;
+            int d = Math.Max(2, radius * 2);
+            if (d > r.Width) d = r.Width;
+            if (d > r.Height) d = r.Height;
             p.AddArc(r.X, r.Y, d, d, 180, 90);
             p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
             p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
@@ -351,7 +910,7 @@ namespace Etabli
             Label l = new Label();
             l.Text = text;
             l.AutoSize = true;
-            l.Font = new Font("Segoe UI", sizePt, bold ? FontStyle.Bold : FontStyle.Regular);
+            l.Font = Theme.FontOf(sizePt, bold ? FontStyle.Bold : FontStyle.Regular);
             l.ForeColor = Theme.Text;
             return l;
         }
@@ -361,24 +920,30 @@ namespace Etabli
             Label l = new Label();
             l.Text = text;
             l.AutoSize = true;
-            l.Font = new Font("Segoe UI", 9f);
+            l.Font = Theme.SmallFont;
             l.ForeColor = Theme.Muted;
             return l;
         }
 
         public static Panel Card()
         {
-            Panel p = new Panel();
-            p.BackColor = Theme.Panel;
-            p.Padding = new Padding(16);
-            return p;
+            return new CardPanel();
+        }
+
+        public static UiFieldBox FieldBox(Control inner, int width)
+        {
+            UiFieldBox box = new UiFieldBox(inner);
+            if (width > 0) box.Width = width;
+            return box;
         }
 
         public static TextBox Input()
         {
             TextBox t = new TextBox();
-            t.Font = new Font("Segoe UI", 10f);
+            t.Font = Theme.BodyFont;
             t.BorderStyle = BorderStyle.FixedSingle;
+            t.BackColor = Theme.Panel;
+            t.ForeColor = Theme.Text;
             t.Height = 28;
             return t;
         }
@@ -386,57 +951,98 @@ namespace Etabli
         public static ComboBox Combo()
         {
             ComboBox c = new ComboBox();
-            c.Font = new Font("Segoe UI", 10f);
+            c.Font = Theme.BodyFont;
             c.DropDownStyle = ComboBoxStyle.DropDownList;
             c.FlatStyle = FlatStyle.Flat;
+            c.BackColor = Theme.Panel;
+            c.ForeColor = Theme.Text;
             return c;
         }
 
         public static DateTimePicker DatePick()
         {
             DateTimePicker d = new DateTimePicker();
-            d.Font = new Font("Segoe UI", 10f);
+            d.Font = Theme.BodyFont;
             d.Format = DateTimePickerFormat.Custom;
             d.CustomFormat = "dd/MM/yyyy";
             return d;
         }
 
-        // Champ label + controle : hauteur explicite, jamais d'AutoSize a largeur 0 (§5.1).
+        // Champ label + UiFieldBox + erreur en ligne masquée par défaut.
         public static Panel Field(string label, Control control)
         {
             Panel p = new Panel();
             p.Tag = "ui-field";
             p.Dock = DockStyle.Top;
             p.Padding = new Padding(0, 0, 0, 6);
+
             Label l = new Label();
             l.Text = label;
             l.AutoSize = false;
             l.Height = 20;
-            l.Font = new Font("Segoe UI", 9f, FontStyle.Regular);
+            l.Font = Theme.SmallFont;
             l.ForeColor = Theme.Muted;
             l.TextAlign = ContentAlignment.BottomLeft;
             l.Padding = new Padding(0, 0, 0, 2);
-            int ctrlH = Math.Max(26, control.Height);
-            p.Height = l.Height + ctrlH + 8;
-            Form(p, l, control);
+
+            Control innerTarget = control;
+            UiFieldBox box = null;
+            Control fieldRow = control;
+            if (control is TextBox || control is ComboBox || control is DateTimePicker || control is NumericUpDown)
+            {
+                box = new UiFieldBox(control);
+                fieldRow = box;
+            }
+
+            Label err = new Label();
+            err.Text = "";
+            err.Visible = false;
+            err.AutoSize = false;
+            err.Height = 0;
+            err.Font = Theme.SmallFont;
+            err.ForeColor = Theme.Danger;
+            err.TextAlign = ContentAlignment.TopLeft;
+
+            int baseH = l.Height + fieldRow.Height + 8;
+            p.Height = baseH;
+            Form(p, l, fieldRow, err);
+
+            if (innerTarget != null)
+            {
+                FieldErrorState st = new FieldErrorState();
+                st.Box = box;
+                st.ErrorLabel = err;
+                st.Wrapper = p;
+                st.BaseHeight = baseH;
+                _fieldErrors.Add(new KeyValuePair<WeakReference, FieldErrorState>(new WeakReference(innerTarget), st));
+            }
             return p;
         }
 
-        // Champ label + controle + bouton sur la meme ligne (Parcourir, etc.).
+        // Champ label + UiFieldBox + bouton sur la même ligne (Parcourir, etc.).
         public static Panel FieldWithButton(string label, Control control, FlatButton button)
         {
             Panel p = new Panel();
             p.Tag = "ui-field";
             p.Dock = DockStyle.Top;
             p.Padding = new Padding(0, 0, 0, 6);
+
             Label l = new Label();
             l.Text = label;
             l.AutoSize = false;
             l.Height = 20;
-            l.Font = new Font("Segoe UI", 9f, FontStyle.Regular);
+            l.Font = Theme.SmallFont;
             l.ForeColor = Theme.Muted;
             l.TextAlign = ContentAlignment.BottomLeft;
             l.Padding = new Padding(0, 0, 0, 2);
+
+            Control fieldHost = control;
+            UiFieldBox box = null;
+            if (control is TextBox || control is ComboBox || control is DateTimePicker || control is NumericUpDown)
+            {
+                box = new UiFieldBox(control);
+                fieldHost = box;
+            }
 
             TableLayoutPanel row = new TableLayoutPanel();
             row.ColumnCount = 2;
@@ -446,23 +1052,41 @@ namespace Etabli
             row.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             row.Margin = new Padding(0);
             row.Padding = new Padding(0);
-            int rowH = Math.Max(34, Math.Max(control.Height, button.Height) + 2);
+            int rowH = Math.Max(34, Math.Max(fieldHost.Height, button.Height) + 2);
             row.Height = rowH;
-            control.Dock = DockStyle.Fill;
-            control.Margin = new Padding(0, 2, 0, 2);
+            fieldHost.Dock = DockStyle.Fill;
+            fieldHost.Margin = new Padding(0, 1, 0, 1);
             button.Dock = DockStyle.Fill;
-            button.Margin = new Padding(8, 0, 0, 0);
-            row.Controls.Add(control, 0, 0);
+            button.Margin = new Padding(Theme.S2, 0, 0, 0);
+            row.Controls.Add(fieldHost, 0, 0);
             row.Controls.Add(button, 1, 0);
 
-            p.Height = l.Height + rowH + 8;
-            Form(p, l, row);
+            Label err = new Label();
+            err.Text = "";
+            err.Visible = false;
+            err.AutoSize = false;
+            err.Height = 0;
+            err.Font = Theme.SmallFont;
+            err.ForeColor = Theme.Danger;
+
+            int baseH = l.Height + rowH + 8;
+            p.Height = baseH;
+            Form(p, l, row, err);
+
+            if (control != null)
+            {
+                FieldErrorState st = new FieldErrorState();
+                st.Box = box;
+                st.ErrorLabel = err;
+                st.Wrapper = p;
+                st.BaseHeight = baseH;
+                _fieldErrors.Add(new KeyValuePair<WeakReference, FieldErrorState>(new WeakReference(control), st));
+            }
             return p;
         }
 
         public static void Margins(Control c, int left, int top, int right, int bottom)
         {
-            // utilise dans TableLayoutPanel
         }
 
         // ---------------- notifications ----------------
@@ -470,24 +1094,18 @@ namespace Etabli
         internal static string LastNotifyMessage = "";
         internal static string LastErrorMessage = "";
 
-        public static void Notify(string message)
-        {
-            LastNotifyMessage = message ?? "";
-            if (SuppressDialogs) return;
-            Toast t = new Toast(message, Theme.Ok);
-            t.Show();
-        }
+        public static void Notify(string message) { ShowToast(message, ToastKind.Ok); }
+        public static void Notify(IWin32Window owner, string message) { ShowToast(message, ToastKind.Ok); }
+        public static void ToastInfo(string message) { ShowToast(message, ToastKind.Info); }
+        public static void NotifyWarn(string message) { ShowToast(message, ToastKind.Warn); }
+        public static void NotifyError(string message) { ShowToast(message, ToastKind.Danger); }
 
-        public static void Notify(IWin32Window owner, string message)
+        public static void ShowToast(string message, ToastKind kind)
         {
-            Notify(message);
-        }
-
-        public static void NotifyError(string message)
-        {
-            LastErrorMessage = message ?? "";
+            if (kind == ToastKind.Danger) LastErrorMessage = message ?? "";
+            else LastNotifyMessage = message ?? "";
             if (SuppressDialogs) return;
-            Toast t = new Toast(message, Theme.Danger);
+            Toast t = new Toast(message, kind);
             t.Show();
         }
 
@@ -521,7 +1139,6 @@ namespace Etabli
             MessageBox.Show(owner, message, "Établi", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
-        // Confirmation par saisie du nom (effacement RGPD).
         public static bool ConfirmTyped(IWin32Window owner, string title, string message, string typedRequired)
         {
             Form f = new TvForm();
@@ -530,12 +1147,12 @@ namespace Etabli
             f.StartPosition = FormStartPosition.CenterParent;
             f.ShowInTaskbar = false;
             f.MinimizeBox = false; f.MaximizeBox = false;
-            f.ClientSize = new Size(480, 240);
+            f.ClientSize = new Size(480, 250);
             f.BackColor = Theme.Bg;
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
 
             Panel body = new Panel();
-            body.Padding = new Padding(16, 12, 16, 8);
+            body.Padding = new Padding(Theme.S4, Theme.S3, Theme.S4, Theme.S2);
             body.BackColor = Theme.Bg;
 
             Label msg = new Label();
@@ -549,20 +1166,17 @@ namespace Etabli
             hint.Text = "Saisir \"" + typedRequired + "\" pour confirmer :";
             hint.AutoSize = false;
             hint.Height = 24;
-            hint.Font = new Font("Segoe UI", 9f);
+            hint.Font = Theme.SmallFont;
             hint.ForeColor = Theme.Muted;
 
             TextBox input = Input();
-            input.Font = new Font("Segoe UI", 11f);
-            input.Height = 30;
+            input.Font = Theme.FontOf(11f, FontStyle.Regular);
+            UiFieldBox box = new UiFieldBox(input);
 
-            Form(body, msg, hint, input);
+            Form(body, msg, hint, box);
 
-            FlowLayoutPanel buttons = new FlowLayoutPanel();
-            buttons.FlowDirection = FlowDirection.RightToLeft;
+            FlowLayoutPanel buttons = ButtonsRow();
             buttons.Height = 52;
-            buttons.Padding = new Padding(12, 8, 12, 8);
-            buttons.BackColor = Theme.Bg;
 
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
@@ -582,7 +1196,6 @@ namespace Etabli
         }
     }
 
-    // rangee de boutons alignee a droite, placee en bas d'un formulaire
     public class FlowLayoutRow : FlowLayoutPanel
     {
         public FlowLayoutRow(Control parent)
@@ -598,29 +1211,38 @@ namespace Etabli
         public void Add(Control c) { Controls.Add(c); }
     }
 
-    // petit message temporaire en bas a droite de l'écran
+    // Toast non bloquant empilable verticalement sans vol de focus.
     public class Toast : TvForm
     {
+        private static readonly List<Toast> _active = new List<Toast>();
         private Timer _timer;
         private Timer _t2;
         private bool _disposed;
         private string _message;
+        private ToastKind _kind;
         private Color _color;
 
-        public Toast(string message, Color color)
+        public Toast(string message, Color color) : this(message, KindFromColor(color)) { }
+
+        public Toast(string message, ToastKind kind)
         {
-            _message = message;
-            _color = color;
+            _message = message ?? "";
+            _kind = kind;
+            _color = ColorForKind(kind);
+
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
             BackColor = Color.FromArgb(15, 23, 42);
             Opacity = 0;
-            Size = new Size(360, 48);
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            Location = new Point(wa.Right - Size.Width - 16, wa.Bottom - Size.Height - 16);
+            Size = new Size(380, 52);
+            Cursor = Cursors.Hand;
+            _active.Add(this);
+            RepositionAll();
+
             Paint += Draw;
+            Click += delegate { DismissNow(); };
             _timer = new Timer();
             _timer.Interval = 20;
             _timer.Tick += FadeIn;
@@ -628,11 +1250,54 @@ namespace Etabli
             _timer.Start();
         }
 
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        private static ToastKind KindFromColor(Color c)
+        {
+            if (c == Theme.Danger) return ToastKind.Danger;
+            if (c == Theme.Warn || c == Theme.Amber) return ToastKind.Warn;
+            if (c == Theme.Primary || c == Theme.PrimaryText) return ToastKind.Info;
+            return ToastKind.Ok;
+        }
+
+        private static Color ColorForKind(ToastKind k)
+        {
+            switch (k)
+            {
+                case ToastKind.Danger: return Color.FromArgb(248, 113, 113);
+                case ToastKind.Warn: return Color.FromArgb(251, 191, 36);
+                case ToastKind.Info: return Color.FromArgb(56, 189, 248);
+                default: return Color.FromArgb(74, 222, 128);
+            }
+        }
+
+        private static void RepositionAll()
+        {
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            int bottomY = wa.Bottom - 16;
+            for (int i = _active.Count - 1; i >= 0; i--)
+            {
+                Toast t = _active[i];
+                if (t == null || t.IsDisposed) { _active.RemoveAt(i); continue; }
+                t.Location = new Point(wa.Right - t.Size.Width - 16, bottomY - t.Size.Height);
+                bottomY -= (t.Size.Height + 8);
+            }
+        }
+
+        private void DismissNow()
+        {
+            MainForm.DisposeTimer(ref _timer);
+            MainForm.DisposeTimer(ref _t2);
+            if (!IsDisposed) Close();
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
                 _disposed = true;
+                _active.Remove(this);
+                RepositionAll();
                 MainForm.DisposeTimer(ref _timer);
                 MainForm.DisposeTimer(ref _t2);
             }
@@ -646,7 +1311,7 @@ namespace Etabli
             if (_disposed || IsDisposed || Disposing) return;
             if (_hold == 0)
             {
-                _op += 0.12;
+                _op += 0.14;
                 if (_op >= 1) { _op = 1; _hold = 1; }
                 Opacity = _op;
             }
@@ -654,7 +1319,7 @@ namespace Etabli
             {
                 _hold = 2;
                 _t2 = new Timer();
-                _t2.Interval = 2600;
+                _t2.Interval = 2800;
                 _t2.Tick += delegate
                 {
                     MainForm.DisposeTimer(ref _t2);
@@ -665,12 +1330,10 @@ namespace Etabli
             }
             else if (_hold == 3)
             {
-                _op -= 0.10;
+                _op -= 0.12;
                 if (_op <= 0)
                 {
-                    MainForm.DisposeTimer(ref _timer);
-                    MainForm.DisposeTimer(ref _t2);
-                    Close();
+                    DismissNow();
                     return;
                 }
                 Opacity = _op;
@@ -682,19 +1345,25 @@ namespace Etabli
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath p = Ui.RoundPath(new Rectangle(0, 0, Width - 1, Height - 1), 8))
-            using (Pen pen = new Pen(_color, 3))
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb(15, 23, 42)))
+            using (Pen pen = new Pen(_color, 2f))
             {
+                g.FillPath(bg, p);
                 g.DrawPath(pen, p);
             }
-            using (SolidBrush b = new SolidBrush(_color))
-            {
-                g.FillEllipse(b, 14, Height / 2 - 4, 8, 8);
-            }
-            using (Font f = new Font("Segoe UI", 9.5f))
-            {
-                TextRenderer.DrawText(g, _message, f, new Rectangle(30, 0, Width - 40, Height),
-                    Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-            }
+
+            // Icône GDI+ par sévérité
+            Rectangle ir = new Rectangle(12, Height / 2 - 9, 18, 18);
+            using (SolidBrush br = new SolidBrush(_color)) g.FillEllipse(br, ir);
+            string glyph = _kind == ToastKind.Danger ? "!" : (_kind == ToastKind.Warn ? "!" : (_kind == ToastKind.Info ? "i" : "✓"));
+            TextRenderer.DrawText(g, glyph, Theme.SmallBoldFont, ir, Color.FromArgb(15, 23, 42),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+            TextRenderer.DrawText(g, _message, Theme.BodyFont, new Rectangle(38, 4, Width - 62, Height - 8),
+                Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+
+            TextRenderer.DrawText(g, "×", Theme.SmallBoldFont, new Rectangle(Width - 26, 0, 20, Height),
+                Color.FromArgb(148, 163, 184), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
         protected override CreateParams CreateParams

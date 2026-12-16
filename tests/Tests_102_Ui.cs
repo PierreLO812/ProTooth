@@ -387,7 +387,7 @@ namespace Etabli.Tests
                 };
                 foreach (string lbl in labels) g.Rows.Add(lbl, "120,00 €");
                 host.Controls.Add(g);
-                LayoutAudit.ForceLayout(host);
+                LayoutAudit.PrepareForm(host, false);
 
                 MethodInfo pillMi = typeof(UiGrid).GetMethod("PillColors", BindingFlags.Public | BindingFlags.Static);
                 Check(pillMi != null, "T103 UiGrid.PillColors existe pour tous les statuts");

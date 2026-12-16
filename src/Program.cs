@@ -26,6 +26,7 @@ namespace Etabli
             Application.SetCompatibleTextRenderingDefault(false);
             CrashLog.Install();
             Boot.Load();
+            Theme.LoadUserPref();
 
             string mutexSuffix = "";
             if (customRoot && !string.IsNullOrEmpty(Boot.RootDir))
