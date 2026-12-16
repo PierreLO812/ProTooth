@@ -907,6 +907,7 @@ namespace Etabli
                 Label labL = new Label();
                 labL.Text = mainFile != null ? mainFile.Nom : "";
                 labL.AutoSize = false;
+                labL.Font = new Font("Segoe UI", 9f);
                 labL.ForeColor = Color.FromArgb(148, 163, 184);
                 labL.BackColor = Color.FromArgb(24, 32, 46);
                 labL.Height = 24;
@@ -916,11 +917,22 @@ namespace Etabli
                 Label labR = new Label();
                 labR.Text = compareFile.Nom;
                 labR.AutoSize = false;
+                labR.Font = new Font("Segoe UI", 9f);
                 labR.ForeColor = Color.FromArgb(148, 163, 184);
                 labR.BackColor = Color.FromArgb(24, 32, 46);
                 labR.Height = 24;
                 labR.TextAlign = ContentAlignment.MiddleCenter;
                 Ui.Stack(_split.Panel2, _right, null, new Control[] { labR });
+
+                _split.SizeChanged += delegate
+                {
+                    if (!_split.Panel2Collapsed && _split.Width > 120)
+                    {
+                        int half = _split.Width / 2;
+                        if (half >= _split.Panel1MinSize && _split.Width - half - _split.SplitterWidth >= _split.Panel2MinSize)
+                            _split.SplitterDistance = half;
+                    }
+                };
             }
             else
             {

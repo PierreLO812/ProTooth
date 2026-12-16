@@ -199,7 +199,9 @@ namespace Etabli
             ol.Height = 28;
 
             FlowLayoutPanel ops = new FlowLayoutPanel();
-            ops.Height = 72;
+            ops.AutoSize = true;
+            ops.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            ops.MinimumSize = new Size(0, 72);
             ops.FlowDirection = FlowDirection.LeftToRight;
             ops.WrapContents = true;
             ops.Padding = new Padding(0, 4, 0, 4);
@@ -269,7 +271,9 @@ namespace Etabli
 
             // actions
             FlowLayoutPanel actions = new FlowLayoutPanel();
-            actions.Height = 90;
+            actions.AutoSize = true;
+            actions.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            actions.MinimumSize = new Size(0, 90);
             actions.FlowDirection = FlowDirection.LeftToRight;
             actions.WrapContents = true;
             actions.Padding = new Padding(0, 12, 0, 0);

@@ -45,21 +45,21 @@ Sans avertissement (option /warn:4 /warnaserror+).
 
 ## Tests d'acceptation et de non-régression (T01–T80)
 
-Suite autonome dans `tests\Tests.cs` et `tests\Tests_101_*.cs` : mini-framework d'assertions, horloge injectée (`Clock.Now` fixée au 2026-03-10 10:00), aucun `%APPDATA%` réel touché, code de sortie non nul si échec. Exécution réelle de la dernière passe complète (durée totale : 438 107 ms / ~7,3 min) :
+Suite autonome dans `tests\Tests.cs` et `tests\Tests_101_*.cs` : mini-framework d'assertions, horloge injectée (`Clock.Now` fixée au 2026-03-10 10:00), aucun `%APPDATA%` réel touché, code de sortie non nul si échec. Exécution réelle de la dernière passe complète :
 
 ```
-179522 assertions, 0 échec
+179660 assertions, 0 échec
 ```
 
 Mesures de performance T49 (jeu complet : 20 000 travaux, 60 000 lignes, 100 000 entrées d'audit) :
 
 ```
-T49 FastJsonWriter.Serialize : 708 ms (56349 Kio JSON)
-T49 AesBox.Encrypt           : 676 ms
-T49 Save                     : 2031 ms
-T49 Load                     : 2299 ms
+T49 FastJsonWriter.Serialize : 679 ms (56349 Kio JSON)
+T49 AesBox.Encrypt           : 726 ms
+T49 Save                     : 1744 ms
+T49 Load                     : 2399 ms
 T49 memoire de travail       : 220 Mo
-T49 Performance              : 9166 ms, echecs: 0
+T49 Performance              : 8447 ms, echecs: 0
 ```
 
 Tous les seuils du cahier des charges sont tenus : sauvegarde < 2,5 s, ouverture < 3 s, vérification de la chaîne d'audit < 3 s, recherche < 100 ms, mémoire < 400 Mo, `Etabli.exe` < 2 Mo, aucune pile réseau hors mise à jour facultative désactivée par défaut, aucun fichier hors liste dans le dossier de données (T50), mentions interdites absentes des sources et docs (T13) et de l'interface (T51), harnais de layout `T74–T76` vert à 100 % et 150 %, parcours UI en processus `T77–T79` et cohérence de version `T80` verts.
@@ -80,7 +80,7 @@ DPI effectif (GetDpiForWindow) : 144 (150 %)
 [OK] Fermeture propre session 2 (exit 0)
 [OK] Fichiers verifies : boot.cfg, data.etdb, key.etk presents ; 0 fichier imprevu ; 0 crash-*.txt
 Mesure focus : changements pendant les phases de saisie = 0
-=== FUMEE UIA REUSSIE en 55,3 s ===
+=== FUMEE UIA REUSSIE en 65,5 s ===
 ```
 
 50 captures PNG sans focus (`Control.DrawToBitmap` à 100 % et 150 % pour l'assistant 1–6, la connexion, les 12 pages, la fiche travail, l'atelier et la visionneuse 3D simple/comparée) sont archivées dans `docs/qa-screens/` et générées par `Etabli.Tests.exe --shots`.

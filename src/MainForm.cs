@@ -85,7 +85,7 @@ namespace Etabli
         {
             _side = new Panel();
             _side.Dock = DockStyle.Left;
-            _side.Width = 200;
+            _side.Width = 176;
             _side.BackColor = Theme.PrimaryDark;
             _side.AutoScroll = true;
             Controls.Add(_side);
