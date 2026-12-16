@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Facturation (M11) : facture mensuelle par cabinet (brouillon puis émission
 // immuable), avoirs liés, règlements imputés et contre-passés, relances,
 // exports comptables CSV / FEC / ZIP. Le logiciel n'envoie rien : les PDF
@@ -43,7 +43,7 @@ namespace Etabli
         {
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Theme.BodyFont;
 
             // ================= barre d'outils (haut, wrapping) =================
             Panel toolbar = new Panel();
@@ -405,7 +405,8 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(470, 300);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
+            f.BackColor = Theme.Bg;
 
             TableLayoutPanel fields = new TableLayoutPanel();
             fields.Dock = DockStyle.Fill;
@@ -439,6 +440,7 @@ namespace Etabli
             auto.Text = "Imputer automatiquement sur les factures les plus anciennes";
             auto.Checked = true;
             auto.FlatStyle = FlatStyle.Flat;
+            auto.ForeColor = Theme.Text;
             auto.AutoSize = true;
             fields.SetColumnSpan(auto, 2);
             fields.Controls.Add(auto, 0, 2);
@@ -449,6 +451,7 @@ namespace Etabli
             btns.Height = 52;
             btns.Padding = new Padding(10, 8, 10, 8);
             btns.FlowDirection = FlowDirection.RightToLeft;
+            btns.BackColor = Theme.Bg;
             f.Controls.Add(btns);
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
@@ -730,12 +733,13 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(440, 176);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
             f.BackColor = Theme.Bg;
 
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(12, 10, 12, 6);
+            body.BackColor = Theme.Bg;
             TextBox input = Ui.Input();
             input.Text = initial ?? "";
             Ui.Form(body, Ui.Field(label, input));
@@ -745,6 +749,7 @@ namespace Etabli
             btns.Height = 50;
             btns.Padding = new Padding(10, 8, 10, 8);
             btns.FlowDirection = FlowDirection.RightToLeft;
+            btns.BackColor = Theme.Bg;
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
             FlatButton ok = FlatButton.PrimaryBtn("Valider");

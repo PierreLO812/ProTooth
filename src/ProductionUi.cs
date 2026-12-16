@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Page Production (M5) : vue Kanban des travaux par statut, file de
 // l'opérateur connecté (démarrer / terminer), affectation, sous-traitance,
 // contrôle qualité, génération des tâches d'un travail, retards
@@ -43,7 +43,7 @@ namespace Etabli
         {
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9f);
+            Font = Theme.FontOf(9f, FontStyle.Regular);
             Control kanban = BuildKanban();
             Control main = BuildMain();
             Controls.Add(main);      // Fill : ajouté avant les panneaux Top
@@ -76,7 +76,7 @@ namespace Etabli
         private static Label Cap(string text, bool section)
         {
             Label l = Ui.Caption(text, section, section ? 10f : 9.5f);
-            if (section) l.ForeColor = Theme.Primary;
+            if (section) l.ForeColor = Theme.PrimaryText;
             return l;
         }
 
@@ -125,7 +125,8 @@ namespace Etabli
                 ListBox list = new ListBox();
                 list.BorderStyle = BorderStyle.FixedSingle;
                 list.BackColor = Theme.Panel;
-                list.Font = new Font("Segoe UI", 8.5f);
+                list.ForeColor = Theme.Text;
+                list.Font = Theme.SmallFont;
                 list.IntegralHeight = false;
                 list.DoubleClick += KanbanDoubleClick;
                 _kanbanLists[i] = list;
@@ -602,10 +603,13 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(430, 400);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
+            f.BackColor = Theme.Bg;
 
             CheckedListBox clb = new CheckedListBox();
             clb.BorderStyle = BorderStyle.FixedSingle;
+            clb.BackColor = Theme.Panel;
+            clb.ForeColor = Theme.Text;
             clb.CheckOnClick = true;
             foreach (string pt in CheckPointsFor(ta)) clb.Items.Add(pt, false);
 
@@ -613,6 +617,7 @@ namespace Etabli
             inc.Text = "Créer une non-conformité (incident) si non conforme";
             inc.Checked = true;
             inc.AutoSize = true;
+            inc.ForeColor = Theme.Text;
 
             ComboBox combo = Ui.Combo();
             combo.Items.Add(new CbItem("Conforme", "conforme"));

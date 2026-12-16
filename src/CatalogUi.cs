@@ -88,6 +88,7 @@ namespace Etabli
             _search.Name = "catalog.search";
             _search.Width = 180;
             _search.Margin = new Padding(0, 3, 10, 3);
+            Ui.SetPlaceholder(_search, "Code ou alias…");
             _search.KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Enter) { FindProduct(); e.Handled = true; e.SuppressKeyPress = true; }
@@ -113,7 +114,7 @@ namespace Etabli
         {
             _tabs = new TabControl();
             _tabs.Dock = DockStyle.Fill;
-            _tabs.Font = new Font("Segoe UI", 9.5f);
+            _tabs.Font = Theme.BodyFont;
             _tabs.TabPages.Add(BuildProductsTab());
             _tabs.TabPages.Add(BuildTarifsTab());
             _tabs.TabPages.Add(BuildPaliersTab());
@@ -682,7 +683,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(620, 530);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -747,17 +748,20 @@ namespace Etabli
                 _surMesure.Text = "Dispositif sur mesure";
                 _surMesure.Checked = p.DispositifSurMesure;
                 _surMesure.AutoSize = true;
-                _surMesure.Font = new Font("Segoe UI", 9.5f);
+                _surMesure.Font = Theme.BodyFont;
+                _surMesure.ForeColor = Theme.Text;
                 _implantable = new CheckBox();
                 _implantable.Text = "Implantable (conservation 15 ans)";
                 _implantable.Checked = p.Implantable;
                 _implantable.AutoSize = true;
-                _implantable.Font = new Font("Segoe UI", 9.5f);
+                _implantable.Font = Theme.BodyFont;
+                _implantable.ForeColor = Theme.Text;
                 _actif = new CheckBox();
                 _actif.Text = "Actif";
                 _actif.Checked = p.Actif;
                 _actif.AutoSize = true;
-                _actif.Font = new Font("Segoe UI", 9.5f);
+                _actif.Font = Theme.BodyFont;
+                _actif.ForeColor = Theme.Text;
                 opts.Controls.Add(_surMesure);
                 opts.Controls.Add(_implantable);
                 opts.Controls.Add(_actif);
@@ -845,7 +849,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(480, 250);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -858,7 +862,7 @@ namespace Etabli
 
                 Label prod = new Label();
                 prod.Text = p.Code + " — " + p.Libelle;
-                prod.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+                prod.Font = Theme.FontOf(10.5f, FontStyle.Bold);
                 prod.ForeColor = Theme.Text;
                 prod.AutoSize = true;
                 prod.Margin = new Padding(4, 8, 4, 8);
@@ -914,7 +918,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(480, 280);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -989,7 +993,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(740, 500);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -1013,7 +1017,9 @@ namespace Etabli
                 left.Width = 350;
                 _mats = new ListBox();
                 _mats.Dock = DockStyle.Fill;
-                _mats.Font = new Font("Segoe UI", 9.5f);
+                _mats.Font = Theme.BodyFont;
+                _mats.BackColor = Theme.Panel;
+                _mats.ForeColor = Theme.Text;
                 _mats.ItemHeight = 24;
                 foreach (KitMateriau km in k.Materiaux)
                 {
@@ -1049,7 +1055,9 @@ namespace Etabli
                 right.Padding = new Padding(12, 0, 0, 0);
                 _etapes = new CheckedListBox();
                 _etapes.Dock = DockStyle.Fill;
-                _etapes.Font = new Font("Segoe UI", 9.5f);
+                _etapes.Font = Theme.BodyFont;
+                _etapes.BackColor = Theme.Panel;
+                _etapes.ForeColor = Theme.Text;
                 _etapes.CheckOnClick = true;
                 foreach (ModeleEtape m in Store.Data.ModelesEtape)
                 {
@@ -1121,7 +1129,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(500, 240);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -1192,7 +1200,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(520, 380);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -1212,7 +1220,9 @@ namespace Etabli
                 AddRow(g, "Produit", _produit);
 
                 _ordre = new NumericUpDown();
-                _ordre.Font = new Font("Segoe UI", 10f);
+                _ordre.Font = Theme.FontOf(10f, FontStyle.Regular);
+                _ordre.BackColor = Theme.Panel;
+                _ordre.ForeColor = Theme.Text;
                 _ordre.Minimum = 0;
                 _ordre.Maximum = 99;
                 _ordre.Value = m.Ordre;
@@ -1230,7 +1240,9 @@ namespace Etabli
                 AddRow(g, "Poste", _poste);
 
                 _duree = new NumericUpDown();
-                _duree.Font = new Font("Segoe UI", 10f);
+                _duree.Font = Theme.FontOf(10f, FontStyle.Regular);
+                _duree.BackColor = Theme.Panel;
+                _duree.ForeColor = Theme.Text;
                 _duree.Minimum = 0;
                 _duree.Maximum = 100000;
                 _duree.Value = m.DureeMin;
@@ -1240,7 +1252,8 @@ namespace Etabli
                 _sousTraitable.Text = "Étape sous-traitable";
                 _sousTraitable.Checked = m.SousTraitable;
                 _sousTraitable.AutoSize = true;
-                _sousTraitable.Font = new Font("Segoe UI", 9.5f);
+                _sousTraitable.Font = Theme.BodyFont;
+                _sousTraitable.ForeColor = Theme.Text;
                 AddRow(g, "Sous-traitance", _sousTraitable);
                 Controls.Add(g);
 

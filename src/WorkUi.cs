@@ -74,7 +74,7 @@ namespace Etabli
                     b.Margin = new Padding(2);
                     b.FlatStyle = FlatStyle.Flat;
                     b.FlatAppearance.BorderColor = Theme.Border;
-                    b.Font = new Font("Segoe UI", 9f);
+                    b.Font = Theme.SmallFont;
                     b.BackColor = _selected.Contains(tooth) ? Theme.Primary : Theme.Bg;
                     b.ForeColor = _selected.Contains(tooth) ? Color.White : Theme.Text;
                     b.Cursor = Cursors.Hand;
@@ -183,7 +183,7 @@ namespace Etabli
             MinimizeBox = false; MaximizeBox = false;
             ClientSize = new Size(560, 620);
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Theme.BodyFont;
 
             if (existing != null && !string.IsNullOrEmpty(existing.ProduitId))
                 _resolved = Store.GetProduit(existing.ProduitId);
@@ -202,7 +202,7 @@ namespace Etabli
             _produitHint.Text = "";
             _produitHint.AutoSize = false;
             _produitHint.Height = 20;
-            _produitHint.Font = new Font("Segoe UI", 9f);
+            _produitHint.Font = Theme.SmallFont;
             _produitHint.ForeColor = Theme.Muted;
             if (existing == null)
             {
@@ -319,6 +319,8 @@ namespace Etabli
         private ComboBox _statut;
         private CheckBox _retard;
         private DataGridView _grid;
+        private Panel _contentHost;
+        private EmptyStatePanel _emptyState;
         private List<Travail> _list = new List<Travail>();
 
         public event Action<Travail> OpenWork;
@@ -350,6 +352,7 @@ namespace Etabli
             _search = Ui.Input();
             _search.Name = "work.search";
             _search.Width = 240;
+            Ui.SetPlaceholder(_search, "N°, cabinet, patient, produit, lot…");
             _search.TextChanged += delegate { RefreshData(); };
             _statut = Ui.Combo();
             _statut.Width = 140;
@@ -396,15 +399,31 @@ namespace Etabli
                     object v = _grid.Rows[e.RowIndex].Cells[5].Value;
                     if (v != null && v.ToString().Length > 0)
                     {
-                        e.CellStyle.ForeColor = Theme.Danger;
-                        e.CellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+                        e.CellStyle.ForeColor = Theme.IsDark ? Theme.Text : Theme.Danger;
+                        e.CellStyle.Font = Theme.BodyBoldFont;
                     }
                 }
             };
             _grid.CellDoubleClick += delegate { OpenSelected(); };
             _grid.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { OpenSelected(); e.Handled = true; } };
 
-            Ui.Stack(this, _grid, new Control[] { top, bar }, null);
+            _contentHost = new Panel();
+            _contentHost.Dock = DockStyle.Fill;
+            _contentHost.BackColor = Theme.Bg;
+
+            _emptyState = new EmptyStatePanel(
+                "Aucun travail",
+                "Créez un nouveau travail ou modifiez vos filtres de recherche.",
+                "Nouveau travail (Ctrl+N)",
+                delegate { if (RequestQuickEntry != null) RequestQuickEntry(); });
+            _emptyState.Name = "work.empty";
+            _emptyState.Dock = DockStyle.Fill;
+            _emptyState.Visible = false;
+
+            _contentHost.Controls.Add(_grid);
+            _contentHost.Controls.Add(_emptyState);
+
+            Ui.Stack(this, _contentHost, new Control[] { top, bar }, null);
 
             RefreshData();
         }
@@ -453,6 +472,9 @@ namespace Etabli
                 }
                 _list.Add(t);
             }
+            bool empty = _list.Count == 0;
+            _grid.Visible = !empty;
+            _emptyState.Visible = empty;
             _grid.RowCount = _list.Count;
             _grid.Invalidate();
         }

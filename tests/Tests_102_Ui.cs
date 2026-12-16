@@ -453,7 +453,7 @@ namespace Etabli.Tests
                     TextBox tb = Ui.Input();
                     Panel wrap = Ui.Field("SIRET", tb);
                     f.Controls.Add(wrap);
-                    LayoutAudit.ForceLayout(f);
+                    LayoutAudit.PrepareForm(f, false);
                     setErrMi.Invoke(null, new object[] { tb, "SIRET invalide (14 chiffres)." });
                     LayoutAudit.ForceLayout(f);
                     bool foundErr = false;
@@ -461,7 +461,7 @@ namespace Etabli.Tests
                     CollectControls(wrap, lbls);
                     foreach (Label l in lbls)
                     {
-                        if (l.Visible && l.Text.Contains("SIRET invalide")) foundErr = true;
+                        if (l.Visible && l.Height > 0 && l.Text.Contains("SIRET invalide")) foundErr = true;
                     }
                     Check(foundErr, "T104 message d'erreur en ligne visible sous le champ");
                 }

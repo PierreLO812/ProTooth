@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Fiche travail : statuts, lignes, production, materiaux/lots, dossier
 // MDR, fichiers, livraison, historique. Un travail facture ou archive
 // est en lecture seule (sauf notes).
@@ -45,14 +45,14 @@ namespace Etabli
             _head.Text = "";
             _head.AutoSize = false;
             _head.Height = 28;
-            _head.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+            _head.Font = Theme.TitleFont;
             _head.ForeColor = Theme.Text;
 
             _sub = new Label();
             _sub.Text = "";
             _sub.AutoSize = false;
             _sub.Height = 22;
-            _sub.Font = new Font("Segoe UI", 9f);
+            _sub.Font = Theme.SmallFont;
             _sub.ForeColor = Theme.Muted;
 
             _actions = Ui.Toolbar();
@@ -63,12 +63,13 @@ namespace Etabli
 
             _tabs = new TabControl();
             _tabs.Name = "workform.tabs";
-            _tabs.Font = new Font("Segoe UI", 9.5f);
+            _tabs.Font = Theme.BodyFont;
 
             Ui.Stack(this, _tabs, new Control[] { head }, null);
 
             // --- onglet Lignes ---
             TabPage tabLines = new TabPage("Lignes");
+            tabLines.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tabLines);
             _lines = new DataGridView();
             _lines.Name = "workform.lines";
@@ -103,13 +104,15 @@ namespace Etabli
             li.Text = "Instructions du praticien :";
             li.AutoSize = false;
             li.Height = 20;
-            li.Font = new Font("Segoe UI", 9f);
+            li.Font = Theme.SmallFont;
             li.ForeColor = Theme.Muted;
 
             _instructions = new TextBox();
             _instructions.Multiline = true;
             _instructions.Height = 42;
-            _instructions.Font = new Font("Segoe UI", 9.5f);
+            _instructions.Font = Theme.BodyFont;
+            _instructions.BackColor = Theme.Bg;
+            _instructions.ForeColor = Theme.Text;
             _instructions.BorderStyle = BorderStyle.FixedSingle;
 
             Label ln = new Label();
@@ -117,12 +120,14 @@ namespace Etabli
             ln.AutoSize = false;
             ln.Height = 22;
             ln.Padding = new Padding(0, 4, 0, 0);
-            ln.Font = new Font("Segoe UI", 9f);
+            ln.Font = Theme.SmallFont;
             ln.ForeColor = Theme.Muted;
 
             _notes = new TextBox();
             _notes.Multiline = true;
-            _notes.Font = new Font("Segoe UI", 9.5f);
+            _notes.Font = Theme.BodyFont;
+            _notes.BackColor = Theme.Bg;
+            _notes.ForeColor = Theme.Text;
             _notes.BorderStyle = BorderStyle.FixedSingle;
 
             FlowLayoutPanel saveRow = new FlowLayoutPanel();
@@ -139,6 +144,7 @@ namespace Etabli
 
             // --- onglet Production ---
             TabPage tabProd = new TabPage("Production");
+            tabProd.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tabProd);
             _tasks = new DataGridView();
             UiGrid.Setup(_tasks);
@@ -172,6 +178,7 @@ namespace Etabli
 
             // --- onglet Materiaux ---
             TabPage tabLots = new TabPage("Matériaux / lots");
+            tabLots.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tabLots);
             _lots = new DataGridView();
             UiGrid.Setup(_lots);
@@ -189,6 +196,7 @@ namespace Etabli
 
             // --- onglet Dossier MDR ---
             TabPage tabMdr = new TabPage("Dossier MDR");
+            tabMdr.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tabMdr);
             _decls = new DataGridView();
             UiGrid.Setup(_decls);
@@ -215,11 +223,13 @@ namespace Etabli
 
             // --- onglet Fichiers ---
             TabPage tabFiles = new TabPage("Fichiers");
+            tabFiles.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tabFiles);
             tabFiles.Controls.Add(new WorkFilesPanel(_id));
 
             // --- onglet Livraison ---
             TabPage tabLiv = new TabPage("Livraison");
+            tabLiv.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tabLiv);
             FlowLayoutPanel livBar = Ui.Toolbar();
             FlatButton sendDecl = FlatButton.PrimaryBtn("Envoyer la déclaration au cabinet…");
@@ -231,13 +241,14 @@ namespace Etabli
             _livDetail = new Label();
             _livDetail.Text = "";
             _livDetail.AutoSize = false;
-            _livDetail.Font = new Font("Segoe UI", 9.5f);
+            _livDetail.Font = Theme.BodyFont;
             _livDetail.ForeColor = Theme.Muted;
             _livDetail.Padding = new Padding(16, 12, 16, 8);
             Ui.Stack(tabLiv, _livDetail, new Control[] { livBar }, null);
 
             // --- onglet Historique ---
             TabPage tabHist = new TabPage("Historique");
+            tabHist.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tabHist);
             _hist = new DataGridView();
             UiGrid.Setup(_hist);
@@ -416,11 +427,14 @@ namespace Etabli
             f.ShowInTaskbar = false;
             f.MinimizeBox = false; f.MaximizeBox = false;
             f.ClientSize = new Size(460, 160);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
+            f.BackColor = Theme.Bg;
             f.KeyPreview = true;
             TextBox input = new TextBox();
             input.Dock = DockStyle.Top;
-            input.Font = new Font("Segoe UI", 11f);
+            input.Font = Theme.FontOf(11f, FontStyle.Regular);
+            input.BackColor = Theme.Panel;
+            input.ForeColor = Theme.Text;
             f.Controls.Add(input);
             Label l = Ui.Muted(label);
             l.Dock = DockStyle.Top;
@@ -431,6 +445,7 @@ namespace Etabli
             row.Height = 46;
             row.FlowDirection = FlowDirection.RightToLeft;
             row.Padding = new Padding(8);
+            row.BackColor = Theme.Bg;
             f.Controls.Add(row);
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
@@ -657,9 +672,11 @@ namespace Etabli
                 f.ShowInTaskbar = false;
                 f.MinimizeBox = false; f.MaximizeBox = false;
                 f.ClientSize = new Size(460, 400);
+                f.BackColor = Theme.Bg;
                 Panel body = new Panel();
                 body.Padding = new Padding(16);
                 body.AutoScroll = true;
+                body.BackColor = Theme.Bg;
                 ComboBox result = Ui.Combo();
                 result.Items.Add("conforme");
                 result.Items.Add("non conforme");
@@ -668,10 +685,13 @@ namespace Etabli
                 TextBox points = new TextBox();
                 points.Multiline = true;
                 points.Height = 120;
-                points.Font = new Font("Segoe UI", 9.5f);
+                points.Font = Theme.BodyFont;
+                points.BackColor = Theme.Panel;
+                points.ForeColor = Theme.Text;
                 points.Text = ControlPointsText(t);
                 CheckBox incident = new CheckBox();
                 incident.AutoSize = true;
+                incident.ForeColor = Theme.Text;
                 incident.Text = "Enregistrer une non-conformité (incident)";
                 Ui.Form(body,
                     Ui.Field("Résultat :", result),
@@ -836,10 +856,12 @@ namespace Etabli
             f.ShowInTaskbar = false;
             f.MinimizeBox = false; f.MaximizeBox = false;
             f.ClientSize = new Size(480, 340);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
+            f.BackColor = Theme.Bg;
             Panel body = new Panel();
             body.Padding = new Padding(16);
             body.AutoScroll = true;
+            body.BackColor = Theme.Bg;
             Label warn = Ui.Muted("Texte fourni à titre d'aide ; il appartient au fabricant de le valider (voir docs/mdr.md).");
             warn.AutoSize = true;
             TextBox login = Ui.Input();

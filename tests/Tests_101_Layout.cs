@@ -491,6 +491,33 @@ namespace Etabli.Tests
             return issues;
         }
 
+        private static Color ResolveOpaqueBg(Control c)
+        {
+            Control cur = c;
+            while (cur != null)
+            {
+                if (cur.BackColor.A == 255 && cur.BackColor != Color.Transparent)
+                    return cur.BackColor;
+                cur = cur.Parent;
+            }
+            return Theme.Panel;
+        }
+
+        private static double SrgbLin(int v)
+        {
+            double s = v / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+
+        private static double ContrastRatio(Color a, Color b)
+        {
+            double la = 0.2126 * SrgbLin(a.R) + 0.7152 * SrgbLin(a.G) + 0.0722 * SrgbLin(a.B);
+            double lb = 0.2126 * SrgbLin(b.R) + 0.7152 * SrgbLin(b.G) + 0.0722 * SrgbLin(b.B);
+            double max = la > lb ? la : lb;
+            double min = la > lb ? lb : la;
+            return (max + 0.05) / (min + 0.05);
+        }
+
         private static void AuditRecursive(Control parent, Control root, string screenName, List<string> issues)
         {
             if (parent == null) return;
@@ -530,13 +557,52 @@ namespace Etabli.Tests
                     int tol = 2;
                     if (c.Left < client.Left - tol || c.Right > client.Right + (parentAutoScroll ? 24 : tol))
                     {
-                        issues.Add(screenName + " [bounds-x] debordement horizontal : " + Desc(c) +
+                        issues.Add(screenName + " [out-of-bounds] [bounds-x] debordement horizontal : " + Desc(c) +
                             " bounds=" + c.Bounds + " parent=" + Desc(parent) + " client=" + client);
                     }
                     if (!parentAutoScroll && (c.Top < client.Top - tol || c.Bottom > client.Bottom + tol))
                     {
-                        issues.Add(screenName + " [bounds-y] debordement vertical : " + Desc(c) +
+                        issues.Add(screenName + " [out-of-bounds] [bounds-y] debordement vertical : " + Desc(c) +
                             " bounds=" + c.Bounds + " parent=" + Desc(parent) + " client=" + client);
+                    }
+                }
+
+                // (b2) champ invisible (TextBox sans bordure hors UiFieldBox avec fond == parent)
+                if (c is TextBox && c.Width > 0 && c.Height > 0)
+                {
+                    TextBox tb = (TextBox)c;
+                    if (tb.BorderStyle == BorderStyle.None && !(tb.Parent is UiFieldBox))
+                    {
+                        Color pbg = ResolveOpaqueBg(parent);
+                        int diff = Math.Abs(tb.BackColor.R - pbg.R) + Math.Abs(tb.BackColor.G - pbg.G) + Math.Abs(tb.BackColor.B - pbg.B);
+                        if (diff < 30)
+                        {
+                            issues.Add(screenName + " [field-invisible] champ sans bordure de meme fond que le parent : " + Desc(tb));
+                        }
+                    }
+                }
+
+                // (c2) contraste WCAG AA sur textes visibles actives (Labels, CheckBoxes, FlatButtons)
+                if ((c is Label || c is CheckBox || c is FlatButton) && c.Enabled && !string.IsNullOrEmpty(c.Text) && c.Width > 0 && c.Height > 0)
+                {
+                    Color fg = c.ForeColor;
+                    Color bg = ResolveOpaqueBg(c);
+                    FlatButton fb = c as FlatButton;
+                    if (fb != null)
+                    {
+                        Color dummyBorder;
+                        fb.ResolveColors(false, false, fb.Enabled, out bg, out fg, out dummyBorder);
+                    }
+                    if (fg.A == 255 && bg.A == 255)
+                    {
+                        bool large = c.Font != null && (c.Font.Size >= 18f || (c.Font.Bold && c.Font.Size >= 14f));
+                        double minRatio = large ? 3.0 : 4.5;
+                        double ratio = ContrastRatio(fg, bg);
+                        if (ratio < minRatio)
+                        {
+                            issues.Add(screenName + " [contrast-aa] contraste insuffisant (" + ratio.ToString("0.00") + ":1 < " +
+                                minRatio.ToString("0.0") + ") sur " + Desc(c) + " fg=" + fg + " bg=" + bg);
+                        }
                     }
                 }
 

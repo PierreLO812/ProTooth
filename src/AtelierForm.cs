@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Poste d'atelier (mode --atelier) : fenetre plein ecran minimaliste.
 // Scanner/taper un numero de travail, choisir l'operateur (PIN 4
 // chiffres), Démarrer / Pause / Terminer / Problème. N'ecrit jamais dans
@@ -67,7 +67,7 @@ namespace Etabli
 
             Label title = new Label();
             title.Text = "Jumelage du poste d'atelier";
-            title.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
+            title.Font = Theme.FontOf(16f, FontStyle.Bold);
             title.ForeColor = Color.White;
             title.AutoSize = false;
             title.Height = 44;
@@ -76,7 +76,7 @@ namespace Etabli
             Label info = new Label();
             info.Text = "Importez le fichier atelier.etpair fourni par le gérant depuis le poste principal.\r\n" +
                 "Ce poste d'atelier n'accède jamais aux données : il enregistre des pointages signés pour le poste principal.";
-            info.Font = new Font("Segoe UI", 9.5f);
+            info.Font = Theme.BodyFont;
             info.ForeColor = Color.FromArgb(148, 163, 184);
             info.AutoSize = false;
             info.Height = 52;
@@ -84,7 +84,7 @@ namespace Etabli
 
             Label pl = new Label();
             pl.Text = "Phrase de protection :";
-            pl.Font = new Font("Segoe UI", 9.5f);
+            pl.Font = Theme.BodyFont;
             pl.ForeColor = Color.FromArgb(203, 213, 225);
             pl.AutoSize = false;
             pl.Height = 28;
@@ -93,13 +93,13 @@ namespace Etabli
             TextBox pass = new TextBox();
             pass.Name = "atelier.pass";
             pass.Height = 34;
-            pass.Font = new Font("Segoe UI", 12f);
+            pass.Font = Theme.FontOf(12f, FontStyle.Regular);
             pass.UseSystemPasswordChar = true;
             pass.TextAlign = HorizontalAlignment.Center;
 
             Label fl = new Label();
             fl.Text = "Fichier de jumelage :";
-            fl.Font = new Font("Segoe UI", 9.5f);
+            fl.Font = Theme.BodyFont;
             fl.ForeColor = Color.FromArgb(203, 213, 225);
             fl.AutoSize = false;
             fl.Height = 32;
@@ -118,7 +118,7 @@ namespace Etabli
             TextBox file = new TextBox();
             file.Name = "atelier.file";
             file.Dock = DockStyle.Fill;
-            file.Font = new Font("Segoe UI", 11f);
+            file.Font = Theme.FontOf(11f, FontStyle.Regular);
             file.ReadOnly = true;
             file.Margin = new Padding(0, 2, 0, 2);
 
@@ -171,7 +171,7 @@ namespace Etabli
 
             Label head = new Label();
             head.Text = "Pointage atelier";
-            head.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
+            head.Font = Theme.FontOf(16f, FontStyle.Bold);
             head.ForeColor = Color.White;
             head.AutoSize = false;
             head.Height = 60;
@@ -180,7 +180,7 @@ namespace Etabli
 
             _status = new Label();
             _status.Text = "";
-            _status.Font = new Font("Segoe UI", 9.5f);
+            _status.Font = Theme.BodyFont;
             _status.ForeColor = Color.FromArgb(148, 163, 184);
             _status.AutoSize = false;
             _status.Height = 50;
@@ -193,7 +193,7 @@ namespace Etabli
             // operateurs
             Label ol = new Label();
             ol.Text = "Opérateur :";
-            ol.Font = new Font("Segoe UI", 9.5f);
+            ol.Font = Theme.BodyFont;
             ol.ForeColor = Color.FromArgb(148, 163, 184);
             ol.AutoSize = false;
             ol.Height = 28;
@@ -209,7 +209,7 @@ namespace Etabli
             {
                 FlatButton b = FlatButton.Styled(op.Initials, Theme.Primary, Color.White);
                 b.MinimumSize = new Size(90, 54);
-                b.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+                b.Font = Theme.TitleFont;
                 string opId = op.UserId;
                 b.Click += delegate
                 {
@@ -218,7 +218,7 @@ namespace Etabli
                     {
                         ((FlatButton)c).BaseBackColor = Theme.Primary;
                     }
-                    b.BaseBackColor = Theme.Accent;
+                    b.BaseBackColor = Theme.PrimaryDark;
                     UpdateStatus("Opérateur : " + op.Initials + " - entrez votre PIN puis scannez le travail.");
                 };
                 ops.Controls.Add(b);
@@ -227,7 +227,7 @@ namespace Etabli
             // PIN
             Label pl = new Label();
             pl.Text = "PIN (4 chiffres) :";
-            pl.Font = new Font("Segoe UI", 9.5f);
+            pl.Font = Theme.BodyFont;
             pl.ForeColor = Color.FromArgb(148, 163, 184);
             pl.AutoSize = false;
             pl.Height = 32;
@@ -235,7 +235,7 @@ namespace Etabli
 
             TextBox pin = new TextBox();
             pin.Height = 44;
-            pin.Font = new Font("Segoe UI", 18f);
+            pin.Font = Theme.FontOf(18f, FontStyle.Regular);
             pin.MaxLength = 4;
             pin.UseSystemPasswordChar = true;
             pin.TextAlign = HorizontalAlignment.Center;
@@ -249,7 +249,7 @@ namespace Etabli
             // numero de travail (scan)
             Label wl = new Label();
             wl.Text = "Numéro de travail (scannez ou tapez, Entrée pour valider) :";
-            wl.Font = new Font("Segoe UI", 9.5f);
+            wl.Font = Theme.BodyFont;
             wl.ForeColor = Color.FromArgb(148, 163, 184);
             wl.AutoSize = false;
             wl.Height = 34;
@@ -257,7 +257,7 @@ namespace Etabli
 
             _work = new TextBox();
             _work.Height = 54;
-            _work.Font = new Font("Consolas", 20f);
+            _work.Font = Theme.DisplayFont;
             _work.TextAlign = HorizontalAlignment.Center;
             _work.KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -279,7 +279,7 @@ namespace Etabli
             actions.Padding = new Padding(0, 12, 0, 0);
             AddAction(actions, "Démarrer", Theme.Ok, "demarrer", pin);
             AddAction(actions, "Pause", Theme.Warn, "pause", pin);
-            AddAction(actions, "Terminé", Theme.Accent, "terminer", pin);
+            AddAction(actions, "Terminé", Theme.Primary, "terminer", pin);
             AddAction(actions, "Problème", Theme.Danger, "probleme", pin);
 
             Ui.Form(body, ol, ops, pl, pin, wl, _work, actions);
@@ -292,7 +292,7 @@ namespace Etabli
         {
             FlatButton b = FlatButton.Styled(label, color, Color.White);
             b.MinimumSize = new Size(150, 64);
-            b.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
+            b.Font = Theme.FontOf(13f, FontStyle.Bold);
             b.Click += delegate { DoAction(action, pin); };
             parent.Controls.Add(b);
         }

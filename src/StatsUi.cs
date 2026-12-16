@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Statistiques (M15) : travaux par mois et statut, chiffre d'affaires par
 // mois (factures émises, avoirs déduits), top cabinets, délai moyen
 // réception→livraison, charge à venir. Un graphique à barres simple en
@@ -37,7 +37,7 @@ namespace Etabli
         {
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Theme.BodyFont;
 
             // ================= barre de période (haut, wrapping) =================
             FlowLayoutPanel toolbar = Ui.Toolbar();
@@ -290,8 +290,8 @@ namespace Etabli
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             Rectangle r = _chart.ClientRectangle;
             using (SolidBrush bg = new SolidBrush(Theme.Panel)) g.FillRectangle(bg, r);
-            using (Font titleFont = new Font("Segoe UI", 9.5f, FontStyle.Bold))
-            using (Font small = new Font("Segoe UI", 7.5f))
+            Font titleFont = Theme.BodyBoldFont;
+            Font small = Theme.FontOf(7.5f, FontStyle.Regular);
             using (SolidBrush txt = new SolidBrush(Theme.Text))
             using (SolidBrush mut = new SolidBrush(Theme.Muted))
             using (SolidBrush barBrush = new SolidBrush(Theme.Primary))

@@ -35,27 +35,41 @@ namespace Etabli
             ShowInTaskbar = false;
             MinimizeBox = false; MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            ClientSize = new Size(460, 320);
+            ClientSize = new Size(460, 356);
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Theme.BodyFont;
             if (lockMode) ControlBox = false;
             KeyPreview = true;
 
+            Panel header = new Panel();
+            header.BackColor = Theme.Panel;
+            header.Height = 58;
+            header.Padding = new Padding(Theme.S5, Theme.S2, Theme.S5, Theme.S2);
             Label brand = new Label();
             brand.Text = AppInfo.ProductName;
-            brand.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+            brand.Font = Theme.TitleFont;
             brand.ForeColor = Theme.Text;
             brand.BackColor = Theme.Panel;
             brand.AutoSize = false;
-            brand.Height = 46;
+            brand.Height = 28;
             brand.TextAlign = ContentAlignment.MiddleCenter;
+            Label subBrand = new Label();
+            subBrand.Text = lockMode ? "Session verrouillée — saisissez votre mot de passe" : "Gestion locale de laboratoire de prothèse";
+            subBrand.Font = Theme.SmallFont;
+            subBrand.ForeColor = Theme.Muted;
+            subBrand.BackColor = Theme.Panel;
+            subBrand.AutoSize = false;
+            subBrand.Height = 16;
+            subBrand.TextAlign = ContentAlignment.MiddleCenter;
+            Ui.Form(header, brand, subBrand);
 
             Panel body = new Panel();
-            body.Padding = new Padding(20, 14, 20, 8);
+            body.Padding = new Padding(Theme.S5, Theme.S4, Theme.S5, Theme.S2);
             body.BackColor = Theme.Bg;
 
             _user = Ui.Combo();
             _user.Name = "login.user";
+            _user.AccessibleName = "Utilisateur";
             _users = new System.Collections.Generic.List<User>();
             foreach (User u in Store.Data.Users)
             {
@@ -77,7 +91,9 @@ namespace Etabli
 
             _pass = Ui.Input();
             _pass.Name = "login.pass";
+            _pass.AccessibleName = "Mot de passe";
             _pass.UseSystemPasswordChar = true;
+            Ui.SetPlaceholder(_pass, "Mot de passe");
             _pass.KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Enter) { TryLogin(); e.Handled = true; e.SuppressKeyPress = true; }
@@ -85,22 +101,27 @@ namespace Etabli
             _pass.TabIndex = 1;
 
             _error = new Label();
+            _error.Name = "login.error";
             _error.Text = "";
             _error.AutoSize = false;
-            _error.Height = 40;
-            _error.Font = new Font("Segoe UI", 9f);
+            _error.Height = 36;
+            _error.Font = Theme.SmallFont;
             _error.ForeColor = Theme.Danger;
-            _error.Padding = new Padding(0, 6, 0, 0);
+            _error.Padding = new Padding(0, 4, 0, 0);
 
-            Ui.Form(body,
+            Panel card = Ui.Card();
+            card.Padding = new Padding(Theme.S4, Theme.S3, Theme.S4, Theme.S2);
+            card.Height = 204;
+            Ui.Form(card,
                 Ui.Field("Utilisateur", _user),
                 Ui.Field("Mot de passe", _pass),
                 _error);
+            Ui.Form(body, card);
 
             FlowLayoutPanel row = new FlowLayoutPanel();
             row.Height = 52;
             row.FlowDirection = FlowDirection.RightToLeft;
-            row.Padding = new Padding(12, 8, 12, 8);
+            row.Padding = new Padding(Theme.S4, Theme.S2, Theme.S4, Theme.S2);
             row.BackColor = Theme.Bg;
             FlatButton ok = FlatButton.PrimaryBtn("Ouvrir la session");
             ok.Name = "login.ok";
@@ -114,7 +135,7 @@ namespace Etabli
                 row.Controls.Add(quit);
             }
 
-            Ui.Stack(this, body, new Control[] { brand }, new Control[] { row });
+            Ui.Stack(this, body, new Control[] { header }, new Control[] { row });
 
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape && !_lockMode) { DialogResult = DialogResult.Cancel; Close(); } };
             ActiveControl = _pass;
@@ -163,43 +184,50 @@ namespace Etabli
             ShowInTaskbar = false;
             MinimizeBox = false; MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            ClientSize = new Size(540, 320);
+            ClientSize = new Size(560, 340);
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Theme.BodyFont;
 
             Panel body = new Panel();
-            body.Padding = new Padding(20, 16, 20, 8);
+            body.Padding = new Padding(Theme.S5, Theme.S4, Theme.S5, Theme.S2);
             body.BackColor = Theme.Bg;
 
             Label msg = new Label();
             msg.Text = "La clé de ce poste n'est pas lisible (autre ordinateur ou autre session Windows).\r\n" +
                 "Saisissez la phrase de récupération de 12 mots notée lors du premier lancement.";
             msg.AutoSize = false;
-            msg.Height = 64;
-            msg.Font = new Font("Segoe UI", 9.5f);
+            msg.Height = 58;
+            msg.Font = Theme.BodyFont;
             msg.ForeColor = Theme.Muted;
 
             _input = new TextBox();
             _input.Name = "passphrase.input";
+            _input.AccessibleName = "Phrase de récupération";
             _input.Multiline = true;
-            _input.Height = 84;
-            _input.Font = new Font("Consolas", 11f);
-            _input.BorderStyle = BorderStyle.FixedSingle;
+            _input.Height = 80;
+            _input.Font = Theme.MonoFont;
+            _input.BackColor = Theme.Panel;
+            _input.ForeColor = Theme.Text;
+            UiFieldBox inputBox = Ui.FieldBox(_input, 0);
 
             _error = new Label();
             _error.Text = "";
             _error.AutoSize = false;
-            _error.Height = 36;
-            _error.Font = new Font("Segoe UI", 9f);
+            _error.Height = 32;
+            _error.Font = Theme.SmallFont;
             _error.ForeColor = Theme.Danger;
             _error.Padding = new Padding(0, 6, 0, 0);
 
-            Ui.Form(body, msg, _input, _error);
+            Panel card = Ui.Card();
+            card.Padding = new Padding(Theme.S4);
+            card.Height = 228;
+            Ui.Form(card, msg, inputBox, _error);
+            Ui.Form(body, card);
 
             FlowLayoutPanel row = new FlowLayoutPanel();
             row.Height = 52;
             row.FlowDirection = FlowDirection.RightToLeft;
-            row.Padding = new Padding(12, 8, 12, 8);
+            row.Padding = new Padding(Theme.S4, Theme.S2, Theme.S4, Theme.S2);
             row.BackColor = Theme.Bg;
             FlatButton ok = FlatButton.PrimaryBtn("Déverrouiller");
             ok.Name = "passphrase.ok";
@@ -231,6 +259,86 @@ namespace Etabli
     }
 
     // ------------------------------------------------------------------
+    // Barre de progression visuelle 6 étapes de l'assistant.
+    // ------------------------------------------------------------------
+    internal sealed class WizardStepper : Panel
+    {
+        private static readonly string[] StepLabels = new string[]
+        {
+            "Dossier", "Laboratoire", "Gérant", "Phrase", "Validation", "Options"
+        };
+
+        private int _currentStep;
+
+        public WizardStepper()
+        {
+            Name = "wiz.stepper";
+            Height = 46;
+            BackColor = Theme.Panel;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        public void SetStep(int step)
+        {
+            _currentStep = step;
+            AccessibleName = "Étape " + (step + 1) + " sur " + StepLabels.Length + " : " +
+                (step >= 0 && step < StepLabels.Length ? StepLabels[step] : "");
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            int n = StepLabels.Length;
+            int padX = Math.Max(24, Width / 14);
+            int availW = Math.Max(120, Width - padX * 2);
+            int stepW = availW / Math.Max(1, n - 1);
+            int circleY = 16;
+            int r = 10;
+
+            using (Pen baseLine = new Pen(Theme.Border, 2f))
+            using (Pen doneLine = new Pen(Theme.Ok, 2f))
+            {
+                for (int i = 0; i < n - 1; i++)
+                {
+                    int x1 = padX + i * stepW;
+                    int x2 = padX + (i + 1) * stepW;
+                    g.DrawLine(i < _currentStep ? doneLine : baseLine, x1, circleY, x2, circleY);
+                }
+            }
+
+            for (int i = 0; i < n; i++)
+            {
+                int cx = padX + i * stepW;
+                Rectangle cr = new Rectangle(cx - r, circleY - r, r * 2, r * 2);
+                bool done = i < _currentStep;
+                bool active = i == _currentStep;
+                Color fill = done ? Theme.Ok : (active ? Theme.Primary : Theme.Panel);
+                Color border = done ? Theme.Ok : (active ? Theme.Primary : Theme.Border);
+                Color numFg = (done || active) ? Color.White : Theme.Muted;
+                using (SolidBrush br = new SolidBrush(fill)) g.FillEllipse(br, cr);
+                using (Pen pn = new Pen(border, 1.5f)) g.DrawEllipse(pn, cr);
+                string num = done ? "✓" : (i + 1).ToString();
+                TextRenderer.DrawText(g, num, Theme.SmallBoldFont, cr, numFg,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+                Rectangle lr = new Rectangle(cx - 42, circleY + r + 2, 84, 16);
+                Color lblFg = active ? Theme.PrimaryText : (done ? Theme.Text : Theme.Muted);
+                TextRenderer.DrawText(g, StepLabels[i], active ? Theme.SmallBoldFont : Theme.SmallFont, lr, lblFg,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.SingleLine);
+            }
+
+            using (Pen bot = new Pen(Theme.Border, 1f))
+            {
+                g.DrawLine(bot, 0, Height - 1, Width, Height - 1);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Assistant de premier lancement.
     // ------------------------------------------------------------------
     public class FirstRunWizard : TvForm
@@ -238,6 +346,7 @@ namespace Etabli
         private int _step = 0;
         private Panel _body;
         private Label _stepTitle;
+        private WizardStepper _stepper;
         private FlatButton _next, _back;
 
         // etape 0 : dossier
@@ -267,9 +376,9 @@ namespace Etabli
             ShowInTaskbar = false;
             MinimizeBox = false; MaximizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            ClientSize = new Size(680, 580);
+            ClientSize = new Size(700, 620);
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Theme.BodyFont;
             KeyPreview = true;
             KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -279,33 +388,35 @@ namespace Etabli
 
             Label brand = new Label();
             brand.Text = AppInfo.ProductName;
-            brand.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
+            brand.Font = Theme.TitleFont;
             brand.ForeColor = Theme.Text;
             brand.AutoSize = false;
-            brand.Height = 44;
-            brand.Padding = new Padding(20, 10, 20, 0);
+            brand.Height = 42;
+            brand.Padding = new Padding(Theme.S5, Theme.S2, Theme.S5, 0);
             brand.BackColor = Theme.Panel;
             brand.TextAlign = ContentAlignment.MiddleLeft;
 
+            _stepper = new WizardStepper();
+
             _stepTitle = new Label();
             _stepTitle.Text = "";
-            _stepTitle.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
-            _stepTitle.ForeColor = Theme.PrimaryDark;
+            _stepTitle.Font = Theme.SectionFont;
+            _stepTitle.ForeColor = Theme.PrimaryText;
             _stepTitle.AutoSize = false;
-            _stepTitle.Height = 34;
-            _stepTitle.Padding = new Padding(20, 2, 20, 6);
+            _stepTitle.Height = 32;
+            _stepTitle.Padding = new Padding(Theme.S5, 2, Theme.S5, 4);
             _stepTitle.BackColor = Theme.Panel;
             _stepTitle.TextAlign = ContentAlignment.MiddleLeft;
 
             _body = new Panel();
-            _body.Padding = new Padding(24, 16, 24, 12);
+            _body.Padding = new Padding(Theme.S5, Theme.S4, Theme.S5, Theme.S3);
             _body.BackColor = Theme.Bg;
             _body.AutoScroll = true;
 
             FlowLayoutPanel nav = new FlowLayoutPanel();
             nav.Height = 56;
             nav.FlowDirection = FlowDirection.RightToLeft;
-            nav.Padding = new Padding(16, 10, 16, 8);
+            nav.Padding = new Padding(Theme.S4, 10, Theme.S4, Theme.S2);
             nav.BackColor = Theme.Bg;
             _next = FlatButton.PrimaryBtn("Suivant");
             _next.Name = "wiz.next";
@@ -320,7 +431,7 @@ namespace Etabli
             nav.Controls.Add(_back);
             nav.Controls.Add(quit);
 
-            Ui.Stack(this, _body, new Control[] { brand, _stepTitle }, new Control[] { nav });
+            Ui.Stack(this, _body, new Control[] { brand, _stepper, _stepTitle }, new Control[] { nav });
 
             ShowStep();
         }
@@ -337,9 +448,9 @@ namespace Etabli
             row.Margin = new Padding(0);
             row.Padding = new Padding(0);
             left.Dock = DockStyle.Fill;
-            left.Margin = new Padding(0, 0, 8, 0);
+            left.Margin = new Padding(0, 0, Theme.S2, 0);
             right.Dock = DockStyle.Fill;
-            right.Margin = new Padding(8, 0, 0, 0);
+            right.Margin = new Padding(Theme.S2, 0, 0, 0);
             row.Controls.Add(left, 0, 0);
             row.Controls.Add(right, 1, 0);
             return row;
@@ -352,6 +463,7 @@ namespace Etabli
             _back.Visible = _step > 0;
             _next.Text = _step == 5 ? "Terminer" : "Suivant";
             _next.FitToText();
+            if (_stepper != null) _stepper.SetStep(_step);
 
             if (_step == 0)
             {
@@ -362,12 +474,14 @@ namespace Etabli
                     "Choisissez le dossier des données chiffrées (poste local ou dossier réseau). Ce dossier peut être créé.";
                 intro.AutoSize = false;
                 intro.Height = 96;
-                intro.Font = new Font("Segoe UI", 9.5f);
+                intro.Font = Theme.BodyFont;
                 intro.ForeColor = Theme.Muted;
 
                 _folder = Ui.Input();
                 _folder.Name = "wiz.folder";
+                _folder.AccessibleName = "Dossier des données";
                 _folder.Text = Boot.DataFolder;
+                Ui.SetPlaceholder(_folder, "C:\\Etabli-Donnees");
                 FlatButton browse = FlatButton.SecondaryBtn("Parcourir…");
                 browse.Name = "wiz.browse";
                 browse.Click += delegate
@@ -384,7 +498,7 @@ namespace Etabli
                 lic.Text = "Les données sont protégées par chiffrement AES-256. Rien n'est envoyé sur Internet.";
                 lic.AutoSize = false;
                 lic.Height = 36;
-                lic.Font = new Font("Segoe UI", 9f);
+                lic.Font = Theme.SmallFont;
                 lic.ForeColor = Theme.Muted;
                 lic.TextAlign = ContentAlignment.BottomLeft;
 
@@ -393,14 +507,14 @@ namespace Etabli
             else if (_step == 1)
             {
                 _stepTitle.Text = "Étape 2 sur 6 - Votre laboratoire";
-                _rs = Ui.Input(); _rs.Name = "wiz.rs";
-                _forme = Ui.Input(); _forme.Name = "wiz.forme";
-                _siret = Ui.Input(); _siret.Name = "wiz.siret";
-                _adresse = Ui.Input(); _adresse.Name = "wiz.adresse";
-                _cp = Ui.Input(); _cp.Name = "wiz.cp";
-                _ville = Ui.Input(); _ville.Name = "wiz.ville";
-                _tel = Ui.Input(); _tel.Name = "wiz.tel";
-                _email = Ui.Input(); _email.Name = "wiz.email";
+                _rs = Ui.Input(); _rs.Name = "wiz.rs"; _rs.AccessibleName = "Raison sociale"; Ui.SetPlaceholder(_rs, "Ex. Laboratoire Martin");
+                _forme = Ui.Input(); _forme.Name = "wiz.forme"; _forme.AccessibleName = "Forme juridique"; Ui.SetPlaceholder(_forme, "SARL, SAS, EI…");
+                _siret = Ui.Input(); _siret.Name = "wiz.siret"; _siret.AccessibleName = "SIRET"; Ui.SetPlaceholder(_siret, "14 chiffres");
+                _adresse = Ui.Input(); _adresse.Name = "wiz.adresse"; _adresse.AccessibleName = "Adresse";
+                _cp = Ui.Input(); _cp.Name = "wiz.cp"; _cp.AccessibleName = "Code postal";
+                _ville = Ui.Input(); _ville.Name = "wiz.ville"; _ville.AccessibleName = "Ville";
+                _tel = Ui.Input(); _tel.Name = "wiz.tel"; _tel.AccessibleName = "Téléphone";
+                _email = Ui.Input(); _email.Name = "wiz.email"; _email.AccessibleName = "Email";
 
                 _rs.TabIndex = 0; _forme.TabIndex = 1; _siret.TabIndex = 2;
                 _adresse.TabIndex = 3; _cp.TabIndex = 4; _ville.TabIndex = 5;
@@ -419,13 +533,13 @@ namespace Etabli
             else if (_step == 2)
             {
                 _stepTitle.Text = "Étape 3 sur 6 - Compte gérant";
-                _login = Ui.Input(); _login.Name = "wiz.login";
-                _displayName = Ui.Input(); _displayName.Name = "wiz.display";
-                _initials = Ui.Input(); _initials.Name = "wiz.initials";
-                _pass1 = Ui.Input(); _pass1.Name = "wiz.pass1";
+                _login = Ui.Input(); _login.Name = "wiz.login"; _login.AccessibleName = "Identifiant"; Ui.SetPlaceholder(_login, "Ex. p.martin");
+                _displayName = Ui.Input(); _displayName.Name = "wiz.display"; _displayName.AccessibleName = "Nom affiché"; Ui.SetPlaceholder(_displayName, "Ex. Pierre Martin");
+                _initials = Ui.Input(); _initials.Name = "wiz.initials"; _initials.AccessibleName = "Initiales"; Ui.SetPlaceholder(_initials, "Ex. PM");
+                _pass1 = Ui.Input(); _pass1.Name = "wiz.pass1"; _pass1.AccessibleName = "Mot de passe maître";
                 _pass1.UseSystemPasswordChar = true;
                 _pass1.TextChanged += delegate { UpdateStrength(); };
-                _pass2 = Ui.Input(); _pass2.Name = "wiz.pass2";
+                _pass2 = Ui.Input(); _pass2.Name = "wiz.pass2"; _pass2.AccessibleName = "Confirmez le mot de passe";
                 _pass2.UseSystemPasswordChar = true;
 
                 _login.TabIndex = 0; _displayName.TabIndex = 1; _initials.TabIndex = 2;
@@ -436,7 +550,7 @@ namespace Etabli
                 _strength.Text = "";
                 _strength.AutoSize = false;
                 _strength.Height = 40;
-                _strength.Font = new Font("Segoe UI", 9f);
+                _strength.Font = Theme.SmallFont;
                 _strength.ForeColor = Theme.Muted;
                 _strength.Padding = new Padding(0, 4, 0, 0);
 
@@ -456,21 +570,24 @@ namespace Etabli
                     "Ils ne seront plus jamais affichés par le logiciel.";
                 warn.AutoSize = false;
                 warn.Height = 68;
-                warn.Font = new Font("Segoe UI", 9.5f);
+                warn.Font = Theme.BodyFont;
                 warn.ForeColor = Theme.Danger;
 
                 _phrase = new TextBox();
                 _phrase.Name = "wiz.phrase";
+                _phrase.AccessibleName = "Phrase de récupération";
                 _phrase.Multiline = true;
                 _phrase.ReadOnly = true;
-                _phrase.Height = 84;
-                _phrase.Font = new Font("Consolas", 11f);
-                _phrase.BorderStyle = BorderStyle.FixedSingle;
+                _phrase.Height = 80;
+                _phrase.Font = Theme.MonoFont;
+                _phrase.BackColor = Theme.Panel;
+                _phrase.ForeColor = Theme.Text;
                 _phrase.Text = _passphrase ?? "";
+                UiFieldBox phraseBox = Ui.FieldBox(_phrase, 0);
 
                 FlowLayoutPanel copyRow = new FlowLayoutPanel();
                 copyRow.Height = 46;
-                copyRow.Padding = new Padding(0, 8, 0, 4);
+                copyRow.Padding = new Padding(0, Theme.S2, 0, Theme.S1);
                 copyRow.FlowDirection = FlowDirection.LeftToRight;
                 FlatButton copy = FlatButton.SecondaryBtn("Copier dans le presse-papiers");
                 copy.Name = "wiz.copy";
@@ -484,7 +601,7 @@ namespace Etabli
                 _noted.AutoSize = true;
                 _noted.Margin = new Padding(0, 6, 0, 4);
 
-                Ui.Form(_body, warn, _phrase, copyRow, _noted);
+                Ui.Form(_body, warn, phraseBox, copyRow, _noted);
             }
             else if (_step == 4)
             {
@@ -493,11 +610,11 @@ namespace Etabli
                 ask.Text = "Recopiez les mots demandés pour vérifier votre note :";
                 ask.AutoSize = false;
                 ask.Height = 32;
-                ask.Font = new Font("Segoe UI", 9.5f);
+                ask.Font = Theme.BodyFont;
                 ask.ForeColor = Theme.Muted;
 
-                _word1 = Ui.Input(); _word1.Name = "wiz.word1";
-                _word2 = Ui.Input(); _word2.Name = "wiz.word2";
+                _word1 = Ui.Input(); _word1.Name = "wiz.word1"; _word1.AccessibleName = "Mot numéro " + (_idx1 + 1);
+                _word2 = Ui.Input(); _word2.Name = "wiz.word2"; _word2.AccessibleName = "Mot numéro " + (_idx2 + 1);
 
                 Ui.Form(_body,
                     ask,
@@ -509,6 +626,7 @@ namespace Etabli
                 _stepTitle.Text = "Étape 6 sur 6 - Options de démarrage";
                 _inbox = Ui.Input();
                 _inbox.Name = "wiz.inbox";
+                _inbox.AccessibleName = "Dossier de réception des scans";
                 _inbox.Text = "";
                 FlatButton browse = FlatButton.SecondaryBtn("Parcourir…");
                 browse.Name = "wiz.inboxBrowse";
@@ -528,10 +646,10 @@ namespace Etabli
                 _sample.Checked = true;
                 _sample.ForeColor = Theme.Text;
                 _sample.AutoSize = true;
-                _sample.Margin = new Padding(0, 8, 0, 4);
+                _sample.Margin = new Padding(0, Theme.S2, 0, Theme.S1);
 
                 Label fin = Ui.Muted("« Terminer » crée le coffre chiffré, le compte gérant et enregistre les réglages.");
-                fin.Padding = new Padding(0, 12, 0, 0);
+                fin.Padding = new Padding(0, Theme.S3, 0, 0);
 
                 Ui.Form(_body, inboxRow, _sample, fin);
             }
