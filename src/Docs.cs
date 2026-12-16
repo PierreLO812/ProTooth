@@ -12,6 +12,16 @@ namespace Etabli
     // ---------------- bon de travail, etiquette, fiche production (M8) ----------------
     public static class WorkDocs
     {
+        internal static string FormatLabLine(LabSettings s)
+        {
+            if (s == null) return "";
+            string adr = s.Adresse != null ? s.Adresse.Trim() : "";
+            string cpVille = ((s.CodePostal != null ? s.CodePostal.Trim() : "") + " " +
+                (s.Ville != null ? s.Ville.Trim() : "")).Trim();
+            if (adr.Length > 0 && cpVille.Length > 0) return adr + " — " + cpVille;
+            return adr.Length > 0 ? adr : cpVille;
+        }
+
         // A4 portrait, Code 128 du numero, cabinet, patient, schema, lignes.
         public static void WorkOrder(Etabli.Travail t, DocCanvas c)
         {
@@ -20,8 +30,7 @@ namespace Etabli
             Patient p = Store.GetPatient(t.PatientId);
             float y = 12;
             c.Text(15, y, 180, "Arial", 16, true, DocCanvas.Left, s.RaisonSociale);
-            c.Text(15, y + 7, 180, "Arial", 8, false, DocCanvas.Left,
-                s.Adresse + " — " + s.CodePostal + " " + s.Ville);
+            c.Text(15, y + 7, 180, "Arial", 8, false, DocCanvas.Left, FormatLabLine(s));
             c.Text(120, y, 75, "Arial", 14, true, DocCanvas.Right, "BON DE TRAVAIL");
             y += 16;
             c.Rect(15, y, 180, 0.4f, false);
@@ -322,7 +331,10 @@ namespace Etabli
             y += DocCanvas.LineHeightMm(9);
             foreach (SiteFab site in s.Sites)
             {
-                y = Kv(c, y, "  — " + site.Nom, site.Adresse + ", " + site.Pays, footerRef);
+                string sAdr = site.Adresse != null ? site.Adresse.Trim() : "";
+                string sPays = site.Pays != null ? site.Pays.Trim() : "";
+                string sVal = sAdr.Length > 0 && sPays.Length > 0 ? (sAdr + ", " + sPays) : (sAdr.Length > 0 ? sAdr : sPays);
+                y = Kv(c, y, "  — " + site.Nom, sVal, footerRef);
             }
             if (s.SousTraitants.Length > 0) y = Kv(c, y, "Sous-traitant(s)", s.SousTraitants, footerRef);
             y = Kv(c, y, "Identification du dispositif", s.TravailNumero + " — " + s.Designation, footerRef);
@@ -486,21 +498,23 @@ namespace Etabli
 
         public static void WriteInvoice(Facture f, DocCanvas c)
         {
+            CultureInfo fr = CultureInfo.GetCultureInfo("fr-FR");
             LabSettings s = Store.Data.Settings;
             Client cl = Store.GetClient(f.ClientId);
-            string footerRef = (f.TypeFacture == "avoir" ? "Avoir " : "Facture ") + f.Numero;
+            bool isAvoir = f.TypeFacture == "avoir";
+            long sign = isAvoir ? -1L : 1L;
+            string footerRef = (isAvoir ? "Avoir " : "Facture ") + f.Numero;
             float y = 12;
             c.Text(15, y, 120, "Arial", 14, true, DocCanvas.Left, s.RaisonSociale);
             c.Text(140, y, 55, "Arial", 16, true, DocCanvas.Right,
-                f.TypeFacture == "avoir" ? "AVOIR" : "FACTURE");
+                isAvoir ? "AVOIR" : "FACTURE");
             y += 7;
             c.Text(15, y, 120, "Arial", 8, false, DocCanvas.Left,
                 (s.FormeJuridique.Length > 0 ? s.FormeJuridique + " — " : "") +
                 (s.Capital.Length > 0 ? "capital " + s.Capital + " — " : "") +
                 "SIRET " + s.Siret);
             y += 5;
-            c.Text(15, y, 120, "Arial", 8, false, DocCanvas.Left,
-                s.Adresse + " — " + s.CodePostal + " " + s.Ville);
+            c.Text(15, y, 120, "Arial", 8, false, DocCanvas.Left, WorkDocs.FormatLabLine(s));
             y += 12;
             c.Text(15, y, 90, "Arial", 9, true, DocCanvas.Left, "Client :");
             c.Text(15, y + 5, 90, "Arial", 9, false, DocCanvas.Left, cl != null ? cl.Nom : "?");
@@ -511,7 +525,7 @@ namespace Etabli
             c.Text(105, y + 10, 90, "Arial", 9, false, DocCanvas.Left,
                 "Échéance : " + WorkDocs.FmtDate(f.DateEcheance));
             float infoBottom = y + 15;
-            if (f.TypeFacture == "avoir" && !string.IsNullOrEmpty(f.AvoirDe))
+            if (isAvoir && !string.IsNullOrEmpty(f.AvoirDe))
             {
                 Facture orig = Store.Data.Factures.FirstOrDefault(x => x.Id == f.AvoirDe);
                 string origNum = orig != null ? orig.Numero : f.AvoirDe;
@@ -544,11 +558,11 @@ namespace Etabli
                 c.TextWrapped(15, y, 73, "Arial", 8, false, l.Designation ?? "");
                 c.Text(90, y, 14, "Arial", 8, false, DocCanvas.Left, l.Quantite.ToString(CultureInfo.InvariantCulture));
                 c.Text(105, y, 20, "Arial", 8, false, DocCanvas.Right,
-                    (l.PrixHtCents / 100m).ToString("0.00", CultureInfo.InvariantCulture));
+                    ((sign * l.PrixHtCents) / 100m).ToString("0.00", fr));
                 c.Text(125, y, 15, "Arial", 8, false, DocCanvas.Right,
-                    l.RemiseBp > 0 ? (l.RemiseBp / 100m).ToString("0.0", CultureInfo.InvariantCulture) + "%" : "");
+                    l.RemiseBp > 0 ? (l.RemiseBp / 100m).ToString("0.0", fr) + "%" : "");
                 c.Text(140, y, 20, "Arial", 8, false, DocCanvas.Right,
-                    (l.TotalHtCents / 100m).ToString("0.00", CultureInfo.InvariantCulture));
+                    ((sign * l.TotalHtCents) / 100m).ToString("0.00", fr));
                 c.Text(160, y, 20, "Arial", 8, false, DocCanvas.Right,
                     (l.RegimeTva != "exonere_261_4_1" && l.RegimeTva != "franchise_293b")
                         ? Store.TvaLabel(l.TvaBp) : "exo.");
@@ -567,13 +581,13 @@ namespace Etabli
             c.Rect(15, y, 180, 0.3f, false);
             y += 5;
             c.Text(120, y, 45, "Arial", 10, true, DocCanvas.Left, "Total HT");
-            c.Text(165, y, 30, "Arial", 10, false, DocCanvas.Right, (f.TotalHt / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR");
+            c.Text(165, y, 30, "Arial", 10, false, DocCanvas.Right, ((sign * f.TotalHt) / 100m).ToString("0.00", fr) + " EUR");
             y += 6;
             c.Text(120, y, 45, "Arial", 10, true, DocCanvas.Left, "Total TVA");
-            c.Text(165, y, 30, "Arial", 10, false, DocCanvas.Right, (f.TotalTva / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR");
+            c.Text(165, y, 30, "Arial", 10, false, DocCanvas.Right, ((sign * f.TotalTva) / 100m).ToString("0.00", fr) + " EUR");
             y += 6;
             c.Text(120, y, 45, "Arial", 11, true, DocCanvas.Left, "TOTAL TTC");
-            c.Text(165, y, 30, "Arial", 11, true, DocCanvas.Right, (f.TotalTtc / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR");
+            c.Text(165, y, 30, "Arial", 11, true, DocCanvas.Right, ((sign * f.TotalTtc) / 100m).ToString("0.00", fr) + " EUR");
             y += 10;
             WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 7, false,
                 f.MentionsLegales.Replace("\n", " — "), footerRef);
@@ -596,7 +610,7 @@ namespace Etabli
             float y = 12;
             c.Text(15, y, 180, "Arial", 12, true, DocCanvas.Left, s.RaisonSociale);
             y += 8;
-            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, s.Adresse + " — " + s.CodePostal + " " + s.Ville);
+            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, WorkDocs.FormatLabLine(s));
             y += 12;
             c.Text(15, y, 180, "Arial", 11, true, DocCanvas.Left, "RELANCE — FACTURE " + f.Numero);
             y += 8;

@@ -60,6 +60,7 @@ src\StoreMdr.cs
 src\StoreProduction.cs
 src\StoreSession.cs
 src\StoreWork.cs
+src\Theme.cs
 src\TodayPage.cs
 src\UIKit.cs
 src\UiGrid.cs

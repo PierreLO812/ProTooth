@@ -20,6 +20,7 @@ namespace Etabli
         private const string LockName = "writer.lock";
         public static bool IsWriter;
         private static System.Threading.Timer _heartbeat;
+        private static readonly object _hbLock = new object();
         private static readonly string Token = Guid.NewGuid().ToString("N");
 
         public static string LockPath { get { return Path.Combine(Store.DataDir, LockName); } }
@@ -30,9 +31,24 @@ namespace Etabli
             if (ok)
             {
                 IsWriter = true;
-                if (_heartbeat != null) { try { _heartbeat.Dispose(); } catch { } }
-                _heartbeat = new System.Threading.Timer(delegate { try { if (IsWriter) Beat(); } catch { } },
-                    null, 30000, 30000);
+                System.Threading.Timer old;
+                lock (_hbLock)
+                {
+                    old = _heartbeat;
+                    _heartbeat = new System.Threading.Timer(delegate { try { Beat(); } catch { } },
+                        null, 30000, 30000);
+                }
+                if (old != null)
+                {
+                    try
+                    {
+                        using (System.Threading.ManualResetEvent done = new System.Threading.ManualResetEvent(false))
+                        {
+                            if (old.Dispose(done)) done.WaitOne(500);
+                        }
+                    }
+                    catch { }
+                }
             }
             return ok;
         }
@@ -48,12 +64,12 @@ namespace Etabli
                 bool sameMachine = string.Equals(info.Machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
                 bool fresh = (DateTime.UtcNow - info.HeartbeatUtc).TotalMinutes < 2;
                 if (!sameMachine) return fresh;
-                return fresh && IsLiveEtabliProcess(info.Pid);
+                return fresh && IsLiveEtabliProcess(info.Pid, info.StartedUtc);
             }
             catch { return false; }
         }
 
-        private static bool IsLiveEtabliProcess(int pid)
+        private static bool IsLiveEtabliProcess(int pid, DateTime startedUtc)
         {
             if (pid <= 0) return false;
             try
@@ -61,13 +77,35 @@ namespace Etabli
                 using (Process p = Process.GetProcessById(pid))
                 {
                     if (p.HasExited) return false;
+                    if (startedUtc != default(DateTime))
+                    {
+                        try
+                        {
+                            DateTime pStart = p.StartTime.ToUniversalTime();
+                            if (Math.Abs((pStart - startedUtc.ToUniversalTime()).TotalSeconds) > 5.0)
+                                return false;
+                        }
+                        catch { }
+                    }
                     try
                     {
                         string fn = p.MainModule != null ? p.MainModule.FileName : "";
                         if (!string.IsNullOrEmpty(fn))
                         {
-                            string baseName = Path.GetFileName(fn);
-                            return baseName.IndexOf("etabli", StringComparison.OrdinalIgnoreCase) >= 0;
+                            string baseName = Path.GetFileNameWithoutExtension(fn);
+                            if (baseName.IndexOf("etabli", StringComparison.OrdinalIgnoreCase) >= 0)
+                                return true;
+                            try
+                            {
+                                using (Process cur = Process.GetCurrentProcess())
+                                {
+                                    string curFn = cur.MainModule != null ? Path.GetFileNameWithoutExtension(cur.MainModule.FileName) : "";
+                                    if (!string.IsNullOrEmpty(curFn) && string.Equals(baseName, curFn, StringComparison.OrdinalIgnoreCase))
+                                        return true;
+                                }
+                            }
+                            catch { }
+                            return false;
                         }
                     }
                     catch
@@ -88,7 +126,11 @@ namespace Etabli
             LockInfo info = new LockInfo();
             info.Machine = Environment.MachineName;
             info.User = Store.CurrentUser != null ? Store.CurrentUser.DisplayName : Environment.UserName;
-            info.Pid = Process.GetCurrentProcess().Id;
+            using (Process cur = Process.GetCurrentProcess())
+            {
+                info.Pid = cur.Id;
+                try { info.StartedUtc = cur.StartTime.ToUniversalTime(); } catch { }
+            }
             info.Token = token;
             info.HeartbeatUtc = DateTime.UtcNow;
             return info.ToJson();
@@ -140,7 +182,7 @@ namespace Etabli
                                  info.HeartbeatUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
                         return false;
                     }
-                    if (sameMachine && IsLiveEtabliProcess(info.Pid))
+                    if (sameMachine && IsLiveEtabliProcess(info.Pid, info.StartedUtc))
                     {
                         reason = "Établi est déjà ouvert dans une autre session de cette machine (utilisateur " + info.User + ")";
                         return false;
@@ -185,8 +227,12 @@ namespace Etabli
         // le poste qui se reveille devient lecteur, jamais ecrivain fantome.
         private static void Beat()
         {
-            if (!EnsureStillWriter()) return;
-            try { Write(); } catch { }
+            lock (_hbLock)
+            {
+                if (!IsWriter) return;
+                if (!EnsureStillWriter()) return;
+                try { Write(); } catch { }
+            }
         }
 
         // Appelé avant chaque écriture du conteneur : true = nous sommes
@@ -214,7 +260,13 @@ namespace Etabli
         private static void Lost(string why)
         {
             IsWriter = false;
-            if (_heartbeat != null) { try { _heartbeat.Dispose(); } catch { } _heartbeat = null; }
+            System.Threading.Timer hb;
+            lock (_hbLock)
+            {
+                hb = _heartbeat;
+                _heartbeat = null;
+            }
+            if (hb != null) { try { hb.Dispose(); } catch { } }
             Store.WritesBlocked = true;
             Store.WritesBlockedReason = "verrou d'écriture perdu (" + why + ")";
             Store.Alert("Ce poste a perdu le verrou d'écriture pendant la mise en veille : " + why + ".\n\n" +
@@ -224,13 +276,31 @@ namespace Etabli
 
         public static void Release()
         {
+            bool wasWriter = IsWriter;
+            IsWriter = false;
+            System.Threading.Timer hb;
+            lock (_hbLock)
+            {
+                hb = _heartbeat;
+                _heartbeat = null;
+            }
+            if (hb != null)
+            {
+                try
+                {
+                    using (System.Threading.ManualResetEvent done = new System.Threading.ManualResetEvent(false))
+                    {
+                        if (hb.Dispose(done)) done.WaitOne(1000);
+                    }
+                }
+                catch { try { hb.Dispose(); } catch { } }
+            }
             try
             {
-                if (_heartbeat != null) { _heartbeat.Dispose(); _heartbeat = null; }
-                if (IsWriter && File.Exists(LockPath)) File.Delete(LockPath);
+                if (wasWriter && !string.IsNullOrEmpty(Store.DataDir) && File.Exists(LockPath))
+                    File.Delete(LockPath);
             }
             catch { }
-            IsWriter = false;
         }
 
         private static void Write()
@@ -259,6 +329,7 @@ namespace Etabli
         public int Pid;
         public string Token = "";        // identifiant de session d'écriture
         public DateTime HeartbeatUtc;
+        public DateTime StartedUtc;
 
         public string ToJson()
         {
@@ -266,7 +337,10 @@ namespace Etabli
             sb.Append("{\"machine\":\"").Append(Escape(Machine)).Append("\",\"user\":\"").Append(Escape(User))
               .Append("\",\"pid\":").Append(Pid)
               .Append(",\"token\":\"").Append(Escape(Token)).Append("\"")
-              .Append(",\"heartbeat\":\"").Append(HeartbeatUtc.ToString("o", System.Globalization.CultureInfo.InvariantCulture)).Append("\"}");
+              .Append(",\"heartbeat\":\"").Append(HeartbeatUtc.ToString("o", System.Globalization.CultureInfo.InvariantCulture)).Append("\"");
+            if (StartedUtc != default(DateTime))
+                sb.Append(",\"startedUtc\":\"").Append(StartedUtc.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture)).Append("\"");
+            sb.Append("}");
             return sb.ToString();
         }
 
@@ -284,6 +358,16 @@ namespace Etabli
             DateTime.TryParse(Grab(json, "heartbeat"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out h);
             if (h.Kind == DateTimeKind.Local) h = h.ToUniversalTime();
             info.HeartbeatUtc = h;
+            string sRaw = Grab(json, "startedUtc");
+            if (!string.IsNullOrEmpty(sRaw))
+            {
+                DateTime st;
+                if (DateTime.TryParse(sRaw, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out st))
+                {
+                    if (st.Kind == DateTimeKind.Local) st = st.ToUniversalTime();
+                    info.StartedUtc = st;
+                }
+            }
             return info;
         }
 
@@ -377,7 +461,14 @@ namespace Etabli
             };
         }
 
-        public static string LogDir { get { return Path.Combine(Boot.RootDir, "logs"); } }
+        public static string LogDir
+        {
+            get
+            {
+                string root = string.IsNullOrEmpty(Boot.RootDir) ? Path.GetTempPath() : Boot.RootDir;
+                return Path.Combine(root, "logs");
+            }
+        }
 
         private static string SanitizeMessage(string msg)
         {

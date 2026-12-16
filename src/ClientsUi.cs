@@ -85,6 +85,7 @@ namespace Etabli
             _search.Name = "clients.search";
             _search.Width = 210;
             _search.Margin = new Padding(0, 3, 12, 3);
+            Ui.SetPlaceholder(_search, "Nom du cabinet…");
             _search.TextChanged += delegate { LoadClients(); };
             bar.Controls.Add(_search);
 
@@ -144,7 +145,7 @@ namespace Etabli
 
             TabControl tabs = new TabControl();
             tabs.Dock = DockStyle.Fill;
-            tabs.Font = new Font("Segoe UI", 9.5f);
+            tabs.Font = Theme.BodyFont;
             tabs.TabPages.Add(BuildFicheTab());
             tabs.TabPages.Add(BuildWorksTab());
             tabs.TabPages.Add(BuildPrescTab());
@@ -283,6 +284,7 @@ namespace Etabli
             _patSearch = Ui.Input();
             _patSearch.Width = 170;
             _patSearch.Margin = new Padding(0, 3, 10, 3);
+            Ui.SetPlaceholder(_patSearch, "Code ou nom…");
             _patSearch.TextChanged += delegate { Client c = Store.GetClient(_selectedId); if (c != null) LoadPatients(c); };
             strip.Controls.Add(_patSearch);
 
@@ -377,7 +379,7 @@ namespace Etabli
             _vNotes.Text = c.Notes;
             long bal = Store.ClientBalance(c.Id);
             _fSolde.Text = "Solde dû : " + Eur(bal);
-            _fSolde.ForeColor = bal > 0 ? Theme.Warn : Theme.Ok;
+            _fSolde.ForeColor = Theme.IsDark ? Theme.Text : (bal > 0 ? Theme.Warn : Theme.Ok);
             LoadWorks(c);
             LoadPrescripteurs(c);
             LoadPatients(c);
@@ -647,7 +649,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(600, 566);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -743,7 +745,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(460, 208);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -800,7 +802,7 @@ namespace Etabli
                 MinimizeBox = false;
                 MaximizeBox = false;
                 ClientSize = new Size(460, 342);
-                Font = new Font("Segoe UI", 9.5f);
+                Font = Theme.BodyFont;
                 BackColor = Theme.Panel;
 
                 TableLayoutPanel g = new TableLayoutPanel();
@@ -870,7 +872,7 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(440, 176);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
             f.BackColor = Theme.Panel;
 
             Panel body = new Panel();
@@ -921,7 +923,7 @@ namespace Etabli
         {
             Label l = new Label();
             l.AutoSize = true;
-            l.Font = new Font("Segoe UI", 9.5F);
+            l.Font = Theme.BodyFont;
             l.ForeColor = Theme.Text;
             l.Margin = new Padding(4, 8, 4, 2);
             return l;

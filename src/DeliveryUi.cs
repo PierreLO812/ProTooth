@@ -48,7 +48,7 @@ namespace Etabli
         {
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Theme.BodyFont;
 
             // ---- barre de scan + filtre BL (U11) ----
             FlowLayoutPanel top = Ui.Toolbar();
@@ -59,6 +59,7 @@ namespace Etabli
             _scan.Name = "delivery.scan";
             _scan.Width = 220;
             _scan.Margin = new Padding(0, 3, 14, 3);
+            Ui.SetPlaceholder(_scan, "N° de travail ou BL…");
             _scan.KeyDown += ScanKey;
             Label filterLbl = Ui.Muted("Afficher :");
             filterLbl.Margin = new Padding(0, 7, 6, 4);
@@ -146,7 +147,9 @@ namespace Etabli
             _readyList.Height = 96;
             _readyList.CheckOnClick = true;
             _readyList.BorderStyle = BorderStyle.FixedSingle;
-            _readyList.Font = new Font("Segoe UI", 9f);
+            _readyList.BackColor = Theme.Panel;
+            _readyList.ForeColor = Theme.Text;
+            _readyList.Font = Theme.FontOf(9f, FontStyle.Regular);
             _createBtn = FlatButton.PrimaryBtn("Créer le BL");
             _createBtn.Name = "delivery.create";
             _createBtn.Click += delegate { CreateBon(); };
@@ -626,12 +629,13 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(440, 176);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
             f.BackColor = Theme.Bg;
 
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(12, 10, 12, 6);
+            body.BackColor = Theme.Bg;
             TextBox input = Ui.Input();
             input.Text = initial ?? "";
             Ui.Form(body, Ui.Field(label, input));
@@ -641,6 +645,7 @@ namespace Etabli
             btns.Height = 50;
             btns.Padding = new Padding(10, 8, 10, 8);
             btns.FlowDirection = FlowDirection.RightToLeft;
+            btns.BackColor = Theme.Bg;
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
             FlatButton ok = FlatButton.PrimaryBtn("Valider");

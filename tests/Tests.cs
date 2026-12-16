@@ -17,6 +17,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -131,6 +132,23 @@ namespace Etabli.Tests
 
         private static string _pwHash;
 
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
+        private static void EnablePerMonitorV2Dpi()
+        {
+            try
+            {
+                if (SetProcessDpiAwarenessContext((IntPtr)(-4))) return;
+            }
+            catch { }
+            try { SetProcessDPIAware(); }
+            catch { }
+        }
+
         // --------------------------------------------------------------
         // Point d'entree
         // --------------------------------------------------------------
@@ -141,6 +159,16 @@ namespace Etabli.Tests
             {
                 string a = args[ai];
                 if (a == "--gen-vector") return GenVectorDoc();
+                if (a == "--shots-150-real" && ai + 1 < args.Length)
+                {
+                    EnablePerMonitorV2Dpi();
+                    return RunShots150Real(args[ai + 1]);
+                }
+                if (a.StartsWith("--shots-150-real:", StringComparison.Ordinal))
+                {
+                    EnablePerMonitorV2Dpi();
+                    return RunShots150Real(a.Substring(17));
+                }
                 if (a == "--shots" && ai + 1 < args.Length) return RunShots(args[ai + 1]);
                 if (a.StartsWith("--shots:", StringComparison.Ordinal)) return RunShots(a.Substring(8));
                 if (a.StartsWith("--only:", StringComparison.Ordinal)) _only = a.Substring(7);
@@ -175,6 +203,23 @@ namespace Etabli.Tests
 
         private static void Cleanup()
         {
+            try
+            {
+                if (_shell != null) { _shell.Dispose(); _shell = null; }
+            }
+            catch { }
+            try
+            {
+                List<Form> open = new List<Form>();
+                foreach (Form f in Application.OpenForms) open.Add(f);
+                foreach (Form f in open)
+                {
+                    try { if (!f.IsDisposed) { f.Close(); f.Dispose(); } }
+                    catch { }
+                }
+                Application.DoEvents();
+            }
+            catch { }
             try { NasLock.Release(); } catch { }
             try { Store.CleanupTempFiles(); } catch { }
             try
@@ -221,6 +266,9 @@ namespace Etabli.Tests
             LicenseState.Current = null;
             LicenseState.DaysLeft = LicenseState.TrialDays;
             LicenseState.ClockInconsistent = false;
+            LicenseState.ClockAhead = false;
+            LicenseState.ClockAheadMessage = "";
+            LicenseState.SharedClockWarning = "";
             LicenseState.Anchors = LicenseState.CreateLocalAnchorsForTest();
             Store.WritesBlocked = false;
             Store.WritesBlockedReason = "";
@@ -834,6 +882,8 @@ namespace Etabli.Tests
             whitelist.Add("ReadTextSmart"); whitelist.Add("ParseMilli"); whitelist.Add("ParseImportCsv");
             // 1.0.1 : B5, M6, M9 — utilitaires systeme / lecture seule
             whitelist.Add("SystemWrite"); whitelist.Add("ListRecoveryCandidates"); whitelist.Add("AllReferencedFileKeys");
+            // 1.0.2 : N5 — changement de son propre mot de passe (delegue a SaveUserPassword)
+            whitelist.Add("ChangeOwnPassword");
 
             // concatene les sources Store*.cs
             StringBuilder src = new StringBuilder();
@@ -981,6 +1031,9 @@ namespace Etabli.Tests
             Prepare("t11");
             AddUsers();
             As(_uGerant);
+            Store.Data.Settings.Adresse = "1 rue du Labo";
+            Store.Data.Settings.CodePostal = "69001";
+            Store.Data.Settings.Ville = "Lyon";
             string[] roles = new string[] { "gerant", "secretariat", "technicien", "lecture" };
             // matrice attendue (spec §6) : 1 = autorise
             Dictionary<string, int[]> matrix = new Dictionary<string, int[]>();
@@ -1213,6 +1266,7 @@ namespace Etabli.Tests
         {
             string repo = FindRepo();
             // 1.0.1 : §1.3 / m11 — liste etendue, insensible a la casse et aux accents
+            // 1.0.2 : §1.4 / N9 — ajout "cle privee de signature", "private key", chemins C:\Users\<nom>, PNG
             string[] needles = new string[]
             {
                 "keygen",
@@ -1221,12 +1275,13 @@ namespace Etabli.Tests
                 "fabrication de clé",
                 "production de licence",
                 "outil de licence",
-                "clé privée de licence"
+                "clé privée de licence",
+                "clé privée de signature"
             };
             List<string> files = new List<string>();
             files.AddRange(Directory.GetFiles(Path.Combine(repo, "src"), "*.cs"));
             if (Directory.Exists(Path.Combine(repo, "docs")))
-                files.AddRange(Directory.GetFiles(Path.Combine(repo, "docs"), "*.md"));
+                files.AddRange(Directory.GetFiles(Path.Combine(repo, "docs"), "*.md", SearchOption.AllDirectories));
             if (Directory.Exists(Path.Combine(repo, "installer")))
                 files.AddRange(Directory.GetFiles(Path.Combine(repo, "installer"), "*"));
             if (Directory.Exists(Path.Combine(repo, "tools")))
@@ -1235,24 +1290,94 @@ namespace Etabli.Tests
             if (File.Exists(readme)) files.Add(readme);
             string changelog = Path.Combine(repo, "CHANGELOG.md");
             if (File.Exists(changelog)) files.Add(changelog);
+
             int scanned = 0;
             foreach (string file in files)
             {
                 string fn = Path.GetFileName(file);
-                if (fn.StartsWith("PROMPT_", StringComparison.OrdinalIgnoreCase)) continue;
+                if (fn.StartsWith("PROMPT_", StringComparison.OrdinalIgnoreCase) ||
+                    fn.StartsWith("REVIEW_", StringComparison.OrdinalIgnoreCase)) continue;
                 string ext = Path.GetExtension(file).ToLowerInvariant();
                 if (ext == ".png" || ext == ".ico" || ext == ".exe" || ext == ".zip" || ext == ".bin") continue;
                 scanned++;
-                string normText = Store.Normalize(File.ReadAllText(file));
+                string raw = File.ReadAllText(file);
+                string normText = Store.Normalize(raw);
                 foreach (string needle in needles)
                 {
                     string normNeedle = Store.Normalize(needle);
                     Check(!normText.Contains(normNeedle),
                         "T13 " + fn + " contient une mention interdite (" + needle + ")");
                 }
+                // "private key" (hors identifiants .dentpack autorises)
+                if (raw.IndexOf("private key", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    string stripped = System.Text.RegularExpressions.Regex.Replace(raw,
+                        @"ExchangeIdentity|PrivateKeyCipher|IdentityPrivateKey|dentpack|dentkey", "",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    Check(stripped.IndexOf("private key", StringComparison.OrdinalIgnoreCase) < 0,
+                        "T13 " + fn + " contient 'private key' hors echange dentpack");
+                }
+                // Chemins personnels C:\Users\<nom>
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                    raw, @"C:\\Users\\([A-Za-z0-9._-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                {
+                    string u = m.Groups[1].Value;
+                    if (!string.Equals(u, "Public", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(u, "utilisateur", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(u, "nom", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Check(false, "T13 " + fn + " contient un chemin personnel : " + m.Value);
+                    }
+                }
+            }
+            // Scan des metadonnees texte des PNG dans docs/qa-screens
+            string screensDir = Path.Combine(repo, "docs", "qa-screens");
+            int pngScanned = 0;
+            if (Directory.Exists(screensDir))
+            {
+                foreach (string png in Directory.GetFiles(screensDir, "*.png", SearchOption.AllDirectories))
+                {
+                    pngScanned++;
+                    string meta = ReadPngTextChunks(png);
+                    if (meta.Length > 0)
+                    {
+                        string normMeta = Store.Normalize(meta);
+                        foreach (string needle in needles)
+                            Check(!normMeta.Contains(Store.Normalize(needle)),
+                                "T13 PNG " + Path.GetFileName(png) + " contient mention interdite (" + needle + ")");
+                        Check(meta.IndexOf("C:\\Users\\", StringComparison.OrdinalIgnoreCase) < 0,
+                            "T13 PNG " + Path.GetFileName(png) + " contient chemin personnel dans metadonnees");
+                    }
+                }
             }
             Check(scanned >= 52, "T13 toutes les sources scannees (" + scanned + " fichiers)");
-            Console.WriteLine("  T13 : " + scanned + " fichiers scannes (mentions interdites : aucune).");
+            Console.WriteLine("  T13 : " + scanned + " fichiers et " + pngScanned + " PNG scannes.");
+        }
+
+        private static string ReadPngTextChunks(string path)
+        {
+            byte[] data = File.ReadAllBytes(path);
+            if (data.Length < 8) return "";
+            StringBuilder sb = new StringBuilder();
+            int pos = 8;
+            while (pos + 12 <= data.Length)
+            {
+                int len = (data[pos] << 24) | (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3];
+                if (len < 0 || pos + 12 + len > data.Length) break;
+                string type = Encoding.ASCII.GetString(data, pos + 4, 4);
+                if (type == "tEXt" || type == "iTXt")
+                {
+                    sb.Append(Encoding.UTF8.GetString(data, pos + 8, len)).Append('\n');
+                }
+                else if (type == "zTXt")
+                {
+                    int nul = Array.IndexOf(data, (byte)0, pos + 8, len);
+                    if (nul > pos + 8) sb.Append(Encoding.ASCII.GetString(data, pos + 8, nul - (pos + 8))).Append('\n');
+                }
+                if (type == "IEND") break;
+                pos += 12 + len;
+            }
+            return sb.ToString();
         }
 
         // ==============================================================
@@ -3062,7 +3187,6 @@ namespace Etabli.Tests
         private static string _cabPriv;
         private static string _cabPub;
         private static string _cabFp;
-        private static string _rivalPriv;
         private static string _rivalPub;
         private static string _rivalFp;
 
@@ -3071,6 +3195,9 @@ namespace Etabli.Tests
             string dir = Prepare("t38");
             AddUsers();
             As(_uGerant);
+            Store.Data.Settings.Adresse = "1 rue du Labo";
+            Store.Data.Settings.CodePostal = "69001";
+            Store.Data.Settings.Ville = "Lyon";
             Store.EnsureIdentity("Labo Test SARL", "12345678900123");
             MakeCabinetKey(out _cabPriv, out _cabPub, out _cabFp);
             // cabinet connu : empreinte enregistree via son .dentkey
@@ -3288,7 +3415,8 @@ namespace Etabli.Tests
             tampered.Add(new KeyValuePair<string, byte[]>("payload.bin", sen["payload.bin"]));
             ExpectRefused(dir, "T39 MAC falsifie", DetZip(tampered), "Scellement invalide");
             // scelle pour un autre destinataire
-            MakeCabinetKey(out _rivalPriv, out _rivalPub, out _rivalFp);
+            string rivalPriv;
+            MakeCabinetKey(out rivalPriv, out _rivalPub, out _rivalFp);
             Client rival = new Client();
             rival.Nom = "Cabinet Rival";
             Store.SaveClient(rival);
@@ -3452,7 +3580,8 @@ namespace Etabli.Tests
                 StdLines(), pay, "");
             ExpectRefused(dir, "T40 empreinte incoherente", fpFake, "Incohérence");
             // 14. cle modifiee : cabinet connu, empreinte differente
-            MakeCabinetKey(out _rivalPriv, out _rivalPub, out _rivalFp);
+            string rivalPriv;
+            MakeCabinetKey(out rivalPriv, out _rivalPub, out _rivalFp);
             Client usrp = new Client();
             usrp.Nom = "Cabinet Usurpe";
             Store.SaveClient(usrp);
@@ -3893,18 +4022,18 @@ namespace Etabli.Tests
             Travail t = MkWork(c, prod, "36");
             FichierRef f = Store.ImportFileBytes("scan.stl", BuildBinaryStl(1), t.Id, "scan");
             LigneTravail ligne = Store.LinesFor(t.Id)[0];
-            CheckNoThrow(delegate { new TodayPage(); }, "T45 TodayPage construit");
-            CheckNoThrow(delegate { new WorkListPage(); }, "T45 WorkListPage construit");
-            CheckNoThrow(delegate { new ProductionPage(); }, "T45 ProductionPage construit");
-            CheckNoThrow(delegate { new ReceptionPage(); }, "T45 ReceptionPage construit");
-            CheckNoThrow(delegate { new ClientsPage(); }, "T45 ClientsPage construit");
-            CheckNoThrow(delegate { new CatalogPage(); }, "T45 CatalogPage construit");
-            CheckNoThrow(delegate { new MaterialsPage(); }, "T45 MaterialsPage construit");
-            CheckNoThrow(delegate { new DeliveryPage(); }, "T45 DeliveryPage construit");
-            CheckNoThrow(delegate { new BillingPage(); }, "T45 BillingPage construit");
-            CheckNoThrow(delegate { new StatsPage(); }, "T45 StatsPage construit");
-            CheckNoThrow(delegate { new ExchangePage(); }, "T45 ExchangePage construit");
-            CheckNoThrow(delegate { new SettingsPage(); }, "T45 SettingsPage construit");
+            CheckNoThrow(delegate { using (TodayPage x = new TodayPage()) { } }, "T45 TodayPage construit");
+            CheckNoThrow(delegate { using (WorkListPage x = new WorkListPage()) { } }, "T45 WorkListPage construit");
+            CheckNoThrow(delegate { using (ProductionPage x = new ProductionPage()) { } }, "T45 ProductionPage construit");
+            CheckNoThrow(delegate { using (ReceptionPage x = new ReceptionPage()) { } }, "T45 ReceptionPage construit");
+            CheckNoThrow(delegate { using (ClientsPage x = new ClientsPage()) { } }, "T45 ClientsPage construit");
+            CheckNoThrow(delegate { using (CatalogPage x = new CatalogPage()) { } }, "T45 CatalogPage construit");
+            CheckNoThrow(delegate { using (MaterialsPage x = new MaterialsPage()) { } }, "T45 MaterialsPage construit");
+            CheckNoThrow(delegate { using (DeliveryPage x = new DeliveryPage()) { } }, "T45 DeliveryPage construit");
+            CheckNoThrow(delegate { using (BillingPage x = new BillingPage()) { } }, "T45 BillingPage construit");
+            CheckNoThrow(delegate { using (StatsPage x = new StatsPage()) { } }, "T45 StatsPage construit");
+            CheckNoThrow(delegate { using (ExchangePage x = new ExchangePage()) { } }, "T45 ExchangePage construit");
+            CheckNoThrow(delegate { using (SettingsPage x = new SettingsPage()) { } }, "T45 SettingsPage construit");
             CheckNoThrow(delegate { using (LoginForm x = new LoginForm(false)) { } }, "T45 LoginForm construit");
             CheckNoThrow(delegate { using (FirstRunWizard x = new FirstRunWizard()) { } }, "T45 FirstRunWizard construit sans effet de bord de session");
             CheckNoThrow(delegate { using (WorkForm x = new WorkForm(t.Id)) { } }, "T45 WorkForm construit pour un travail");
@@ -3946,9 +4075,7 @@ namespace Etabli.Tests
             }
             MainForm shell = Shell;
             foreach (string n in numeros) shell.OpenWorkByNumero(n);
-            TabControl tc = FindTabControl(shell);
-            Check(tc != null, "T46 TabControl present dans la fenetre principale");
-            Check(tc != null && tc.TabCount >= 5, "T46 cinq onglets de travaux ouverts (eu " + (tc == null ? 0 : tc.TabCount) + ")");
+            Check(shell.WorkTabCount >= 5, "T46 cinq onglets de travaux ouverts (eu " + shell.WorkTabCount + ")");
             // fenetre detachee puis rattachee
             WorkForm wf = new WorkForm(Store.GetTravailByNumero(numeros[0]).Id);
             DetachedWorkForm det = null;
@@ -3956,6 +4083,7 @@ namespace Etabli.Tests
                 "T46 fenetre detachee construite");
             CheckNoThrow(delegate { shell.Reattach(wf, Store.GetTravailByNumero(numeros[0]).Id); },
                 "T46 rattachement sans erreur");
+            if (det != null) { det.Dispose(); det = null; }
             // espace de travail : persistance par utilisateur, distincte
             Store.SetWorkspace(_uGerant.Id, numeros, numeros[0]);
             WorkspaceState ws = Store.GetWorkspace(_uGerant.Id);
@@ -3969,6 +4097,8 @@ namespace Etabli.Tests
                 "T46 espace de travail distinct par utilisateur");
             WorkspaceState ws2 = Store.GetWorkspace(_uGerant.Id);
             Check(ws2 != null && ws2.OpenTabs.Count == 5, "T46 l'espace du gerant n'est pas ecrase");
+            if (_shell != null) { _shell.Dispose(); _shell = null; }
+            Application.DoEvents();
         }
 
         // --------------------------------------------------------------
@@ -4562,6 +4692,36 @@ namespace Etabli.Tests
             Run("T78 Parcours bout en bout UI et Store", T78EndToEndUiWorkflow);
             Run("T79 Aller-retour dentpack deux profils", T79DentpackRoundTripTwoProfiles);
             Run("T80 Coherence version 1.0.1 et outils", T80ReleaseChecks);
+            Run("T81 N1 isolation horloge autre poste", T81N1Propagation);
+            Run("T82 N1 recuperation automatique horloge", T82N1AutoRecovery);
+            Run("T83 N1 sortie de secours phrase", T83N1EmergencyReset);
+            Run("T84 N1 anti-recul M5 conserve", T84N1AntiRollbackPreserved);
+            Run("T85 N2 arret propre minuteurs verrou", T85N2CleanShutdown);
+            Run("T86 N2 fermeture processus WM_CLOSE", T86N2ProcessCloseLoop);
+            Run("T87 N3 cases a cocher 100 a 200 pourcent", T87N3CheckBoxesDpi);
+            Run("T88 N3 captures reelles bordures champs", T88N3RealCaptureAndBorders);
+            Run("T89 N3 audit negatif case geante", T89N3NegativeAuditCheckBox);
+            Run("T90 N4 adresse labo obligatoire MDR", T90N4MdrLabAddress);
+            Run("T91 N5 changement mot de passe 4 cas", T91N5PasswordChange);
+            Run("T92 N6 station DPAPI par poste et migration", T92N6SharedRootStationDpapi);
+            Run("T93 N7 FEC chronologique meme jour", T93N7FecChronologicalOrder);
+            Run("T94 U13 avoir negatif dans PDF", T94U13CreditNoteNegativePdf);
+            Run("T95 m10 variables inutilisees", T95m10NoUnusedVariables);
+            Run("T96 N9 aucune mention interdite", T96N9NoPrivateKeyMentionOrPersonalPath);
+            Run("T97 N10 barre etat et aide Atelier", T97N10StatusBarAndAtelierLayout);
+            Run("T98 T67 verrou PID et heure demarrage", T98T67RobustProcessLock);
+            Run("T99 Design system et jetons", T99UiDesignSystem);
+            Run("T100 Contrastes WCAG AA clair et sombre", T100ContrastWcagAA);
+            Run("T101 Boutons variantes et focus", T101ButtonsAndFocus);
+            Run("T102 Barre laterale en-tete onglets", T102SidebarAndHeader);
+            Run("T103 Grilles pastilles zebrage", T103DataGridViewStyling);
+            Run("T104 Champs placeholder erreur focus", T104FieldsAndInlineValidation);
+            Run("T105 Etats vides toasts stepper KPI", T105EmptyStatesToastsStepperKpi);
+            Run("T106 Palette raccourcis accessibilite", T106PaletteShortcutsAccessibility);
+            Run("T107 Coherence primaire ordre boutons", T107ConsistencyPrimaryAndButtonOrder);
+            Run("T108 Audit DPI 100-200 et 5 negatifs", T108AuditAndNegativeChecks);
+            Run("T109 Performance et handles GDI", T109PerfAndGdiHandles);
+            Run("T110 Release 1.0.2 et assets CI", T110Version102AndReleaseAssets);
         }
     }
 }

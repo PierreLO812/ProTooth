@@ -26,6 +26,7 @@ namespace Etabli
             Application.SetCompatibleTextRenderingDefault(false);
             CrashLog.Install();
             Boot.Load();
+            Theme.LoadUserPref();
 
             string mutexSuffix = "";
             if (customRoot && !string.IsNullOrEmpty(Boot.RootDir))
@@ -126,12 +127,10 @@ namespace Etabli
                 LicenseState.Evaluate();
 
                 // connexion (echecs comptes, delai progressif dans Store.Login)
-                User user;
                 using (LoginForm login = new LoginForm(false))
                 {
                     DialogResult r = login.ShowDialog();
                     if (r != DialogResult.OK || login.Authenticated == null) return;
-                    user = login.Authenticated;
                 }
 
                 // verrou mono-ecrivain : sans le verrou, lecture seule claire

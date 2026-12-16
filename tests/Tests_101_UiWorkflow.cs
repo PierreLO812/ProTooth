@@ -31,6 +31,8 @@ namespace Etabli.Tests
             string savedRoot = Boot.RootDir;
             string savedData = Boot.DataFolder;
             string savedStoreDir = Store.DataDir;
+            bool prevSuppress = Ui.SuppressDialogs;
+            Ui.SuppressDialogs = true;
             try
             {
                 ResetState(dir);
@@ -169,6 +171,7 @@ namespace Etabli.Tests
             }
             finally
             {
+                Ui.SuppressDialogs = prevSuppress;
                 try { NasLock.Release(); } catch { }
                 Boot.RootDir = savedRoot;
                 Boot.DataFolder = savedData;

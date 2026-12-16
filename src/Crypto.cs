@@ -3,14 +3,16 @@
 // DPAPI (CurrentUser) pour la cle maitresse + phrase de recuperation admin.
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace Etabli
 {
     // ------------------------------------------------------------------
-    // PBKDF2-HMAC-SHA256 implemente manuellement (Rfc2898DeriveBytes de
-    // .NET 4 ne propose que SHA-1). Format de stockage : pbkdf2s$310000$salt$hash.
+    // PBKDF2-HMAC-SHA256 accelere via CNG (bcrypt.dll) avec repli gere
+    // (Rfc2898DeriveBytes de .NET 4 ne propose que SHA-1).
+    // Format de stockage : pbkdf2s$310000$salt$hash.
     // Les anciens hashs "pbkdf2$..." (SHA-1) restent verifies et sont
     // re-haches au login suivant.
     // ------------------------------------------------------------------
@@ -20,12 +22,89 @@ namespace Etabli
         public const int SaltLen = 16;
         public const int HashLen = 32;
 
+        private const uint BcryptAlgHandleHmacFlag = 0x00000008u;
+        private static volatile bool _bcryptUnavailable;
+
+        [DllImport("bcrypt.dll", CharSet = CharSet.Unicode)]
+        private static extern int BCryptOpenAlgorithmProvider(
+            out IntPtr phAlgorithm, string pszAlgId, string pszImplementation, uint dwFlags);
+
+        [DllImport("bcrypt.dll")]
+        private static extern int BCryptCloseAlgorithmProvider(IntPtr hAlgorithm, uint dwFlags);
+
+        [DllImport("bcrypt.dll")]
+        private static extern int BCryptDeriveKeyPBKDF2(
+            IntPtr hPrf,
+            byte[] pbPassword, int cbPassword,
+            byte[] pbSalt, int cbSalt,
+            ulong cIterations,
+            byte[] pbDerivedKey, int cbDerivedKey,
+            uint dwFlags);
+
         public static byte[] Derive(string password, byte[] salt, int iterations, int dkLen)
         {
             if (string.IsNullOrEmpty(password)) throw new ArgumentException("Mot de passe vide.");
             if (salt == null || salt.Length == 0) throw new ArgumentException("Sel vide.");
             if (iterations < 1) throw new ArgumentException("Iterations invalides.");
-            using (HMACSHA256 hmac = new HMACSHA256(Encoding.UTF8.GetBytes(password)))
+            if (dkLen < 0) throw new ArgumentException("Longueur invalide.");
+            if (dkLen == 0) return new byte[0];
+            byte[] pwd = Encoding.UTF8.GetBytes(password);
+            try
+            {
+                byte[] native = TryDeriveBcrypt(pwd, salt, iterations, dkLen);
+                if (native != null) return native;
+                return DeriveManaged(pwd, salt, iterations, dkLen);
+            }
+            finally
+            {
+                Array.Clear(pwd, 0, pwd.Length);
+            }
+        }
+
+        private static byte[] TryDeriveBcrypt(byte[] pwd, byte[] salt, int iterations, int dkLen)
+        {
+            if (_bcryptUnavailable) return null;
+            IntPtr hAlg = IntPtr.Zero;
+            try
+            {
+                int status = BCryptOpenAlgorithmProvider(out hAlg, "SHA256", null, BcryptAlgHandleHmacFlag);
+                if (status != 0 || hAlg == IntPtr.Zero)
+                {
+                    _bcryptUnavailable = true;
+                    return null;
+                }
+                byte[] output = new byte[dkLen];
+                status = BCryptDeriveKeyPBKDF2(
+                    hAlg,
+                    pwd, pwd.Length,
+                    salt, salt.Length,
+                    (ulong)iterations,
+                    output, output.Length,
+                    0u);
+                if (status != 0)
+                {
+                    Array.Clear(output, 0, output.Length);
+                    return null;
+                }
+                return output;
+            }
+            catch
+            {
+                _bcryptUnavailable = true;
+                return null;
+            }
+            finally
+            {
+                if (hAlg != IntPtr.Zero)
+                {
+                    try { BCryptCloseAlgorithmProvider(hAlg, 0u); } catch { }
+                }
+            }
+        }
+
+        private static byte[] DeriveManaged(byte[] pwd, byte[] salt, int iterations, int dkLen)
+        {
+            using (HMACSHA256 hmac = new HMACSHA256(pwd))
             {
                 int hLen = hmac.HashSize / 8;
                 int blocks = (dkLen + hLen - 1) / hLen;
@@ -306,8 +385,25 @@ namespace Etabli
             return Path.Combine(dataDir, KeyFileName);
         }
 
-        // Emplacement local du blob DPAPI propre a ce poste/compte Windows (M7).
-        internal static string StationDpapiPath(string dataDir)
+        // Emplacement local du blob DPAPI propre a ce dossier ET a ce poste/compte Windows (N6).
+        internal static string StationDpapiPathFor(string dataDir, string stationIdentity)
+        {
+            string normDir = Path.GetFullPath(dataDir ?? "").TrimEnd('\\', '/').ToLowerInvariant();
+            string normStation = (stationIdentity ?? "").Trim().ToLowerInvariant();
+            byte[] dirHash;
+            byte[] stHash;
+            using (SHA256 sha = SHA256.Create())
+            {
+                dirHash = sha.ComputeHash(Encoding.UTF8.GetBytes(normDir));
+                stHash = sha.ComputeHash(Encoding.UTF8.GetBytes(normStation));
+            }
+            string dirHex = Pbkdf2.Hex(dirHash).Substring(0, 16);
+            string stHex = Pbkdf2.Hex(stHash).Substring(0, 12);
+            string root = !string.IsNullOrEmpty(Boot.RootDir) ? Boot.RootDir : AppInfo.DefaultRootDir();
+            return Path.Combine(root, "station-" + dirHex + "-" + stHex + ".dpapi");
+        }
+
+        internal static string LegacyStationDpapiPath(string dataDir)
         {
             string normDir = Path.GetFullPath(dataDir ?? "").TrimEnd('\\', '/').ToLowerInvariant();
             byte[] hash;
@@ -315,6 +411,12 @@ namespace Etabli
                 hash = sha.ComputeHash(Encoding.UTF8.GetBytes(normDir));
             string root = !string.IsNullOrEmpty(Boot.RootDir) ? Boot.RootDir : AppInfo.DefaultRootDir();
             return Path.Combine(root, "station-" + Pbkdf2.Hex(hash) + ".dpapi");
+        }
+
+        internal static string StationDpapiPath(string dataDir)
+        {
+            string id = (Environment.MachineName ?? "") + "\\" + (Environment.UserName ?? "");
+            return StationDpapiPathFor(dataDir, id);
         }
 
         private static void WriteStationDpapi(string dataDir, byte[] master, byte[] entropy)
@@ -346,13 +448,33 @@ namespace Etabli
             try
             {
                 string sp = StationDpapiPath(dataDir);
-                if (!File.Exists(sp)) return null;
-                byte[] blob = File.ReadAllBytes(sp);
-                byte[] master = ProtectedData.Unprotect(blob, entropy, DataProtectionScope.CurrentUser);
-                if (!MasterCheckOk(master, checkBlob)) { Array.Clear(master, 0, master.Length); return null; }
-                return master;
+                if (File.Exists(sp))
+                {
+                    byte[] blob = File.ReadAllBytes(sp);
+                    byte[] master = ProtectedData.Unprotect(blob, entropy, DataProtectionScope.CurrentUser);
+                    if (MasterCheckOk(master, checkBlob)) return master;
+                    Array.Clear(master, 0, master.Length);
+                }
             }
-            catch { return null; }
+            catch { }
+            // Migration silencieuse depuis l'ancien nom 1.0.1 station-<hashDossier>.dpapi
+            try
+            {
+                string legacy = LegacyStationDpapiPath(dataDir);
+                if (File.Exists(legacy))
+                {
+                    byte[] blob = File.ReadAllBytes(legacy);
+                    byte[] master = ProtectedData.Unprotect(blob, entropy, DataProtectionScope.CurrentUser);
+                    if (MasterCheckOk(master, checkBlob))
+                    {
+                        WriteStationDpapi(dataDir, master, entropy);
+                        return master;
+                    }
+                    Array.Clear(master, 0, master.Length);
+                }
+            }
+            catch { }
+            return null;
         }
 
         // Prepare un nouveau coffre EN MEMOIRE sans rien ecrire sur disque (B3).
@@ -565,6 +687,54 @@ namespace Etabli
                 // Enregistre la cle uniquement sur le disque local de ce poste (jamais key.etk).
                 WriteStationDpapi(dataDir, master, entropy);
                 return true;
+            }
+            catch { return false; }
+        }
+
+        // Verifie la phrase de recuperation contre key.etk sans modifier l'etat du coffre ni ecrire de fichier.
+        public static bool VerifyPassphrase(string dataDir, string passphrase)
+        {
+            string kp = KeyPathFor(dataDir);
+            string norm = NormalizePassphrase(passphrase);
+            if (!File.Exists(kp) || string.IsNullOrEmpty(norm)) return false;
+            try
+            {
+                byte[] passSalt;
+                int passIter;
+                byte[] passBlob;
+                byte[] checkBlob;
+                using (FileStream fs = new FileStream(kp, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (BinaryReader r = new BinaryReader(fs))
+                {
+                    byte[] magic = r.ReadBytes(5);
+                    if (magic.Length != 5 || magic[0] != 'E' || magic[1] != 'T' || magic[2] != 'K' || magic[3] != 'E' || magic[4] != 'Y') return false;
+                    byte ver = r.ReadByte();
+                    if (ver != 1) return false;
+                    r.ReadBytes(16); // entropy
+                    int dpapiLen = r.ReadInt32();
+                    if (dpapiLen < 0 || dpapiLen > 65536) return false;
+                    r.ReadBytes(dpapiLen);
+                    passSalt = r.ReadBytes(16);
+                    passIter = r.ReadInt32();
+                    int passBlobLen = r.ReadInt32();
+                    if (passBlobLen < 0 || passBlobLen > 65536) return false;
+                    passBlob = r.ReadBytes(passBlobLen);
+                    int checkBlobLen = r.ReadInt32();
+                    if (checkBlobLen < 0 || checkBlobLen > 65536) return false;
+                    checkBlob = r.ReadBytes(checkBlobLen);
+                    if (passBlob.Length != passBlobLen || checkBlob.Length != checkBlobLen) return false;
+                }
+                byte[] passKey = Pbkdf2.Derive(norm, passSalt, passIter, 32);
+                byte[] master = null;
+                try
+                {
+                    return AesBox.TryDecrypt(passKey, passBlob, out master) && MasterCheckOk(master, checkBlob);
+                }
+                finally
+                {
+                    Array.Clear(passKey, 0, passKey.Length);
+                    if (master != null) Array.Clear(master, 0, master.Length);
+                }
             }
             catch { return false; }
         }

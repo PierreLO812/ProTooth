@@ -994,6 +994,16 @@ namespace Etabli
             }
         }
 
+        public static void ChangeOwnPassword(string currentPassword, string newPassword, string confirmPassword)
+        {
+            if (CurrentUser == null) throw new Exception("Aucune session active.");
+            if (string.IsNullOrEmpty(currentPassword) || !CheckPassword(currentPassword, CurrentUser.PasswordHash))
+                throw new Exception("Mot de passe actuel incorrect.");
+            if (newPassword != confirmPassword)
+                throw new Exception("La confirmation ne correspond pas au nouveau mot de passe.");
+            SaveUserPassword(CurrentUser, newPassword);
+        }
+
         public static void DeactivateUser(User u)
         {
             EnsureCan("users.admin");

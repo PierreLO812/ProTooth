@@ -1,12 +1,16 @@
-﻿// Établi v1.0.1 — Harnais de layout automatique (T74 100%, T75 150%, T76 negatif)
-// et export de captures sans focus (--shots <dir>) via DrawToBitmap.
+﻿// Établi — AGPL-3.0
+// Harnais de layout automatique (T74 100%, T75 150%, T76 negatif, T87-T89)
+// et export de captures reelles sans vol de focus (--shots <dir>) via PrintWindow.
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using Etabli;
@@ -15,6 +19,245 @@ namespace Etabli.Tests
 {
     internal static class LayoutAudit
     {
+        private const int SW_HIDE = 0;
+        private const int SW_SHOWNOACTIVATE = 4;
+        private const uint PW_RENDERFULLCONTENT = 2;
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
+        [DllImport("user32.dll")]
+        private static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
+
+        [DllImport("user32.dll")]
+        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+
+        private const uint RDW_INVALIDATE = 0x0001;
+        private const uint RDW_ERASE = 0x0004;
+        private const uint RDW_ALLCHILDREN = 0x0080;
+        private const uint RDW_UPDATENOW = 0x0100;
+        private const uint RDW_FRAME = 0x0400;
+
+        public static readonly Dictionary<string, uint> ShotDpis = new Dictionary<string, uint>();
+        public static uint LastCapturedDpi = 96;
+
+        public static uint GetSystemDpi()
+        {
+            try
+            {
+                uint d = GetDpiForSystem();
+                if (d > 0) return d;
+            }
+            catch { }
+            return 96;
+        }
+
+        private sealed class NoActivateHostForm : Form
+        {
+            private const int WM_GETMINMAXINFO = 0x0024;
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct POINT { public int x, y; }
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct MINMAXINFO
+            {
+                public POINT ptReserved;
+                public POINT ptMaxSize;
+                public POINT ptMaxPosition;
+                public POINT ptMinTrackSize;
+                public POINT ptMaxTrackSize;
+            }
+
+            public NoActivateHostForm() : this(false) { }
+
+            public NoActivateHostForm(bool dpiScale)
+            {
+                if (dpiScale)
+                {
+                    AutoScaleDimensions = new SizeF(96F, 96F);
+                    AutoScaleMode = AutoScaleMode.Dpi;
+                }
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                StartPosition = FormStartPosition.Manual;
+                Location = new Point(0, 0);
+            }
+
+            protected override bool ShowWithoutActivation { get { return true; } }
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    CreateParams cp = base.CreateParams;
+                    cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+                    return cp;
+                }
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WM_GETMINMAXINFO)
+                {
+                    try
+                    {
+                        MINMAXINFO mmi = (MINMAXINFO)Marshal.PtrToStructure(m.LParam, typeof(MINMAXINFO));
+                        mmi.ptMaxSize.x = 4096;
+                        mmi.ptMaxSize.y = 4096;
+                        mmi.ptMaxTrackSize.x = 4096;
+                        mmi.ptMaxTrackSize.y = 4096;
+                        Marshal.StructureToPtr(mmi, m.LParam, true);
+                    }
+                    catch { }
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        private static readonly List<KeyValuePair<WeakReference, float>> _scaleState = new List<KeyValuePair<WeakReference, float>>();
+
+        private static float GetAppliedScale(Control c)
+        {
+            for (int i = _scaleState.Count - 1; i >= 0; i--)
+            {
+                object target = _scaleState[i].Key.Target;
+                if (target == null)
+                {
+                    _scaleState.RemoveAt(i);
+                    continue;
+                }
+                if (object.ReferenceEquals(target, c)) return _scaleState[i].Value;
+            }
+            return 1.0f;
+        }
+
+        private static void SetAppliedScale(Control c, float factor)
+        {
+            for (int i = _scaleState.Count - 1; i >= 0; i--)
+            {
+                object target = _scaleState[i].Key.Target;
+                if (target == null)
+                {
+                    _scaleState.RemoveAt(i);
+                    continue;
+                }
+                if (object.ReferenceEquals(target, c))
+                {
+                    _scaleState[i] = new KeyValuePair<WeakReference, float>(_scaleState[i].Key, factor);
+                    return;
+                }
+            }
+            _scaleState.Add(new KeyValuePair<WeakReference, float>(new WeakReference(c), factor));
+        }
+
+        public static uint GetWindowDpi(Form f)
+        {
+            if (f == null) return 96;
+            try
+            {
+                uint dpi = GetDpiForWindow(f.Handle);
+                if (dpi > 0) return dpi;
+            }
+            catch { }
+            return 96;
+        }
+
+        public static Bitmap CaptureRealBitmap(Form f)
+        {
+            if (f == null) return null;
+            ForceLayout(f);
+            bool wasVisible = f.Visible;
+            if (!f.TopLevel)
+            {
+                // Si le formulaire est heberge en enfant (PrepareForm), passer par un hote NoActivate
+                Control origParent = f.Parent;
+                DockStyle origDock = f.Dock;
+                Rectangle origBounds = f.Bounds;
+                FormBorderStyle origBorder = f.FormBorderStyle;
+                using (NoActivateHostForm host = new NoActivateHostForm())
+                {
+                    if (f.BackColor != Color.Transparent) host.BackColor = f.BackColor;
+                    host.ClientSize = new Size(Math.Max(1, f.Width), Math.Max(1, f.Height));
+                    if (origParent != null) origParent.Controls.Remove(f);
+                    f.Dock = DockStyle.Fill;
+                    host.Controls.Add(f);
+                    Bitmap bmp = CaptureTopLevelBitmap(host);
+                    host.Controls.Remove(f);
+                    f.FormBorderStyle = origBorder;
+                    f.Dock = origDock;
+                    f.Bounds = origBounds;
+                    if (origParent != null) origParent.Controls.Add(f);
+                    f.Visible = wasVisible;
+                    return bmp;
+                }
+            }
+            return CaptureTopLevelBitmap(f);
+        }
+
+        private static void UpdateRecursive(Control c)
+        {
+            if (c == null || !c.Visible) return;
+            c.Invalidate(true);
+            c.Update();
+            foreach (Control ch in c.Controls) UpdateRecursive(ch);
+        }
+
+        private static Bitmap CaptureTopLevelBitmap(Form f)
+        {
+            IntPtr h = f.Handle;
+            bool wasVis = f.Visible;
+            FormStartPosition origStart = f.StartPosition;
+            if (!wasVis)
+            {
+                f.StartPosition = FormStartPosition.Manual;
+                if (f.Left < -1000 || f.Top < -1000) f.Location = new Point(0, 0);
+                ShowWindow(h, SW_SHOWNOACTIVATE);
+            }
+            ForceLayout(f);
+            Application.DoEvents();
+            RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_FRAME);
+            UpdateRecursive(f);
+            Application.DoEvents();
+            RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_FRAME);
+            LastCapturedDpi = GetWindowDpi(f);
+
+            int w = Math.Max(1, f.Width);
+            int hPx = Math.Max(1, f.Height);
+            Bitmap bmp = new Bitmap(w, hPx);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(f.BackColor != Color.Transparent ? f.BackColor : Theme.Bg);
+                IntPtr hdc = g.GetHdc();
+                bool ok = false;
+                try
+                {
+                    ok = PrintWindow(h, hdc, PW_RENDERFULLCONTENT);
+                    if (!ok) ok = PrintWindow(h, hdc, 0);
+                }
+                finally
+                {
+                    g.ReleaseHdc(hdc);
+                }
+                if (!ok) f.DrawToBitmap(bmp, new Rectangle(0, 0, w, hPx));
+            }
+            if (!wasVis)
+            {
+                ShowWindow(h, SW_HIDE);
+                f.StartPosition = origStart;
+            }
+            return bmp;
+        }
+
         public static void ForceLayout(Control root)
         {
             if (root == null) return;
@@ -40,65 +283,180 @@ namespace Etabli.Tests
 
         public static void ApplyScale150(Control root)
         {
-            if (root == null) return;
-            ScaleFontsRecursive(root, 1.5f);
-            root.Scale(new SizeF(1.5f, 1.5f));
+            ApplyScale(root, 1.5f);
+        }
+
+        public static void ApplyScale(Control root, float factor)
+        {
+            if (root == null || factor <= 0.05f) return;
+            List<ScaleSnapshot> snaps = new List<ScaleSnapshot>();
+            CollectScaleSnapshots(root, root, snaps);
+
+            // 1) Mettre a l'echelle uniquement les polices explicites (et la racine si 1.0x),
+            //    a partir du snapshot pris AVANT toute mutation, pour ne jamais multiplier
+            //    en cascade une police heritee.
+            foreach (ScaleSnapshot s in snaps)
+            {
+                float delta = factor / s.CurrentScale;
+                if (Math.Abs(delta - 1.0f) < 0.01f) continue;
+                bool scaleOwnFont = s.IsExplicitFont || object.ReferenceEquals(s.Ctrl, root) || s.Ctrl.Parent == null;
+                if (scaleOwnFont && s.SnapshotFont != null)
+                {
+                    try
+                    {
+                        s.Ctrl.Font = new Font(s.SnapshotFont.FontFamily, s.SnapshotFont.Size * delta, s.SnapshotFont.Style, s.SnapshotFont.Unit);
+                    }
+                    catch { }
+                }
+                DataGridView g = s.Ctrl as DataGridView;
+                if (g != null)
+                {
+                    try
+                    {
+                        if (g.DefaultCellStyle.Font != null)
+                            g.DefaultCellStyle.Font = new Font(g.DefaultCellStyle.Font.FontFamily, g.DefaultCellStyle.Font.Size * delta, g.DefaultCellStyle.Font.Style);
+                        if (g.ColumnHeadersDefaultCellStyle.Font != null)
+                            g.ColumnHeadersDefaultCellStyle.Font = new Font(g.ColumnHeadersDefaultCellStyle.Font.FontFamily, g.ColumnHeadersDefaultCellStyle.Font.Size * delta, g.ColumnHeadersDefaultCellStyle.Font.Style);
+                        g.ColumnHeadersHeight = (int)Math.Ceiling(g.ColumnHeadersHeight * delta);
+                        g.RowTemplate.Height = (int)Math.Ceiling(g.RowTemplate.Height * delta);
+                    }
+                    catch { }
+                }
+            }
+
+            // 2) Mettre a l'echelle les dimensions des sous-arbres pas encore a 'factor'
+            ScaleUnscaledSubtrees(root, factor);
+
+            // 3) Enregistrer l'echelle appliquee
+            foreach (ScaleSnapshot s in snaps) SetAppliedScale(s.Ctrl, factor);
             ForceLayout(root);
         }
 
         public static void ScaleChildren150(Control parent)
         {
             if (parent == null) return;
-            foreach (Control ch in parent.Controls)
-            {
-                ScaleFontsRecursive(ch, 1.5f);
-                ch.Scale(new SizeF(1.5f, 1.5f));
-            }
-            ForceLayout(parent);
+            ApplyScale(parent, 1.5f);
         }
 
-        private static void ScaleFontsRecursive(Control c, float factor)
+        private sealed class ScaleSnapshot
+        {
+            public Control Ctrl;
+            public Font SnapshotFont;
+            public bool IsExplicitFont;
+            public float CurrentScale;
+        }
+
+        private static bool HasExplicitFont(Control c)
+        {
+            try
+            {
+                PropertyDescriptor pd = TypeDescriptor.GetProperties(c)["Font"];
+                if (pd != null) return pd.ShouldSerializeValue(c);
+            }
+            catch { }
+            return c.Parent == null || !object.ReferenceEquals(c.Font, c.Parent.Font);
+        }
+
+        private static void CollectScaleSnapshots(Control c, Control root, List<ScaleSnapshot> acc)
         {
             if (c == null) return;
-            if (c.Font != null)
+            ScaleSnapshot s = new ScaleSnapshot();
+            s.Ctrl = c;
+            s.SnapshotFont = c.Font;
+            s.IsExplicitFont = HasExplicitFont(c);
+            s.CurrentScale = GetAppliedScale(c);
+            acc.Add(s);
+            foreach (Control ch in c.Controls) CollectScaleSnapshots(ch, root, acc);
+        }
+
+        private static void ScaleUnscaledSubtrees(Control c, float factor)
+        {
+            if (c == null) return;
+            float cur = GetAppliedScale(c);
+            float delta = factor / cur;
+            if (Math.Abs(delta - 1.0f) >= 0.01f)
             {
-                try
-                {
-                    c.Font = new Font(c.Font.FontFamily, c.Font.Size * factor, c.Font.Style, c.Font.Unit);
-                }
-                catch { }
+                c.Scale(new SizeF(delta, delta));
+                return;
             }
+            foreach (Control ch in c.Controls) ScaleUnscaledSubtrees(ch, factor);
+        }
+
+        public static void ApplyBoundsScale(Control root, float factor)
+        {
+            if (root == null || factor <= 0.05f || Math.Abs(factor - 1.0f) < 0.01f) return;
+            ScaleDataGridHeights(root, factor);
+            ScaleBoundsSubtrees(root, factor);
+            ForceLayout(root);
+        }
+
+        private static void ScaleBoundsSubtrees(Control c, float factor)
+        {
+            if (c == null) return;
+            float cur = GetAppliedScale(c);
+            float delta = factor / cur;
+            if (Math.Abs(delta - 1.0f) >= 0.01f)
+            {
+                c.Scale(new SizeF(delta, delta));
+                MarkScaleRecursive(c, factor);
+                return;
+            }
+            foreach (Control ch in c.Controls) ScaleBoundsSubtrees(ch, factor);
+        }
+
+        private static void ScaleDataGridHeights(Control c, float factor)
+        {
+            if (c == null) return;
             DataGridView g = c as DataGridView;
             if (g != null)
             {
-                try
+                float cur = GetAppliedScale(g);
+                float delta = factor / cur;
+                if (Math.Abs(delta - 1.0f) >= 0.01f)
                 {
-                    if (g.DefaultCellStyle.Font != null)
-                        g.DefaultCellStyle.Font = new Font(g.DefaultCellStyle.Font.FontFamily, g.DefaultCellStyle.Font.Size * factor, g.DefaultCellStyle.Font.Style);
-                    if (g.ColumnHeadersDefaultCellStyle.Font != null)
-                        g.ColumnHeadersDefaultCellStyle.Font = new Font(g.ColumnHeadersDefaultCellStyle.Font.FontFamily, g.ColumnHeadersDefaultCellStyle.Font.Size * factor, g.ColumnHeadersDefaultCellStyle.Font.Style);
-                    g.ColumnHeadersHeight = (int)Math.Ceiling(g.ColumnHeadersHeight * factor);
-                    g.RowTemplate.Height = (int)Math.Ceiling(g.RowTemplate.Height * factor);
+                    try
+                    {
+                        g.ColumnHeadersHeight = (int)Math.Ceiling(g.ColumnHeadersHeight * delta);
+                        g.RowTemplate.Height = (int)Math.Ceiling(g.RowTemplate.Height * delta);
+                    }
+                    catch { }
                 }
-                catch { }
             }
-            foreach (Control ch in c.Controls) ScaleFontsRecursive(ch, factor);
+            foreach (Control ch in c.Controls) ScaleDataGridHeights(ch, factor);
+        }
+
+        private static void MarkScaleRecursive(Control c, float factor)
+        {
+            if (c == null) return;
+            SetAppliedScale(c, factor);
+            foreach (Control ch in c.Controls) MarkScaleRecursive(ch, factor);
         }
 
         public static Control HostControl(UserControl uc, bool scale150)
         {
+            return HostControl(uc, scale150 ? 1.5f : 1.0f, false);
+        }
+
+        public static Control HostControl(UserControl uc, float scale)
+        {
+            return HostControl(uc, scale, false);
+        }
+
+        public static Control HostControl(UserControl uc, float scale, bool realDpi)
+        {
             // Utiliser un Panel (non borne par WM_GETMINMAXINFO de l'ecran courant)
-            // afin de simuler reellement 1280x800 @ 100% et 1920x1200 @ 150%.
+            // afin de simuler reellement 1280x800 @ 100%, 1600x1000 @ 125%, 1920x1200 @ 150%, 2560x1600 @ 200%.
             Panel host = new Panel();
             host.Bounds = new Rectangle(0, 0, 1280, 800);
             uc.Dock = DockStyle.Fill;
             host.Controls.Add(uc);
             host.Visible = true;
             ForceLayout(host);
-            if (scale150)
+            if (Math.Abs(scale - 1.0f) >= 0.01f)
             {
-                ApplyScale150(host);
-                host.Bounds = new Rectangle(0, 0, 1920, 1200);
+                if (realDpi) ApplyBoundsScale(host, scale);
+                else ApplyScale(host, scale);
+                host.Bounds = new Rectangle(0, 0, (int)Math.Round(1280 * scale), (int)Math.Round(800 * scale));
                 ForceLayout(host);
             }
             return host;
@@ -106,21 +464,40 @@ namespace Etabli.Tests
 
         public static void PrepareForm(Form f, bool scale150)
         {
+            PrepareForm(f, scale150 ? 1.5f : 1.0f, false);
+        }
+
+        public static void PrepareForm(Form f, float scale)
+        {
+            PrepareForm(f, scale, false);
+        }
+
+        public static void PrepareForm(Form f, float scale, bool realDpi)
+        {
             f.WindowState = FormWindowState.Normal;
             Size orig = f.ClientSize;
-            if (orig.Width < 100 || orig.Height < 100) orig = new Size(800, 600);
+            if (!(f is Toast) && (orig.Width < 100 || orig.Height < 100)) orig = new Size(800, 600);
             Panel stage = new Panel();
-            stage.Size = new Size(2400, 1600);
+            stage.Size = new Size(Math.Max(2800, (int)(orig.Width * scale) + 120), Math.Max(1800, (int)(orig.Height * scale) + 120));
             f.TopLevel = false;
             f.FormBorderStyle = FormBorderStyle.None;
             f.Bounds = new Rectangle(0, 0, orig.Width, orig.Height);
             stage.Controls.Add(f);
             f.Visible = true;
             ForceLayout(f);
-            if (scale150)
+            if (Math.Abs(scale - 1.0f) >= 0.01f)
             {
-                ApplyScale150(f);
-                f.Bounds = new Rectangle(0, 0, (int)(orig.Width * 1.5f), (int)(orig.Height * 1.5f));
+                int targetW = (int)Math.Round(orig.Width * scale);
+                int targetH = (int)Math.Round(orig.Height * scale);
+                if (realDpi) ApplyBoundsScale(f, scale);
+                else ApplyScale(f, scale);
+                f.MaximumSize = new Size(Math.Max(4096, targetW + 64), Math.Max(4096, targetH + 64));
+                f.Bounds = new Rectangle(0, 0, targetW, targetH);
+                if (f.Width < targetW - 2 || f.Height < targetH - 2)
+                {
+                    try { MoveWindow(f.Handle, 0, 0, targetW, targetH, true); }
+                    catch { }
+                }
                 ForceLayout(f);
             }
         }
@@ -179,34 +556,96 @@ namespace Etabli.Tests
         public static List<string> Audit(Control root, string screenName)
         {
             List<string> issues = new List<string>();
-            ForceLayout(root);
-            AuditRecursive(root, root, screenName, issues);
-            // (h) boutons de dialogue visibles dans la ClientSize du Form
             Form form = root as Form;
-            if (form != null)
+            bool tempHosted = false;
+            bool origTopLevel = true;
+            bool origVisible = false;
+            Rectangle origBounds = Rectangle.Empty;
+            FormBorderStyle origBorder = FormBorderStyle.Sizable;
+            Panel tempStage = null;
+            if (form != null && !form.Visible && form.Parent == null)
             {
-                if (form.AcceptButton is Control)
+                tempHosted = true;
+                origTopLevel = form.TopLevel;
+                origVisible = form.Visible;
+                origBounds = form.Bounds;
+                origBorder = form.FormBorderStyle;
+                tempStage = new Panel();
+                tempStage.Size = new Size(Math.Max(2400, form.Width), Math.Max(1600, form.Height));
+                form.TopLevel = false;
+                form.FormBorderStyle = FormBorderStyle.None;
+                tempStage.Controls.Add(form);
+                form.Visible = true;
+            }
+            try
+            {
+                ForceLayout(root);
+                AuditRecursive(root, root, screenName, issues);
+                // (h) boutons de dialogue visibles dans la ClientSize du Form
+                if (form != null)
                 {
-                    Control btn = (Control)form.AcceptButton;
-                    if (IsEffectivelyVisible(btn, form))
+                    if (form.AcceptButton is Control)
                     {
-                        Rectangle rb = RelativeBounds(btn, form);
-                        if (rb.Left < -1 || rb.Top < -1 || rb.Right > form.ClientSize.Width + 2 || rb.Bottom > form.ClientSize.Height + 2)
-                            issues.Add(screenName + " [dialog-btn] AcceptButton hors ClientSize : " + btn.Text + " " + rb + " vs " + form.ClientSize);
+                        Control btn = (Control)form.AcceptButton;
+                        if (IsEffectivelyVisible(btn, form))
+                        {
+                            Rectangle rb = RelativeBounds(btn, form);
+                            if (rb.Left < -1 || rb.Top < -1 || rb.Right > form.ClientSize.Width + 2 || rb.Bottom > form.ClientSize.Height + 2)
+                                issues.Add(screenName + " [dialog-btn] AcceptButton hors ClientSize : " + btn.Text + " " + rb + " vs " + form.ClientSize);
+                        }
                     }
-                }
-                if (form.CancelButton is Control)
-                {
-                    Control btn = (Control)form.CancelButton;
-                    if (IsEffectivelyVisible(btn, form))
+                    if (form.CancelButton is Control)
                     {
-                        Rectangle rb = RelativeBounds(btn, form);
-                        if (rb.Left < -1 || rb.Top < -1 || rb.Right > form.ClientSize.Width + 2 || rb.Bottom > form.ClientSize.Height + 2)
-                            issues.Add(screenName + " [dialog-btn] CancelButton hors ClientSize : " + btn.Text + " " + rb + " vs " + form.ClientSize);
+                        Control btn = (Control)form.CancelButton;
+                        if (IsEffectivelyVisible(btn, form))
+                        {
+                            Rectangle rb = RelativeBounds(btn, form);
+                            if (rb.Left < -1 || rb.Top < -1 || rb.Right > form.ClientSize.Width + 2 || rb.Bottom > form.ClientSize.Height + 2)
+                                issues.Add(screenName + " [dialog-btn] CancelButton hors ClientSize : " + btn.Text + " " + rb + " vs " + form.ClientSize);
+                        }
                     }
                 }
             }
+            finally
+            {
+                if (tempHosted && form != null)
+                {
+                    form.Visible = origVisible;
+                    if (tempStage != null) tempStage.Controls.Remove(form);
+                    form.FormBorderStyle = origBorder;
+                    form.TopLevel = origTopLevel;
+                    form.Bounds = origBounds;
+                    if (tempStage != null) tempStage.Dispose();
+                }
+            }
             return issues;
+        }
+
+        private static Color ResolveOpaqueBg(Control c)
+        {
+            Control cur = c;
+            while (cur != null)
+            {
+                if (cur.BackColor.A == 255 && cur.BackColor != Color.Transparent)
+                    return cur.BackColor;
+                cur = cur.Parent;
+            }
+            return Theme.Panel;
+        }
+
+        private static double SrgbLin(int v)
+        {
+            double s = v / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+
+        private static double ContrastRatio(Color a, Color b)
+        {
+            double la = 0.2126 * SrgbLin(a.R) + 0.7152 * SrgbLin(a.G) + 0.0722 * SrgbLin(a.B);
+            double lb = 0.2126 * SrgbLin(b.R) + 0.7152 * SrgbLin(b.G) + 0.0722 * SrgbLin(b.B);
+            double max = la > lb ? la : lb;
+            double min = la > lb ? lb : la;
+            return (max + 0.05) / (min + 0.05);
         }
 
         private static void AuditRecursive(Control parent, Control root, string screenName, List<string> issues)
@@ -248,13 +687,52 @@ namespace Etabli.Tests
                     int tol = 2;
                     if (c.Left < client.Left - tol || c.Right > client.Right + (parentAutoScroll ? 24 : tol))
                     {
-                        issues.Add(screenName + " [bounds-x] debordement horizontal : " + Desc(c) +
+                        issues.Add(screenName + " [out-of-bounds] [bounds-x] debordement horizontal : " + Desc(c) +
                             " bounds=" + c.Bounds + " parent=" + Desc(parent) + " client=" + client);
                     }
                     if (!parentAutoScroll && (c.Top < client.Top - tol || c.Bottom > client.Bottom + tol))
                     {
-                        issues.Add(screenName + " [bounds-y] debordement vertical : " + Desc(c) +
+                        issues.Add(screenName + " [out-of-bounds] [bounds-y] debordement vertical : " + Desc(c) +
                             " bounds=" + c.Bounds + " parent=" + Desc(parent) + " client=" + client);
+                    }
+                }
+
+                // (b2) champ invisible (TextBox sans bordure hors UiFieldBox avec fond == parent)
+                if (c is TextBox && c.Width > 0 && c.Height > 0)
+                {
+                    TextBox tb = (TextBox)c;
+                    if (tb.BorderStyle == BorderStyle.None && !(tb.Parent is UiFieldBox))
+                    {
+                        Color pbg = ResolveOpaqueBg(parent);
+                        int diff = Math.Abs(tb.BackColor.R - pbg.R) + Math.Abs(tb.BackColor.G - pbg.G) + Math.Abs(tb.BackColor.B - pbg.B);
+                        if (diff < 30)
+                        {
+                            issues.Add(screenName + " [field-invisible] champ sans bordure de meme fond que le parent : " + Desc(tb));
+                        }
+                    }
+                }
+
+                // (c2) contraste WCAG AA sur textes visibles actives (Labels, CheckBoxes, FlatButtons)
+                if ((c is Label || c is CheckBox || c is FlatButton) && c.Enabled && !string.IsNullOrEmpty(c.Text) && c.Width > 0 && c.Height > 0)
+                {
+                    Color fg = c.ForeColor;
+                    Color bg = ResolveOpaqueBg(c);
+                    FlatButton fb = c as FlatButton;
+                    if (fb != null)
+                    {
+                        Color dummyBorder;
+                        fb.ResolveColors(false, false, fb.Enabled, out bg, out fg, out dummyBorder);
+                    }
+                    if (fg.A == 255 && bg.A == 255)
+                    {
+                        bool large = c.Font != null && (c.Font.Size >= 18f || (c.Font.Bold && c.Font.Size >= 14f));
+                        double minRatio = large ? 3.0 : 4.5;
+                        double ratio = ContrastRatio(fg, bg);
+                        if (ratio < minRatio)
+                        {
+                            issues.Add(screenName + " [contrast-aa] contraste insuffisant (" + ratio.ToString("0.00") + ":1 < " +
+                                minRatio.ToString("0.0") + ") sur " + Desc(c) + " fg=" + fg + " bg=" + bg);
+                        }
                     }
                 }
 
@@ -284,6 +762,30 @@ namespace Etabli.Tests
                         {
                             issues.Add(screenName + " [trunc-lbl] label tronque : '" + lbl.Text + "' requis=" + measured.Width + "px dispo=" + avail + "px");
                         }
+                    }
+                }
+                else if (c is CheckBox && !string.IsNullOrEmpty(c.Text) && c.Width > 0)
+                {
+                    CheckBox cb = (CheckBox)c;
+                    int lineH = Math.Max(1, TextRenderer.MeasureText("Mg", cb.Font).Height);
+                    int glyphSz = 16;
+                    try
+                    {
+                        using (Graphics cg = cb.CreateGraphics())
+                        {
+                            glyphSz = CheckBoxRenderer.GetGlyphSize(cg, System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal).Height;
+                        }
+                    }
+                    catch { }
+                    if (cb.Font.Size > 26f || cb.Height > (lineH * 2) + 12 || glyphSz > (int)Math.Ceiling(lineH * 1.6))
+                    {
+                        issues.Add(screenName + " [checkbox-size] CheckBox géante : '" + cb.Text + "' font=" + cb.Font.Size + "pt h=" + cb.Height + " glyph=" + glyphSz);
+                    }
+                    Size measured = TextRenderer.MeasureText(cb.Text.Trim(), cb.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
+                    int avail = cb.Width - cb.Padding.Horizontal - 14;
+                    if (measured.Width > avail && cb.Height < lineH * 2 + 4)
+                    {
+                        issues.Add(screenName + " [checkbox-trunc] CheckBox tronquée : '" + cb.Text + "' requis=" + measured.Width + "px dispo=" + avail + "px");
                     }
                 }
 
@@ -429,13 +931,45 @@ namespace Etabli.Tests
         public static void SaveShot(Control root, string path)
         {
             ForceLayout(root);
-            int w = Math.Max(1, root.Width);
-            int h = Math.Max(1, root.Height);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            using (Bitmap bmp = new Bitmap(w, h))
+            Form form = root as Form;
+            if (form != null)
             {
-                root.DrawToBitmap(bmp, new Rectangle(0, 0, w, h));
-                bmp.Save(path, ImageFormat.Png);
+                using (Bitmap bmp = CaptureRealBitmap(form))
+                {
+                    if (bmp != null)
+                    {
+                        bmp.Save(path, ImageFormat.Png);
+                        ShotDpis[path] = LastCapturedDpi;
+                        return;
+                    }
+                }
+            }
+            Control origParent = root.Parent;
+            DockStyle origDock = root.Dock;
+            Rectangle origBounds = root.Bounds;
+            bool origVis = root.Visible;
+            using (NoActivateHostForm host = new NoActivateHostForm())
+            {
+                host.BackColor = root.BackColor != Color.Transparent ? root.BackColor : Theme.Bg;
+                host.ClientSize = new Size(Math.Max(1, root.Width), Math.Max(1, root.Height));
+                if (origParent != null) origParent.Controls.Remove(root);
+                root.Dock = DockStyle.Fill;
+                root.Visible = true;
+                host.Controls.Add(root);
+                using (Bitmap bmp = CaptureTopLevelBitmap(host))
+                {
+                    if (bmp != null)
+                    {
+                        bmp.Save(path, ImageFormat.Png);
+                        ShotDpis[path] = LastCapturedDpi;
+                    }
+                }
+                host.Controls.Remove(root);
+                root.Dock = origDock;
+                root.Bounds = origBounds;
+                root.Visible = origVis;
+                if (origParent != null) origParent.Controls.Add(root);
             }
         }
     }
@@ -538,13 +1072,31 @@ namespace Etabli.Tests
             Store.Save();
         }
 
-        private static void AuditAllScreens(bool scale150, string shotsDir, string tag)
+        internal static void AuditAllScreens(bool scale150, string shotsDir, string tag)
+        {
+            AuditAllScreens(scale150 ? 1.5f : 1.0f, shotsDir, tag, false);
+        }
+
+        internal static void AuditAllScreens(float scale, string shotsDir, string tag)
+        {
+            AuditAllScreens(scale, shotsDir, tag, false);
+        }
+
+        internal static void AuditAllScreens(float scale, string shotsDir, string tag, bool realDpi)
         {
             Travail work;
             LigneTravail line;
             FichierRef stlFile;
             SeedLayoutDataset(out work, out line, out stlFile);
-            string suffix = scale150 ? "-150.png" : "-100.png";
+            if (shotsDir != null)
+            {
+                Store.Data.Settings.DossierInbox = @"C:\Etabli-Demo\Scans";
+                Store.Save();
+            }
+            int pct = (int)Math.Round(scale * 100f);
+            string suffix = "-" + pct + ".png";
+            string pctTag = "@" + pct;
+            bool isScaled = Math.Abs(scale - 1.0f) >= 0.01f;
 
             // 1) Les 12 pages principales
             KeyValuePair<string, Func<UserControl>>[] pages = new KeyValuePair<string, Func<UserControl>>[]
@@ -566,9 +1118,9 @@ namespace Etabli.Tests
             foreach (KeyValuePair<string, Func<UserControl>> kv in pages)
             {
                 using (UserControl uc = kv.Value())
-                using (Control host = LayoutAudit.HostControl(uc, scale150))
+                using (Control host = LayoutAudit.HostControl(uc, scale, realDpi))
                 {
-                    List<string> iss = LayoutAudit.Audit(host, kv.Key + (scale150 ? "@150" : "@100"));
+                    List<string> iss = LayoutAudit.Audit(host, kv.Key + pctTag);
                     // Auditer aussi chaque onglet interne des pages multi-onglets
                     TabControl innerTc = FindTabControl(uc);
                     if (innerTc != null && innerTc.TabPages.Count > 1)
@@ -577,7 +1129,7 @@ namespace Etabli.Tests
                         {
                             innerTc.SelectedIndex = ti;
                             LayoutAudit.ForceLayout(host);
-                            iss.AddRange(LayoutAudit.Audit(host, kv.Key + "/tab:" + innerTc.TabPages[ti].Text + (scale150 ? "@150" : "@100")));
+                            iss.AddRange(LayoutAudit.Audit(host, kv.Key + "/tab:" + innerTc.TabPages[ti].Text + pctTag));
                         }
                         innerTc.SelectedIndex = 0;
                         LayoutAudit.ForceLayout(host);
@@ -629,9 +1181,26 @@ namespace Etabli.Tests
                 }
             }
 
+            // 1b) Boites de dialogue Parametres (§5.5)
+            using (SettingsPage spDlg = new SettingsPage())
+            {
+                using (Form dlgAdd = spDlg.BuildAddUserDialog())
+                {
+                    LayoutAudit.PrepareForm(dlgAdd, scale, realDpi);
+                    List<string> iss = LayoutAudit.Audit(dlgAdd, "SettingsAddUser" + pctTag);
+                    Check(iss.Count == 0, tag + " SettingsAddUser" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
+                }
+                using (Form dlgPwd = spDlg.BuildChangeOwnPasswordDialog())
+                {
+                    LayoutAudit.PrepareForm(dlgPwd, scale, realDpi);
+                    List<string> iss = LayoutAudit.Audit(dlgPwd, "SettingsOwnPwd" + pctTag);
+                    Check(iss.Count == 0, tag + " SettingsOwnPwd" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
+                }
+            }
+
             // 2) WorkForm (chaque onglet)
             using (WorkForm wf = new WorkForm(work.Id))
-            using (Control host = LayoutAudit.HostControl(wf, scale150))
+            using (Control host = LayoutAudit.HostControl(wf, scale, realDpi))
             {
                 List<string> iss = new List<string>();
                 TabControl tc = FindTabControl(wf);
@@ -641,14 +1210,14 @@ namespace Etabli.Tests
                     {
                         tc.SelectedIndex = ti;
                         LayoutAudit.ForceLayout(host);
-                        iss.AddRange(LayoutAudit.Audit(host, "WorkForm/" + tc.TabPages[ti].Text + (scale150 ? "@150" : "@100")));
+                        iss.AddRange(LayoutAudit.Audit(host, "WorkForm/" + tc.TabPages[ti].Text + pctTag));
                     }
                     tc.SelectedIndex = 0;
                     LayoutAudit.ForceLayout(host);
                 }
                 else
                 {
-                    iss.AddRange(LayoutAudit.Audit(host, "WorkForm" + (scale150 ? "@150" : "@100")));
+                    iss.AddRange(LayoutAudit.Audit(host, "WorkForm" + pctTag));
                 }
                 Check(iss.Count == 0, tag + " WorkForm" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
                 if (shotsDir != null) LayoutAudit.SaveShot(host, Path.Combine(shotsDir, "work-form" + suffix));
@@ -657,8 +1226,8 @@ namespace Etabli.Tests
             // 3) LoginForm (U4 + ordre visuel)
             using (LoginForm lf = new LoginForm(false))
             {
-                LayoutAudit.PrepareForm(lf, scale150);
-                List<string> iss = LayoutAudit.Audit(lf, "LoginForm" + (scale150 ? "@150" : "@100"));
+                LayoutAudit.PrepareForm(lf, scale, realDpi);
+                List<string> iss = LayoutAudit.Audit(lf, "LoginForm" + pctTag);
                 iss.AddRange(LayoutAudit.CheckVisualOrder(lf, new string[] { "Établi", "Utilisateur", "Mot de passe" }, "LoginForm"));
                 Check(iss.Count == 0, tag + " LoginForm" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
                 if (shotsDir != null) LayoutAudit.SaveShot(lf, Path.Combine(shotsDir, "login" + suffix));
@@ -667,26 +1236,28 @@ namespace Etabli.Tests
             // 4) PassphrasePrompt (U4 + ordre visuel)
             using (PassphrasePrompt pp = new PassphrasePrompt())
             {
-                LayoutAudit.PrepareForm(pp, scale150);
-                List<string> iss = LayoutAudit.Audit(pp, "PassphrasePrompt" + (scale150 ? "@150" : "@100"));
+                LayoutAudit.PrepareForm(pp, scale, realDpi);
+                List<string> iss = LayoutAudit.Audit(pp, "PassphrasePrompt" + pctTag);
                 iss.AddRange(LayoutAudit.CheckVisualOrder(pp, new string[] { "phrase de récupération", "Déverrouiller" }, "PassphrasePrompt"));
                 Check(iss.Count == 0, tag + " PassphrasePrompt" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
+                if (shotsDir != null) LayoutAudit.SaveShot(pp, Path.Combine(shotsDir, "passphrase" + suffix));
             }
 
             // 5) FirstRunWizard — 6 etapes (U1-U3 + ordres visuels)
-            string wizDir = Path.Combine(_root, "wiz-layout-" + (scale150 ? "150" : "100") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4));
+            string wizDir = Path.Combine(_root, "wiz-layout-" + pct + "-" + Guid.NewGuid().ToString("N").Substring(0, 4));
             Directory.CreateDirectory(wizDir);
             string savedRoot = Boot.RootDir;
             string savedData = Boot.DataFolder;
             string savedStoreDir = Store.DataDir;
             try
             {
+                string wizTarget = shotsDir != null ? @"C:\Etabli-Demo\Donnees" : wizDir;
                 Boot.RootDir = wizDir;
-                Boot.DataFolder = wizDir;
+                Boot.DataFolder = wizTarget;
                 Store.DataDir = wizDir;
                 using (FirstRunWizard wiz = new FirstRunWizard())
                 {
-                    LayoutAudit.PrepareForm(wiz, scale150);
+                    LayoutAudit.PrepareForm(wiz, scale, realDpi);
                     FieldInfo stepF = typeof(FirstRunWizard).GetField("_step", BindingFlags.Instance | BindingFlags.NonPublic);
                     FieldInfo bodyF = typeof(FirstRunWizard).GetField("_body", BindingFlags.Instance | BindingFlags.NonPublic);
                     MethodInfo showStep = typeof(FirstRunWizard).GetMethod("ShowStep", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -713,13 +1284,17 @@ namespace Etabli.Tests
                     {
                         if (stepF != null) stepF.SetValue(wiz, st);
                         if (showStep != null) showStep.Invoke(wiz, null);
-                        if (scale150 && bodyF != null)
+                        if (isScaled && bodyF != null)
                         {
                             Control wizBody = bodyF.GetValue(wiz) as Control;
-                            if (wizBody != null) LayoutAudit.ScaleChildren150(wizBody);
+                            if (wizBody != null)
+                            {
+                                if (realDpi) LayoutAudit.ApplyBoundsScale(wizBody, scale);
+                                else LayoutAudit.ApplyScale(wizBody, scale);
+                            }
                         }
                         LayoutAudit.ForceLayout(wiz);
-                        string sName = "Wizard-step" + (st + 1) + (scale150 ? "@150" : "@100");
+                        string sName = "Wizard-step" + (st + 1) + pctTag;
                         List<string> iss = LayoutAudit.Audit(wiz, sName);
                         if (st != 4)
                         {
@@ -747,8 +1322,8 @@ namespace Etabli.Tests
             // 6) QuickEntryDialog (U12 + ordre visuel)
             using (QuickEntryDialog qe = new QuickEntryDialog())
             {
-                LayoutAudit.PrepareForm(qe, scale150);
-                List<string> iss = LayoutAudit.Audit(qe, "QuickEntryDialog" + (scale150 ? "@150" : "@100"));
+                LayoutAudit.PrepareForm(qe, scale, realDpi);
+                List<string> iss = LayoutAudit.Audit(qe, "QuickEntryDialog" + pctTag);
                 iss.AddRange(LayoutAudit.CheckVisualOrder(qe, new string[] { "Exemple :", "Lignes :", "Créer (Entrée)" }, "QuickEntryDialog-order"));
                 Check(iss.Count == 0, tag + " QuickEntryDialog" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
             }
@@ -756,8 +1331,8 @@ namespace Etabli.Tests
             // 7) CommandPalette, LineEditorDialog, WorkPickerDialog
             using (MainForm mf = new MainForm())
             {
-                LayoutAudit.PrepareForm(mf, scale150);
-                List<string> issMf = LayoutAudit.Audit(mf, "MainForm" + (scale150 ? "@150" : "@100"));
+                LayoutAudit.PrepareForm(mf, scale, realDpi);
+                List<string> issMf = LayoutAudit.Audit(mf, "MainForm" + pctTag);
                 // U9 : logo "Établi" au-dessus des entrees de navigation dans la barre laterale
                 issMf.AddRange(LayoutAudit.CheckVisualOrder(mf, new string[] { "Établi", "Aujourd'hui", "Paramètres" }, "MainForm-sidebar"));
                 Check(issMf.Count == 0, tag + " MainForm" + (issMf.Count > 0 ? " -> " + string.Join(" | ", issMf.Take(4).ToArray()) : ""));
@@ -765,31 +1340,32 @@ namespace Etabli.Tests
 
                 using (CommandPalette cp = new CommandPalette(mf))
                 {
-                    LayoutAudit.PrepareForm(cp, scale150);
-                    List<string> iss = LayoutAudit.Audit(cp, "CommandPalette" + (scale150 ? "@150" : "@100"));
+                    LayoutAudit.PrepareForm(cp, scale, realDpi);
+                    List<string> iss = LayoutAudit.Audit(cp, "CommandPalette" + pctTag);
                     Check(iss.Count == 0, tag + " CommandPalette" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
+                    if (shotsDir != null) LayoutAudit.SaveShot(cp, Path.Combine(shotsDir, "palette" + suffix));
                 }
             }
 
             using (LineEditorDialog le = new LineEditorDialog(line))
             {
-                LayoutAudit.PrepareForm(le, scale150);
-                List<string> iss = LayoutAudit.Audit(le, "LineEditorDialog" + (scale150 ? "@150" : "@100"));
+                LayoutAudit.PrepareForm(le, scale, realDpi);
+                List<string> iss = LayoutAudit.Audit(le, "LineEditorDialog" + pctTag);
                 Check(iss.Count == 0, tag + " LineEditorDialog" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
             }
 
             using (WorkPickerDialog wp = new WorkPickerDialog())
             {
-                LayoutAudit.PrepareForm(wp, scale150);
-                List<string> iss = LayoutAudit.Audit(wp, "WorkPickerDialog" + (scale150 ? "@150" : "@100"));
+                LayoutAudit.PrepareForm(wp, scale, realDpi);
+                List<string> iss = LayoutAudit.Audit(wp, "WorkPickerDialog" + pctTag);
                 Check(iss.Count == 0, tag + " WorkPickerDialog" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
             }
 
             // 8) ScanViewerForm (1 vue et 2 vues, U7)
             using (ScanViewerForm sv1 = new ScanViewerForm(stlFile, null))
             {
-                LayoutAudit.PrepareForm(sv1, scale150);
-                List<string> iss = LayoutAudit.Audit(sv1, "ScanViewerForm-1" + (scale150 ? "@150" : "@100"));
+                LayoutAudit.PrepareForm(sv1, scale, realDpi);
+                List<string> iss = LayoutAudit.Audit(sv1, "ScanViewerForm-1" + pctTag);
                 SplitContainer sc = FindControlOfType<SplitContainer>(sv1);
                 if (sc != null && !sc.Panel2Collapsed)
                     iss.Add("ScanViewerForm-1 [U7] Panel2Collapsed doit etre true en mode 1 vue");
@@ -807,8 +1383,8 @@ namespace Etabli.Tests
             }
             using (ScanViewerForm sv2 = new ScanViewerForm(stlFile, stlFile))
             {
-                LayoutAudit.PrepareForm(sv2, scale150);
-                List<string> iss = LayoutAudit.Audit(sv2, "ScanViewerForm-2" + (scale150 ? "@150" : "@100"));
+                LayoutAudit.PrepareForm(sv2, scale, realDpi);
+                List<string> iss = LayoutAudit.Audit(sv2, "ScanViewerForm-2" + pctTag);
                 SplitContainer sc = FindControlOfType<SplitContainer>(sv2);
                 if (sc != null && sc.Panel2Collapsed)
                     iss.Add("ScanViewerForm-2 [U7] Panel2Collapsed doit etre false en mode comparaison");
@@ -817,7 +1393,7 @@ namespace Etabli.Tests
             }
 
             // 9) AtelierForm (U5 — jumelage + ecran principal)
-            string atDir = Path.Combine(_root, "atelier-layout-" + (scale150 ? "150" : "100") + "-" + Guid.NewGuid().ToString("N").Substring(0, 4));
+            string atDir = Path.Combine(_root, "atelier-layout-" + pct + "-" + Guid.NewGuid().ToString("N").Substring(0, 4));
             Directory.CreateDirectory(atDir);
             string savedAtRoot = Boot.RootDir;
             try
@@ -825,8 +1401,8 @@ namespace Etabli.Tests
                 Boot.RootDir = atDir;
                 using (AtelierForm af = new AtelierForm())
                 {
-                    LayoutAudit.PrepareForm(af, scale150);
-                    List<string> iss = LayoutAudit.Audit(af, "AtelierForm" + (scale150 ? "@150" : "@100"));
+                    LayoutAudit.PrepareForm(af, scale, realDpi);
+                    List<string> iss = LayoutAudit.Audit(af, "AtelierForm" + pctTag);
                     iss.AddRange(LayoutAudit.CheckVisualOrder(af, new string[] { "Jumelage", "Phrase de protection", "Fichier de jumelage", "Jumeler" }, "AtelierForm-pair"));
                     Check(iss.Count == 0, tag + " AtelierForm" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
                     if (shotsDir != null) LayoutAudit.SaveShot(af, Path.Combine(shotsDir, "atelier-pairing" + suffix));
@@ -839,8 +1415,8 @@ namespace Etabli.Tests
                 Atelier.ImportPairing(pairFile, "phrase-atelier-test");
                 using (AtelierForm afMain = new AtelierForm())
                 {
-                    LayoutAudit.PrepareForm(afMain, scale150);
-                    List<string> iss = LayoutAudit.Audit(afMain, "AtelierForm-main" + (scale150 ? "@150" : "@100"));
+                    LayoutAudit.PrepareForm(afMain, scale, realDpi);
+                    List<string> iss = LayoutAudit.Audit(afMain, "AtelierForm-main" + pctTag);
                     iss.AddRange(LayoutAudit.CheckVisualOrder(afMain, new string[] { "Pointage atelier", "Opérateur", "Numéro de travail" }, "AtelierForm-main-order"));
                     Check(iss.Count == 0, tag + " AtelierForm-main" + (iss.Count > 0 ? " -> " + string.Join(" | ", iss.Take(4).ToArray()) : ""));
                     if (shotsDir != null) LayoutAudit.SaveShot(afMain, Path.Combine(shotsDir, "atelier-main" + suffix));
@@ -849,6 +1425,31 @@ namespace Etabli.Tests
             finally
             {
                 Boot.RootDir = savedAtRoot;
+            }
+
+            // 10) Etat vide + Toast (captures dediees)
+            if (shotsDir != null)
+            {
+                CaptureExtraShots(shotsDir, suffix, scale, realDpi);
+            }
+        }
+
+        private static void CaptureExtraShots(string shotsDir, string suffix, float scale, bool realDpi)
+        {
+            Prepare("shots-empty-" + Guid.NewGuid().ToString("N").Substring(0, 4));
+            AddUsers();
+            As(_uGerant);
+            using (WorkListPage wp = new WorkListPage())
+            using (Control host = LayoutAudit.HostControl(wp, scale, realDpi))
+            {
+                LayoutAudit.SaveShot(host, Path.Combine(shotsDir, "empty-state" + suffix));
+            }
+            using (Toast t = new Toast("Travail TR-2026-0001 enregistré.", ToastKind.Ok))
+            {
+                t.SnapOpaque();
+                LayoutAudit.PrepareForm(t, scale, realDpi);
+                t.SnapOpaque();
+                LayoutAudit.SaveShot(t, Path.Combine(shotsDir, "toast" + suffix));
             }
         }
 
@@ -918,17 +1519,322 @@ namespace Etabli.Tests
             }
         }
 
+        private static string CreateNeutralShotsRoot()
+        {
+            string tag = "Etabli-Demo-" + Guid.NewGuid().ToString("N").Substring(0, 6);
+            string[] candidates = new string[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), tag),
+                Path.Combine(Path.GetPathRoot(Environment.SystemDirectory), tag)
+            };
+            foreach (string dir in candidates)
+            {
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    string probe = Path.Combine(dir, ".probe");
+                    File.WriteAllText(probe, "ok");
+                    File.Delete(probe);
+                    return dir;
+                }
+                catch { }
+            }
+            string fb = Path.Combine(Path.GetTempPath(), tag);
+            Directory.CreateDirectory(fb);
+            return fb;
+        }
+
+        private static void CaptureDarkShots(string darkDir)
+        {
+            Directory.CreateDirectory(darkDir);
+            bool prevDark = Theme.IsDark;
+            Theme.SetDark(true);
+            try
+            {
+                Travail work;
+                LigneTravail line;
+                FichierRef stlFile;
+                SeedLayoutDataset(out work, out line, out stlFile);
+                Store.Data.Settings.DossierInbox = @"C:\Etabli-Demo\Scans";
+                Store.Save();
+
+                KeyValuePair<string, Func<UserControl>>[] pages = new KeyValuePair<string, Func<UserControl>>[]
+                {
+                    new KeyValuePair<string, Func<UserControl>>("page-today", delegate { TodayPage p = new TodayPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-works", delegate { WorkListPage p = new WorkListPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-prod", delegate { ProductionPage p = new ProductionPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-recep", delegate { ReceptionPage p = new ReceptionPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-clients", delegate { ClientsPage p = new ClientsPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-catalog", delegate { CatalogPage p = new CatalogPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-materials", delegate { MaterialsPage p = new MaterialsPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-delivery", delegate { DeliveryPage p = new DeliveryPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-billing", delegate { BillingPage p = new BillingPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-stats", delegate { StatsPage p = new StatsPage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-exchange", delegate { ExchangePage p = new ExchangePage(); p.RefreshData(); return p; }),
+                    new KeyValuePair<string, Func<UserControl>>("page-settings", delegate { SettingsPage p = new SettingsPage(); p.RefreshData(); return p; })
+                };
+
+                foreach (KeyValuePair<string, Func<UserControl>> kv in pages)
+                {
+                    using (UserControl uc = kv.Value())
+                    using (Control host = LayoutAudit.HostControl(uc, 1.0f, false))
+                    {
+                        LayoutAudit.SaveShot(host, Path.Combine(darkDir, kv.Key + "-100.png"));
+                    }
+                }
+                using (MainForm mf = new MainForm())
+                {
+                    LayoutAudit.PrepareForm(mf, 1.0f, false);
+                    LayoutAudit.SaveShot(mf, Path.Combine(darkDir, "main-form-100.png"));
+                    using (CommandPalette cp = new CommandPalette(mf))
+                    {
+                        LayoutAudit.PrepareForm(cp, 1.0f, false);
+                        LayoutAudit.SaveShot(cp, Path.Combine(darkDir, "palette-100.png"));
+                    }
+                }
+                using (LoginForm lf = new LoginForm(false))
+                {
+                    LayoutAudit.PrepareForm(lf, 1.0f, false);
+                    LayoutAudit.SaveShot(lf, Path.Combine(darkDir, "login-100.png"));
+                }
+                using (WorkForm wf = new WorkForm(work.Id))
+                using (Control host = LayoutAudit.HostControl(wf, 1.0f, false))
+                {
+                    LayoutAudit.SaveShot(host, Path.Combine(darkDir, "work-form-100.png"));
+                }
+            }
+            finally
+            {
+                Theme.SetDark(prevDark);
+            }
+        }
+
+        internal static int RunShots150Real(string outDir)
+        {
+            _pwHash = Pbkdf2.HashPassword("Etabli-2026-A");
+            _root = CreateNeutralShotsRoot();
+            Directory.CreateDirectory(outDir);
+            LayoutAudit.ShotDpis.Clear();
+            uint sysDpi = LayoutAudit.GetSystemDpi();
+            bool realDpi = sysDpi >= 120;
+            float scale = realDpi ? (sysDpi / 96.0f) : 1.5f;
+            try
+            {
+                AuditAllScreens(scale, outDir, "SHOTS-150", realDpi);
+                // Ecrire la carte des DPI effectifs lus par GetDpiForWindow
+                string dpisFile = Path.Combine(outDir, "_dpis150.txt");
+                List<string> lines = new List<string>();
+                lines.Add("SYS_DPI=" + sysDpi);
+                lines.Add("REAL_DPI=" + (realDpi ? "1" : "0"));
+                foreach (KeyValuePair<string, uint> kv in LayoutAudit.ShotDpis)
+                {
+                    lines.Add(Path.GetFileName(kv.Key) + "=" + kv.Value);
+                }
+                File.WriteAllLines(dpisFile, lines.ToArray(), Encoding.UTF8);
+                return 0;
+            }
+            finally
+            {
+                Cleanup();
+            }
+        }
+
+        private static void BuildAvantApresMontages(string dir101, string dir102, string outMontageDir)
+        {
+            if (!Directory.Exists(dir101) || !Directory.Exists(dir102)) return;
+            Directory.CreateDirectory(outMontageDir);
+            string[] afterFiles = Directory.GetFiles(dir102, "*.png");
+            Array.Sort(afterFiles, StringComparer.OrdinalIgnoreCase);
+            foreach (string afterPath in afterFiles)
+            {
+                string name = Path.GetFileName(afterPath);
+                string beforePath = Path.Combine(dir101, name);
+                if (!File.Exists(beforePath)) continue;
+                try
+                {
+                    using (Bitmap b1 = new Bitmap(beforePath))
+                    using (Bitmap b2 = new Bitmap(afterPath))
+                    {
+                        int pad = 16;
+                        int headerH = 38;
+                        int maxH = Math.Max(b1.Height, b2.Height);
+                        int w = b1.Width + b2.Width + pad * 3;
+                        int h = maxH + headerH + pad * 2;
+                        using (Bitmap canvas = new Bitmap(w, h))
+                        using (Graphics g = Graphics.FromImage(canvas))
+                        using (Font hf = new Font("Segoe UI", 12f, FontStyle.Bold))
+                        using (SolidBrush bg = new SolidBrush(Color.FromArgb(241, 245, 249)))
+                        using (SolidBrush bar = new SolidBrush(Color.FromArgb(15, 23, 42)))
+                        using (SolidBrush fg = new SolidBrush(Color.White))
+                        using (Pen sep = new Pen(Color.FromArgb(148, 163, 184), 1f))
+                        {
+                            g.Clear(bg.Color);
+                            g.FillRectangle(bar, 0, 0, w, headerH);
+                            g.DrawString("Avant — Établi v1.0.1 (" + name + ")", hf, fg, pad, 8);
+                            g.DrawString("Après — Établi v1.0.2 (" + name + ")", hf, fg, b1.Width + pad * 2, 8);
+                            g.DrawImageUnscaled(b1, pad, headerH + pad);
+                            g.DrawLine(sep, b1.Width + pad + pad / 2, headerH + 6, b1.Width + pad + pad / 2, h - 6);
+                            g.DrawImageUnscaled(b2, b1.Width + pad * 2, headerH + pad);
+                            canvas.Save(Path.Combine(outMontageDir, name), ImageFormat.Png);
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void WriteScreensIndex(string qaBaseDir, string dir102, Dictionary<string, uint> dpis100, Dictionary<string, uint> dpis150, uint sysDpi150, bool usedReal150)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("# Captures d'écrans QA — Établi 1.0.2");
+            sb.AppendLine();
+            sb.AppendLine("- **Captures 100 % (96 DPI)** : `PrintWindow(PW_RENDERFULLCONTENT)` sans activation (`ShowWithoutActivation`) dans un processus 96 DPI.");
+            sb.AppendLine("- **Captures 150 % (" + (usedReal150 ? ("réel Windows PerMonitorV2, " + sysDpi150 + " DPI") : "simulé 1,5x sur hôte 96 DPI") + ")** : processus enfant séparé `--shots-150-real` initialisé avec `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` avant toute création de fenêtre.");
+            sb.AppendLine("- **Données** : jeu de données fictif uniquement, dossier neutre (aucun chemin utilisateur `C:\\Users\\`).");
+            sb.AppendLine();
+            sb.AppendLine("## Captures 1.0.2 (thème clair, 100 % et 150 %)");
+            sb.AppendLine();
+            sb.AppendLine("| Fichier | Échelle | Dimensions | DPI effectif (`GetDpiForWindow`) | Méthode |");
+            sb.AppendLine("| --- | --- | --- | --- | --- |");
+
+            string[] files = Directory.GetFiles(dir102, "*.png");
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            foreach (string f in files)
+            {
+                string nm = Path.GetFileName(f);
+                bool is150 = nm.EndsWith("-150.png", StringComparison.OrdinalIgnoreCase);
+                uint dpi = 96;
+                if (is150)
+                {
+                    if (!dpis150.TryGetValue(nm, out dpi)) dpi = sysDpi150;
+                }
+                else
+                {
+                    if (!dpis100.TryGetValue(nm, out dpi)) dpi = 96;
+                }
+                string dims = "";
+                try { using (Image img = Image.FromFile(f)) dims = img.Width + "×" + img.Height; } catch { }
+                string meth = is150
+                    ? (usedReal150 ? "Processus PerMonitorV2 réel + PrintWindow" : "Échelle simulée 1,5x + PrintWindow")
+                    : "PrintWindow (96 DPI)";
+                sb.AppendLine("| `1.0.2/" + nm + "` | " + (is150 ? "150 %" : "100 %") + " | " + dims + " | " + dpi + " DPI | " + meth + " |");
+            }
+
+            string darkDir = Path.Combine(dir102, "dark");
+            if (Directory.Exists(darkDir))
+            {
+                sb.AppendLine();
+                sb.AppendLine("## Captures 1.0.2 — thème sombre (100 %)");
+                sb.AppendLine();
+                sb.AppendLine("| Fichier | Dimensions | DPI effectif (`GetDpiForWindow`) |");
+                sb.AppendLine("| --- | --- | --- |");
+                string[] dFiles = Directory.GetFiles(darkDir, "*.png");
+                Array.Sort(dFiles, StringComparer.OrdinalIgnoreCase);
+                foreach (string f in dFiles)
+                {
+                    string nm = Path.GetFileName(f);
+                    uint dpi = 96;
+                    dpis100.TryGetValue("dark/" + nm, out dpi);
+                    if (dpi == 0) dpi = 96;
+                    string dims = "";
+                    try { using (Image img = Image.FromFile(f)) dims = img.Width + "×" + img.Height; } catch { }
+                    sb.AppendLine("| `1.0.2/dark/" + nm + "` | " + dims + " | " + dpi + " DPI |");
+                }
+            }
+
+            string montDir = Path.Combine(qaBaseDir, "avant-apres");
+            if (Directory.Exists(montDir))
+            {
+                string[] mFiles = Directory.GetFiles(montDir, "*.png");
+                Array.Sort(mFiles, StringComparer.OrdinalIgnoreCase);
+                sb.AppendLine();
+                sb.AppendLine("## Planches avant / après (`1.0.1` vs `1.0.2`)");
+                sb.AppendLine();
+                sb.AppendLine("| Planche | Dimensions |");
+                sb.AppendLine("| --- | --- |");
+                foreach (string f in mFiles)
+                {
+                    string nm = Path.GetFileName(f);
+                    string dims = "";
+                    try { using (Image img = Image.FromFile(f)) dims = img.Width + "×" + img.Height; } catch { }
+                    sb.AppendLine("| `avant-apres/" + nm + "` | " + dims + " |");
+                }
+            }
+
+            File.WriteAllText(Path.Combine(qaBaseDir, "index.md"), sb.ToString(), new UTF8Encoding(false));
+        }
+
         internal static int RunShots(string outDir)
         {
             _pwHash = Pbkdf2.HashPassword("Etabli-2026-A");
-            _root = Path.Combine(Path.GetTempPath(), "etabli-shots-" + Guid.NewGuid().ToString("N").Substring(0, 8));
-            Directory.CreateDirectory(_root);
-            Directory.CreateDirectory(outDir);
+            _root = CreateNeutralShotsRoot();
+            string fullOut = Path.GetFullPath(outDir);
+            Directory.CreateDirectory(fullOut);
+            LayoutAudit.ShotDpis.Clear();
             try
             {
-                AuditAllScreens(false, outDir, "SHOTS-100");
-                AuditAllScreens(true, outDir, "SHOTS-150");
-                Console.WriteLine("Captures enregistrees dans : " + outDir + " (" + Directory.GetFiles(outDir, "*.png").Length + " PNG)");
+                // 1) Captures 100 % clair
+                AuditAllScreens(1.0f, fullOut, "SHOTS-100", false);
+                Dictionary<string, uint> dpis100 = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
+                foreach (KeyValuePair<string, uint> kv in LayoutAudit.ShotDpis)
+                {
+                    dpis100[Path.GetFileName(kv.Key)] = kv.Value;
+                }
+
+                // 2) Captures 100 % sombre
+                LayoutAudit.ShotDpis.Clear();
+                CaptureDarkShots(Path.Combine(fullOut, "dark"));
+                foreach (KeyValuePair<string, uint> kv in LayoutAudit.ShotDpis)
+                {
+                    dpis100["dark/" + Path.GetFileName(kv.Key)] = kv.Value;
+                }
+
+                // 3) Captures 150 % dans un processus enfant PerMonitorV2 separe
+                string dpis150File = Path.Combine(fullOut, "_dpis150.txt");
+                if (File.Exists(dpis150File)) File.Delete(dpis150File);
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = Application.ExecutablePath;
+                psi.Arguments = "--shots-150-real \"" + fullOut + "\"";
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process child = Process.Start(psi))
+                {
+                    child.WaitForExit();
+                    if (child.ExitCode != 0) throw new Exception("Echec sous-processus --shots-150-real (code " + child.ExitCode + ")");
+                }
+
+                Dictionary<string, uint> dpis150 = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
+                uint sysDpi150 = 144;
+                bool usedReal150 = true;
+                if (File.Exists(dpis150File))
+                {
+                    foreach (string line in File.ReadAllLines(dpis150File, Encoding.UTF8))
+                    {
+                        int eq = line.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string k = line.Substring(0, eq).Trim();
+                        string v = line.Substring(eq + 1).Trim();
+                        if (k == "SYS_DPI") { uint.TryParse(v, out sysDpi150); }
+                        else if (k == "REAL_DPI") { usedReal150 = (v == "1"); }
+                        else { uint dv; if (uint.TryParse(v, out dv)) dpis150[k] = dv; }
+                    }
+                    File.Delete(dpis150File);
+                }
+
+                // 4) Planches avant/apres & index.md si dossier parent contient 1.0.1/
+                string parentDir = Path.GetDirectoryName(fullOut);
+                string dir101 = parentDir != null ? Path.Combine(parentDir, "1.0.1") : "";
+                if (!string.IsNullOrEmpty(dir101) && Directory.Exists(dir101))
+                {
+                    BuildAvantApresMontages(dir101, fullOut, Path.Combine(parentDir, "avant-apres"));
+                    WriteScreensIndex(parentDir, fullOut, dpis100, dpis150, sysDpi150, usedReal150);
+                }
+                else
+                {
+                    WriteScreensIndex(fullOut, fullOut, dpis100, dpis150, sysDpi150, usedReal150);
+                }
+
+                Console.WriteLine("Captures enregistrees dans : " + fullOut + " (" + Directory.GetFiles(fullOut, "*.png").Length + " PNG, 150%=" + sysDpi150 + " DPI)");
                 return 0;
             }
             finally

@@ -1,6 +1,5 @@
 ﻿// Établi — AGPL-3.0
-// tests/Tests_101_Release.cs — T80 : coherence version 1.0.1, absence d'API
-// interdites dans tools\*.ps1, PublicKeyXml vide et captures QA archivees.
+// 1.0.2 : test T80 adapte pour verifier la coherence version 1.0.2 et les captures 1.0.2.
 using System;
 using System.IO;
 using System.Text;
@@ -14,35 +13,36 @@ namespace Etabli.Tests
         {
             string repo = FindRepo();
             Check(!string.IsNullOrEmpty(repo), "T80 depot trouve");
-            CheckEq("1.0.1", AppInfo.Version, "T80 AppInfo.Version == 1.0.1");
+            // 1.0.2 : version cible passee de 1.0.1 a 1.0.2
+            CheckEq("1.0.2", AppInfo.Version, "T80 AppInfo.Version == 1.0.2");
             CheckEq("", LicenseCrypto.PublicKeyXml, "T80 LicenseCrypto.PublicKeyXml toujours vide");
 
-            // 1. Coherence version 1.0.1 sur les 5 fichiers requis (§8.1)
+            // 1. Coherence version 1.0.2 sur les fichiers requis (§8.1)
             string appInfo = File.ReadAllText(Path.Combine(repo, "src", "AppInfo.cs"), Encoding.UTF8);
-            Check(Regex.IsMatch(appInfo, "public\\s+const\\s+string\\s+Version\\s*=\\s*\"1\\.0\\.1\""),
-                "T80 src/AppInfo.cs contient Version = 1.0.1");
+            Check(Regex.IsMatch(appInfo, "public\\s+const\\s+string\\s+Version\\s*=\\s*\"1\\.0\\.2\""),
+                "T80 src/AppInfo.cs contient Version = 1.0.2");
 
             string asmInfo = File.ReadAllText(Path.Combine(repo, "src", "AssemblyInfo.cs"), Encoding.UTF8);
-            Check(Regex.IsMatch(asmInfo, "AssemblyVersion\\(\"1\\.0\\.1\\.0\"\\)"),
-                "T80 src/AssemblyInfo.cs AssemblyVersion 1.0.1.0");
-            Check(Regex.IsMatch(asmInfo, "AssemblyFileVersion\\(\"1\\.0\\.1\\.0\"\\)"),
-                "T80 src/AssemblyInfo.cs AssemblyFileVersion 1.0.1.0");
+            Check(Regex.IsMatch(asmInfo, "AssemblyVersion\\(\"1\\.0\\.2\\.0\"\\)"),
+                "T80 src/AssemblyInfo.cs AssemblyVersion 1.0.2.0");
+            Check(Regex.IsMatch(asmInfo, "AssemblyFileVersion\\(\"1\\.0\\.2\\.0\"\\)"),
+                "T80 src/AssemblyInfo.cs AssemblyFileVersion 1.0.2.0");
 
             string iss = File.ReadAllText(Path.Combine(repo, "installer", "Etabli.iss"), Encoding.UTF8);
-            Check(Regex.IsMatch(iss, "#define\\s+AppVersion\\s+\"1\\.0\\.1\""),
-                "T80 installer/Etabli.iss AppVersion 1.0.1");
-            Check(Regex.IsMatch(iss, "OutputBaseFilename=Etabli-Setup-1\\.0\\.1"),
-                "T80 installer/Etabli.iss OutputBaseFilename Etabli-Setup-1.0.1");
+            Check(Regex.IsMatch(iss, "#define\\s+AppVersion\\s+\"1\\.0\\.2\""),
+                "T80 installer/Etabli.iss AppVersion 1.0.2");
+            Check(Regex.IsMatch(iss, "OutputBaseFilename=Etabli-Setup-1\\.0\\.2"),
+                "T80 installer/Etabli.iss OutputBaseFilename Etabli-Setup-1.0.2");
 
             string readme = File.ReadAllText(Path.Combine(repo, "README.md"), Encoding.UTF8);
-            Check(Regex.IsMatch(readme, "Version\\s*:\\s*\\*\\*1\\.0\\.1\\*\\*"),
-                "T80 README.md affiche Version : **1.0.1**");
-            Check(Regex.IsMatch(readme, "releases/tag/v1\\.0\\.1"),
-                "T80 README.md pointe vers v1.0.1");
+            Check(Regex.IsMatch(readme, "Version\\s*:\\s*\\*\\*1\\.0\\.2\\*\\*"),
+                "T80 README.md affiche Version : **1.0.2**");
+            Check(Regex.IsMatch(readme, "releases/tag/v1\\.0\\.2"),
+                "T80 README.md pointe vers v1.0.2");
 
             string changelog = File.ReadAllText(Path.Combine(repo, "CHANGELOG.md"), Encoding.UTF8);
-            Check(Regex.IsMatch(changelog, "^##\\s+1\\.0\\.1\\s+", RegexOptions.Multiline),
-                "T80 CHANGELOG.md contient la section ## 1.0.1");
+            Check(Regex.IsMatch(changelog, "^##\\s+1\\.0\\.2\\s+", RegexOptions.Multiline),
+                "T80 CHANGELOG.md contient la section ## 1.0.2");
 
             // 2. Scripts tools\*.ps1 : smoke-ui.ps1 present, anciens supprimes, 0 API interdite
             string toolsDir = Path.Combine(repo, "tools");
@@ -77,13 +77,14 @@ namespace Etabli.Tests
                 }
             }
 
-            // 3. Captures QA archivees dans docs/qa-screens (100 % et 150 %)
-            string shotsDir = Path.Combine(repo, "docs", "qa-screens");
-            Check(Directory.Exists(shotsDir), "T80 docs/qa-screens existe");
+            // 3. Captures QA archivees dans docs/qa-screens/1.0.2 (100 % et 150 % + sombre + avant/apres)
+            // 1.0.2 : repertoire dedie docs/qa-screens/1.0.2/ avec planches avant-apres et dark/
+            string shotsDir = Path.Combine(repo, "docs", "qa-screens", "1.0.2");
+            Check(Directory.Exists(shotsDir), "T80 docs/qa-screens/1.0.2 existe");
             if (Directory.Exists(shotsDir))
             {
                 string[] pngs = Directory.GetFiles(shotsDir, "*.png");
-                Check(pngs.Length >= 40, "T80 docs/qa-screens contient >= 40 captures PNG (" + pngs.Length + ")");
+                Check(pngs.Length >= 40, "T80 docs/qa-screens/1.0.2 contient >= 40 captures PNG (" + pngs.Length + ")");
                 string[] required = new string[]
                 {
                     "wizard-step-1-100.png", "wizard-step-1-150.png",
@@ -92,7 +93,9 @@ namespace Etabli.Tests
                     "page-today-100.png", "page-today-150.png",
                     "page-billing-100.png", "page-billing-150.png",
                     "viewer-3d-single-100.png", "viewer-3d-single-150.png",
-                    "atelier-pairing-100.png", "atelier-pairing-150.png"
+                    "atelier-pairing-100.png", "atelier-pairing-150.png",
+                    "palette-100.png", "palette-150.png",
+                    "empty-state-100.png", "toast-100.png"
                 };
                 foreach (string req in required)
                 {
@@ -100,6 +103,9 @@ namespace Etabli.Tests
                     Check(File.Exists(fp) && new FileInfo(fp).Length > 1000,
                         "T80 capture presente et non vide : " + req);
                 }
+                string darkDir = Path.Combine(shotsDir, "dark");
+                Check(Directory.Exists(darkDir) && Directory.GetFiles(darkDir, "*.png").Length >= 12,
+                    "T80 captures mode sombre presentes dans docs/qa-screens/1.0.2/dark");
             }
         }
     }

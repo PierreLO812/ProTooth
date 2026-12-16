@@ -43,7 +43,7 @@ namespace Etabli
         {
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9f);
+            Font = Theme.FontOf(9f, FontStyle.Regular);
             Control kanban = BuildKanban();
             Control main = BuildMain();
             Controls.Add(main);      // Fill : ajouté avant les panneaux Top
@@ -76,7 +76,7 @@ namespace Etabli
         private static Label Cap(string text, bool section)
         {
             Label l = Ui.Caption(text, section, section ? 10f : 9.5f);
-            if (section) l.ForeColor = Theme.Primary;
+            if (section) l.ForeColor = Theme.PrimaryText;
             return l;
         }
 
@@ -125,8 +125,10 @@ namespace Etabli
                 ListBox list = new ListBox();
                 list.BorderStyle = BorderStyle.FixedSingle;
                 list.BackColor = Theme.Panel;
-                list.Font = new Font("Segoe UI", 8.5f);
+                list.ForeColor = Theme.Text;
+                list.Font = Theme.SmallFont;
                 list.IntegralHeight = false;
+                list.AccessibleName = "Kanban : " + KanbanLabels[i];
                 list.DoubleClick += KanbanDoubleClick;
                 _kanbanLists[i] = list;
                 _kanbanTitles[i] = head;
@@ -160,11 +162,13 @@ namespace Etabli
             p.Margin = new Padding(0);
 
             Label caption = Cap("Ma file d'opérateur", true);
-            caption.Dock = DockStyle.Top;
-            caption.Margin = new Padding(2, 0, 0, 4);
+            caption.Dock = DockStyle.Fill;
+            caption.Margin = new Padding(0, 0, 0, 4);
+            caption.Padding = new Padding(2, 0, 0, 0);
             p.Controls.Add(caption, 0, 0);
 
             _queueGrid = Grid();
+            _queueGrid.AccessibleName = "Ma file d'opérateur";
             _queueGrid.Columns.Add("c1", "Travail");
             _queueGrid.Columns.Add("c2", "Étape");
             _queueGrid.Columns.Add("c3", "Poste");
@@ -206,6 +210,7 @@ namespace Etabli
             _operateurCombo = Ui.Combo();
             _operateurCombo.Width = 190;
             _operateurCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            _operateurCombo.AccessibleName = "Opérateur à affecter";
             _btnAssign = FlatButton.SecondaryBtn("Affecter");
             _btnAssign.Height = 28;
             _btnAssign.Click += AssignClick;
@@ -218,8 +223,10 @@ namespace Etabli
             Label lblS = FlowLabel("Sous-traiter :");
             _stNom = Ui.Input();
             _stNom.Width = 150;
+            _stNom.AccessibleName = "Nom du sous-traitant";
             _stPays = Ui.Input();
             _stPays.Width = 90;
+            _stPays.AccessibleName = "Pays du sous-traitant";
             Label lblP = FlowLabel("pays :");
             _btnSub = FlatButton.SecondaryBtn("Confier");
             _btnSub.Height = 28;
@@ -236,6 +243,7 @@ namespace Etabli
             _workCombo = Ui.Combo();
             _workCombo.Width = 250;
             _workCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            _workCombo.AccessibleName = "Travail pour génération des tâches";
             _btnGen = FlatButton.SecondaryBtn("Générer");
             _btnGen.Height = 28;
             _btnGen.Click += GenerateClick;
@@ -251,6 +259,7 @@ namespace Etabli
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             return p;
         }
 
@@ -263,11 +272,13 @@ namespace Etabli
             p.Margin = new Padding(10, 0, 0, 0);
 
             Label captionLate = Cap("Retards prévisionnels", true);
-            captionLate.Dock = DockStyle.Top;
-            captionLate.Margin = new Padding(2, 0, 0, 4);
+            captionLate.Dock = DockStyle.Fill;
+            captionLate.Margin = new Padding(0, 0, 0, 4);
+            captionLate.Padding = new Padding(2, 0, 0, 0);
             p.Controls.Add(captionLate, 0, 0);
 
             _lateGrid = Grid();
+            _lateGrid.AccessibleName = "Retards prévisionnels";
             _lateGrid.Columns.Add("c1", "Travail");
             _lateGrid.Columns.Add("c2", "Cabinet");
             _lateGrid.Columns.Add("c3", "Livraison promise");
@@ -280,11 +291,13 @@ namespace Etabli
             p.Controls.Add(GridCard(_lateGrid), 0, 1);
 
             Label captionLoad = Cap("Charge des opérateurs (capacité 8 h/jour)", true);
-            captionLoad.Dock = DockStyle.Top;
-            captionLoad.Margin = new Padding(2, 6, 0, 4);
+            captionLoad.Dock = DockStyle.Fill;
+            captionLoad.Margin = new Padding(0, 6, 0, 4);
+            captionLoad.Padding = new Padding(2, 0, 0, 0);
             p.Controls.Add(captionLoad, 0, 2);
 
             _loadGrid = Grid();
+            _loadGrid.AccessibleName = "Charge des opérateurs";
             _loadGrid.Columns.Add("c1", "Opérateur");
             _loadGrid.Columns.Add("c2", "Charge");
             _loadGrid.Columns.Add("c3", "État");
@@ -293,6 +306,7 @@ namespace Etabli
             _loadGrid.Columns["c3"].FillWeight = 24;
             p.Controls.Add(GridCard(_loadGrid), 0, 3);
 
+            p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             p.RowStyles.Add(new RowStyle(SizeType.Percent, 45f));
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -602,10 +616,13 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(430, 400);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
+            f.BackColor = Theme.Bg;
 
             CheckedListBox clb = new CheckedListBox();
             clb.BorderStyle = BorderStyle.FixedSingle;
+            clb.BackColor = Theme.Panel;
+            clb.ForeColor = Theme.Text;
             clb.CheckOnClick = true;
             foreach (string pt in CheckPointsFor(ta)) clb.Items.Add(pt, false);
 
@@ -613,6 +630,7 @@ namespace Etabli
             inc.Text = "Créer une non-conformité (incident) si non conforme";
             inc.Checked = true;
             inc.AutoSize = true;
+            inc.ForeColor = Theme.Text;
 
             ComboBox combo = Ui.Combo();
             combo.Items.Add(new CbItem("Conforme", "conforme"));

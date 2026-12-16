@@ -77,6 +77,16 @@ namespace Etabli
         // Construit l'instantane figé depuis le travail, ses lignes et ses
         // utilisations de lots. Refuse si un lot manque pour un materiau
         // marque tracable.
+        internal static string FormatLabAddress(LabSettings s)
+        {
+            if (s == null) return "";
+            string adr = s.Adresse != null ? s.Adresse.Trim() : "";
+            string cpVille = ((s.CodePostal != null ? s.CodePostal.Trim() : "") + " " +
+                (s.Ville != null ? s.Ville.Trim() : "")).Trim();
+            if (adr.Length > 0 && cpVille.Length > 0) return adr + ", " + cpVille;
+            return adr.Length > 0 ? adr : cpVille;
+        }
+
         public static DeclarationSnap BuildDeclarationSnap(Travail t)
         {
             List<string> missing = MdrMissingLots(t.Id);
@@ -86,7 +96,7 @@ namespace Etabli
             LabSettings s = Data.Settings;
             DeclarationSnap snap = new DeclarationSnap();
             snap.FabricantNom = s.RaisonSociale;
-            snap.FabricantAdresse = s.Adresse + ", " + s.CodePostal + " " + s.Ville;
+            snap.FabricantAdresse = FormatLabAddress(s);
             snap.Sites.Clear();
             snap.Sites.AddRange(s.SitesFabrication);
             if (snap.Sites.Count == 0)
@@ -142,7 +152,12 @@ namespace Etabli
             snap.PraticienNom = pr != null ? pr.Nom : "";
             snap.PraticienRpps = pr != null ? pr.Rpps : "";
             Client c = GetClient(t.ClientId);
-            snap.Etablissement = c != null ? (c.Nom + ", " + c.Ville) : "";
+            if (c != null)
+            {
+                string cVille = c.Ville != null ? c.Ville.Trim() : "";
+                snap.Etablissement = cVille.Length > 0 ? (c.Nom + ", " + cVille) : (c.Nom ?? "");
+            }
+            else snap.Etablissement = "";
             // pre-remplissage des caracteristiques prescrites depuis les lignes et instructions (M10)
             List<string> caracs = new List<string>();
             foreach (LigneTravail l in LinesFor(t.Id))
@@ -160,7 +175,12 @@ namespace Etabli
             snap.TexteDeclaration = string.IsNullOrEmpty(s.DeclarationTexte) ? DefaultDeclarationTexte : s.DeclarationTexte;
             snap.ExigencesNonSatisfaites = "";
             snap.ExigencesNotifie = s.ExigencesParticulieres;
-            snap.LieuFabrication = snap.Sites.Count > 0 ? snap.Sites[0].Nom + ", " + snap.Sites[0].Adresse : snap.FabricantAdresse;
+            if (snap.Sites.Count > 0)
+            {
+                string sa = snap.Sites[0].Adresse != null ? snap.Sites[0].Adresse.Trim() : "";
+                snap.LieuFabrication = sa.Length > 0 ? (snap.Sites[0].Nom + ", " + sa) : (snap.Sites[0].Nom ?? "");
+            }
+            else snap.LieuFabrication = snap.FabricantAdresse;
             snap.NumeroAnsm = s.NumeroAnsm;
             snap.DateAnsm = s.DateDeclarationAnsm;
             snap.DateLivraison = t.DateLivraisonReelle;
@@ -210,6 +230,12 @@ namespace Etabli
             if (string.IsNullOrEmpty(prepared.Instantane.Caracteristiques) ||
                 prepared.Instantane.Caracteristiques.Trim().Length == 0)
                 throw new Exception("Renseignez les caractéristiques prescrites.");
+            LabSettings ls = Data.Settings;
+            if (ls == null ||
+                string.IsNullOrEmpty(ls.Adresse) || ls.Adresse.Trim().Length == 0 ||
+                string.IsNullOrEmpty(ls.CodePostal) || ls.CodePostal.Trim().Length == 0 ||
+                string.IsNullOrEmpty(ls.Ville) || ls.Ville.Trim().Length == 0)
+                throw new Exception("Adresse du laboratoire incomplète : renseignez-la dans Paramètres › Laboratoire");
             // defense en profondeur : le signataire doit etre l'utilisateur
             // connecte (la re-authentification a eu lieu via CheckMdrSigner)
             if (signer == null || CurrentUser == null || signer.Id != CurrentUser.Id)

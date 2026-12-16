@@ -1,6 +1,6 @@
 # Installation et exploitation
 
-Ce document décrit les configurations prises en charge par Établi 1.0.1 : poste seul, multi-poste avec dossier de données sur NAS, poste d'atelier, option `--root`, sauvegarde/restauration en direct, et les procédures de secours (mot de passe perdu, phrase de récupération perdue). Le premier lancement (assistant en six étapes, phrase de récupération) est décrit dans le `README.md`.
+Ce document décrit les configurations prises en charge par Établi 1.0.2 : poste seul, multi-poste avec dossier de données sur NAS, poste d'atelier, option `--root`, sauvegarde/restauration en direct, et les procédures de secours (mot de passe perdu, phrase de récupération perdue). Le premier lancement (assistant en six étapes, phrase de récupération) est décrit dans le `README.md`.
 
 Dans tous les cas : Windows 10/11, .NET Framework 4.x actif (inclus dans Windows), aucun droit administrateur nécessaire. Les données sont chiffrées (AES-256) dans le dossier que vous choisissez.
 
@@ -10,20 +10,21 @@ Dans tous les cas : Windows 10/11, .NET Framework 4.x actif (inclus dans Windows
 2. Lancez-le : l'assistant de premier lancement demande le **dossier des données** — acceptez l'emplacement proposé (`%APPDATA%\Etabli` par défaut) ou choisissez-en un autre. Rien n'est écrit sur le disque avant le clic final sur « Terminer » à l'étape 6.
 3. Notez la **phrase de récupération de 12 mots** à l'étape 4 : elle est affichée une seule fois.
 
-Le dossier de données contient notamment : `data.etdb` (conteneur chiffré), `key.etk` (clé maîtresse protégée par la phrase de récupération et la clé DPAPI locale du poste), `files\` (pièces chiffrées), `backups\` (sauvegardes chiffrées), `license.etlic` (licence installée), `writer.lock` (verrou d'écriture, en multi-poste), `archive-AAAA.etdb` (archives annuelles, en lecture seule), `events\` (pointage atelier).
+Le dossier de données contient notamment : `data.etdb` (conteneur chiffré), `key.etk` (clé maîtresse protégée par la phrase de récupération), `files\` (pièces chiffrées), `backups\` (sauvegardes chiffrées), `license.etlic` (licence installée), `writer.lock` (verrou d'écriture, en multi-poste), `archive-AAAA.etdb` (archives annuelles, en lecture seule), `events\` (pointage atelier). L'apparence (clair / sombre / système) est mémorisée localement par poste (`%LOCALAPPDATA%\Etabli\ui-prefs.json`).
 
 ### Option en ligne de commande `--root <dossier>`
 
-Depuis la version 1.0.1, vous pouvez lancer `Etabli.exe --root "D:\MonLabo"` (le dossier est créé automatiquement s'il n'existe pas ; les guillemets protègent les espaces). Cette option fixe le dossier racine où vivent `boot.cfg`, la clé DPAPI locale du poste et, par défaut, les données — utile en mode portable, pour isoler plusieurs profils sur la même machine ou pour les tests.
+Depuis la version 1.0.1, vous pouvez lancer `Etabli.exe --root "D:\MonLabo"` (le dossier est créé automatiquement s'il n'existe pas ; les guillemets protègent les espaces). Cette option fixe le dossier racine où vivent `boot.cfg`, la clé DPAPI locale du poste (identifiée par le poste **et** le dossier de données depuis la 1.0.2 : `station-<hashDossier>-<hashPoste>.dpapi`) et, par défaut, les données — utile en mode portable, sur lecteur réseau partagé ou pour isoler plusieurs profils sur la même machine.
 
 ## 2. Multi-poste avec dossier réseau (NAS)
 
 Plusieurs postes peuvent partager **le même dossier de données** sur un NAS ou un serveur de fichiers :
 
 - **Un seul poste écrit à la fois** (verrou `writer.lock` acquis de façon atomique, battement de cœur toutes les 30 secondes). Les autres postes fonctionnent en **lecture seule** : consultation, recherche, impression et exports sont possibles ; toute écriture est refusée avec un message clair.
-- La barre d'état indique « Poste écrivain » ou « Lecture seule (verrou d'un autre poste) » ; le bouton **« Demander la main »** tente de prendre le verrou (le détenteur doit fermer Établi ou attendre l'expiration du verrou, 2 minutes).
+- La barre d'état indique « Poste écrivain » ou « Lecture seule (autre poste) » ; le bouton **« Demander la main »** tente de prendre le verrou (le détenteur doit fermer Établi ou attendre l'expiration du verrou, 2 minutes).
 - Si le dossier réseau devient inaccessible en cours de session, le poste passe en lecture seule : aucune perte silencieuse, aucune écriture partielle.
 - Le poste qui possède le verrou exécute la maintenance : sauvegardes planifiées, ingestion du pointage atelier.
+- **Horloge système (N1, depuis la 1.0.2)** : une horloge réglée trop loin dans le futur ou en arrière sur un poste ne bloque jamais les autres postes du laboratoire. Seul le poste dont l'horloge est décalée passe en lecture seule (« Horloge Windows décalée ») et retrouve automatiquement l'écriture dès que l'heure système est corrigée ; en dernier recours, le gérant peut réinitialiser le suivi des dates depuis *Paramètres › Licence › Réinitialiser le suivi de dates…* avec la phrase de récupération de 12 mots.
 
 Mise en place :
 
@@ -61,9 +62,8 @@ Recommandation : testez une restauration sur un poste de test après la premièr
 Il n'existe pas de mot de passe universel ni de procédure de contournement.
 
 - **Mot de passe d'un technicien / secrétariat / lecture** : le **gérant** le change depuis *Paramètres › Utilisateurs* › « Changer le mot de passe… ».
+- **Votre propre mot de passe** : depuis *Paramètres › Utilisateurs* › « Mon mot de passe… » (dialogue dédié avec vérification du mot de passe actuel et confirmation ; reste possible en lecture seule licence).
 - **Mot de passe du gérant** : c'est **un autre utilisateur gérant** qui le réinitialise de la même façon. Si le gérant est l'unique compte, créez dès l'installation un second compte gérant de secours (désactivé ou peu utilisé) pour couvrir ce cas — sans lui, personne ne peut réinitialiser le mot de passe.
-
-Le changement de son propre mot de passe reste possible en mode lecture seule de licence (opération de sécurité).
 
 ## 6. Perte de la clé ou de la phrase de récupération
 
@@ -86,7 +86,7 @@ Les limites du mode portable sont celles de Windows : DPAPI est lié au compte e
 
 ## 8. Programme d'installation (Inno Setup)
 
-Le script `installer/Etabli.iss` (Inno Setup 6) produit `Etabli-Setup-1.0.1.exe` :
+Le script `installer/Etabli.iss` (Inno Setup 6) produit `Etabli-Setup-1.0.2.exe` :
 
 - installation **par utilisateur**, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\Établi` ;
 - icône de bureau facultative, groupe « Démarrer », langue française ;

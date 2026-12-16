@@ -23,12 +23,16 @@ jobs:
         shell: cmd
         run: build.cmd
 
-      - name: Tests d'acceptation complets (T01-T80)
+      - name: Tests d'acceptation complets 3 fois (T01-T110)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tests-out | Out-Null
-          & .\dist\Etabli.Tests.exe 2>&1 | Tee-Object -FilePath tests-out\tests.log
-          if ($LASTEXITCODE -ne 0) { throw "Etabli.Tests.exe a echoue (code $LASTEXITCODE)" }
+          foreach ($run in 1..3) {
+            Write-Output "=== Execution suite de tests $run / 3 ==="
+            & .\dist\Etabli.Tests.exe 2>&1 | Tee-Object -FilePath ("tests-out\tests-" + $run + ".log")
+            if ($LASTEXITCODE -ne 0) { throw "Etabli.Tests.exe a echoue a l'execution $run (code $LASTEXITCODE)" }
+          }
+          Copy-Item -LiteralPath "tests-out\tests-3.log" -Destination "tests-out\tests.log"
 
       - name: Vérification de taille (< 2 Mo)
         shell: pwsh
@@ -71,7 +75,50 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\smoke-ui.ps1 2>&1 | Tee-Object -FilePath tests-out\smoke-ui.log
           if ($LASTEXITCODE -ne 0) { throw "tools\smoke-ui.ps1 a echoue (code $LASTEXITCODE)" }
 
-      - name: Captures d'écrans sans focus (100 % et 150 %)
+      - name: Mesure du temps de démarrage (5 lancements hors assistant)
+        shell: pwsh
+        run: |
+          $times = @()
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          $AE = [System.Windows.Automation.AutomationElement]
+          $TS = [System.Windows.Automation.TreeScope]
+          $Cond = [System.Windows.Automation.PropertyCondition]
+          $root = Join-Path ([System.IO.Path]::GetTempPath()) ("etabli-bench-" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8))
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          try {
+            # Premier lancement : Etabli s'ouvre jusqu'a l'assistant (sans donnees) ou fenetre initiale
+            for ($i = 1; $i -le 5; $i++) {
+              $sw = [System.Diagnostics.Stopwatch]::StartNew()
+              $psi = New-Object System.Diagnostics.ProcessStartInfo
+              $psi.FileName = (Resolve-Path "dist\Etabli.exe").Path
+              $psi.Arguments = "--root `"$root`""
+              $psi.UseShellExecute = $true
+              $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Minimized
+              $p = [System.Diagnostics.Process]::Start($psi)
+              $pidCond = New-Object $Cond($AE::ProcessIdProperty, $p.Id)
+              $deadline = (Get-Date).AddSeconds(20)
+              $found = $false
+              while ((Get-Date) -lt $deadline) {
+                $wins = $AE::RootElement.FindAll($TS::Children, $pidCond)
+                if ($wins.Count -gt 0) { $found = $true; break }
+                Start-Sleep -Milliseconds 25
+              }
+              $sw.Stop()
+              if (-not $p.HasExited) { try { $p.Kill() } catch {}; $null = $p.WaitForExit(3000) }
+              if (-not $found) { throw "Fenetre de demarrage non detectee a l'iteration $i" }
+              $times += $sw.Elapsed.TotalMilliseconds
+            }
+            $sorted = $times | Sort-Object
+            $medianMs = [Math]::Round($sorted[2], 1)
+            $line = "Demarrage CI (5 lancements, ms) : " + (($times | ForEach-Object { [Math]::Round($_, 1) }) -join ', ') + " | mediane = $medianMs ms"
+            Write-Output $line
+            $line | Out-File -FilePath tests-out\startup.log -Encoding utf8
+          } finally {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $root
+          }
+
+      - name: Captures d'écrans sans focus (100 % et 150 % réel)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tests-out\screens | Out-Null
@@ -81,12 +128,17 @@ jobs:
           if ($count -lt 40) { throw "Nombre de captures insuffisant : $count" }
           Write-Output "Captures generees : $count PNG"
 
-      - name: Empreinte SHA-256 de Etabli.exe
+      - name: Empreinte SHA-256 de Etabli.exe et Etabli.Tests.exe
         shell: pwsh
         run: |
           $exeHash = (Get-FileHash -Path dist\Etabli.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$exeHash  Etabli.exe" | Out-File -FilePath tests-out\SHA256-exe.txt -Encoding ascii
-          Write-Output "SHA256 Etabli.exe : $exeHash"
+          $tstHash = (Get-FileHash -Path dist\Etabli.Tests.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "$exeHash  Etabli.exe"
+            "$tstHash  Etabli.Tests.exe"
+          ) | Out-File -FilePath tests-out\SHA256-exe.txt -Encoding ascii
+          Write-Output "SHA256 Etabli.exe       : $exeHash"
+          Write-Output "SHA256 Etabli.Tests.exe : $tstHash"
 
       - name: Publication des artefacts CI
         uses: actions/upload-artifact@v4
@@ -94,11 +146,15 @@ jobs:
           name: etabli-ci-artifacts
           path: |
             dist/Etabli.exe
+            dist/Etabli.Tests.exe
             LICENSE
             tests-out/screens/*.png
-            tests-out/tests.log
+            tests-out/screens/dark/*.png
+            tests-out/screens/index.md
+            tests-out/tests*.log
             tests-out/smoke-ui.log
             tests-out/shots.log
+            tests-out/startup.log
             tests-out/SHA256-exe.txt
 
       - name: Assemblage et publication de la release GitHub (tags v*)
@@ -128,10 +184,12 @@ jobs:
 
           $exeHash = (Get-FileHash -Path "dist\Etabli.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $tstHash = (Get-FileHash -Path "dist\Etabli.Tests.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           $sumsPath = Join-Path $PWD "tests-out\SHA256SUMS.txt"
           @(
             "$exeHash  Etabli.exe"
             "$zipHash  $zipName"
+            "$tstHash  Etabli.Tests.exe"
           ) | Out-File -FilePath $sumsPath -Encoding ascii
           Get-Content $sumsPath
 
@@ -151,5 +209,5 @@ jobs:
           $notesPath = Join-Path $PWD "tests-out\release-notes.md"
           [System.IO.File]::WriteAllLines($notesPath, $notes.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
 
-          gh release create $tag "dist\Etabli.exe" $zipPath $sumsPath --title ("Établi " + $ver) --notes-file $notesPath
+          gh release create $tag "dist\Etabli.exe" $zipPath "dist\Etabli.Tests.exe" $sumsPath --title ("Établi " + $ver) --notes-file $notesPath
           if ($LASTEXITCODE -ne 0) { throw "gh release create a echoue (code $LASTEXITCODE)" }

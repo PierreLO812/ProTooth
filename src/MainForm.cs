@@ -1,10 +1,12 @@
 ﻿// Établi — AGPL-3.0
-// Coque principale : barre laterale etroite, onglets par module et par
-// travail (detachables), barre d'etat licence/verrou, raccourcis clavier,
-// palette de commandes, verrouillage de session.
+// Coque principale moderne : barre latérale sombre avec icônes vectorielles GDI+
+// (repliable), en-tête unifié avec recherche globale (Ctrl+K), onglets de travaux
+// détachables, barre d'état 1 ligne, raccourcis Ctrl+1..9, palette et verrouillage.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace Etabli
@@ -12,31 +14,77 @@ namespace Etabli
     public class MainForm : TvForm
     {
         private Panel _side;
-        private TabControl _tabs;
+        private Panel _brandRow;
+        private Label _brandLabel;
+        private Button _collapseBtn;
+        private Panel _header;
+        private Label _headerTitle;
+        private FlowLayoutPanel _workTabsHost;
+        private FlatButton _searchBtn;
+        private Label _userPill;
+        private Panel _contentHost;
+        private TableLayoutPanel _statusBar;
         private Label _licLabel, _lockLabel, _userLabel, _dataLabel, _alertLabel;
+        private ToolTip _licTip = new ToolTip();
         private FlatButton _askLock;
+
         private Dictionary<string, UserControl> _pages = new Dictionary<string, UserControl>();
-        private Dictionary<string, Button> _navButtons = new Dictionary<string, Button>();
+        private Dictionary<string, SidebarNavButton> _navButtons = new Dictionary<string, SidebarNavButton>();
         private List<string[]> _nav = new List<string[]>();
+        private List<WorkTabEntry> _workTabs = new List<WorkTabEntry>();
         private List<string> _workTabIds = new List<string>();
+        private string _currentPageKey = "today";
+        private string _activeWorkId = "";
         private string _lastClosed;
+
         private Timer _timer;
+        private Timer _idleTimer;
+        private IdleFilter _idleFilter;
+        private static int _liveTimers;
+        internal static int LiveTimerCount { get { return System.Threading.Thread.VolatileRead(ref _liveTimers); } }
+
+        internal static void RegisterTimer(Timer t)
+        {
+            if (t != null) System.Threading.Interlocked.Increment(ref _liveTimers);
+        }
+
+        internal static void DisposeTimer(ref Timer t)
+        {
+            if (t == null) return;
+            Timer cur = t;
+            t = null;
+            try { cur.Stop(); } catch { }
+            try { cur.Dispose(); } catch { }
+            System.Threading.Interlocked.Decrement(ref _liveTimers);
+        }
+
         private DateTime _lastInput = DateTime.Now;
         private bool _closing;
+        private bool _collapsed;
         private ContextMenuStrip _tabMenu;
-        private TabPage _menuTab;
-        private Point _dragStart;
-        private bool _draggingTab;
+        private string _menuWorkId;
+
+        private sealed class WorkTabEntry
+        {
+            public string Id;
+            public string Numero;
+            public WorkForm Form;
+            public WorkTabChip Chip;
+        }
+
+        public string CurrentPageKey { get { return _currentPageKey; } }
+        public int WorkTabCount { get { return _workTabs.Count; } }
 
         public MainForm()
         {
             Text = AppInfo.ProductName;
-            ClientSize = new Size(1300, 820);
+            ClientSize = new Size(1320, 820);
             MinimumSize = new Size(1100, 700);
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
             BackColor = Theme.Bg;
             Icon = AppIcon.Load();
+            _collapsed = Theme.SidebarCollapsed;
 
             _nav.Add(new string[] { "today", "Aujourd'hui" });
             _nav.Add(new string[] { "works", "Travaux" });
@@ -51,272 +99,373 @@ namespace Etabli
             _nav.Add(new string[] { "exchange", "Échange" });
             _nav.Add(new string[] { "settings", "Paramètres" });
 
-            BuildSidebar();
-            BuildTabs();
-            BuildStatusBar();
+            BuildShell();
 
             _timer = new Timer();
             _timer.Interval = 30000;
             _timer.Tick += Housekeeping;
+            RegisterTimer(_timer);
             _timer.Start();
 
-            Timer idle = new Timer();
-            idle.Interval = 5000;
-            idle.Tick += delegate { CheckIdle(); };
-            idle.Start();
+            _idleTimer = new Timer();
+            _idleTimer.Interval = 5000;
+            _idleTimer.Tick += delegate { CheckIdle(); };
+            RegisterTimer(_idleTimer);
+            _idleTimer.Start();
 
-            Application.AddMessageFilter(new IdleFilter(delegate { _lastInput = DateTime.Now; }));
+            _idleFilter = new IdleFilter(delegate { _lastInput = DateTime.Now; });
+            Application.AddMessageFilter(_idleFilter);
 
             KeyDown += ShellKeys;
             FormClosing += OnClosingForm;
             Load += delegate { RestoreWorkspace(); };
-            _tabs.SelectedIndexChanged += delegate { ActivateCurrent(); };
             BackupEngine.AfterRestore += OnAfterRestore;
+            Theme.ThemeChanged += OnThemeChanged;
 
-            // onglet Aujourd'hui au demarrage
-            _tabs.SelectedIndex = 0;
-            ActivateCurrent();
+            NavTo("today");
             UpdateStatus();
         }
 
         // ---------------- construction ----------------
 
+        private void BuildShell()
+        {
+            BuildSidebar();
+            BuildStatusBar();
+            BuildHeader();
+
+            _contentHost = new Panel();
+            _contentHost.Name = "main.content";
+            _contentHost.Dock = DockStyle.Fill;
+            _contentHost.BackColor = Theme.Bg;
+            Controls.Add(_contentHost);
+
+            // Ordre d'ancrage : barre latérale sur toute la hauteur à gauche,
+            // en-tête en haut, barre d'état en bas, contenu au centre.
+            _side.SendToBack();
+            _statusBar.BringToFront();
+            _header.BringToFront();
+            _contentHost.BringToFront();
+
+            _tabMenu = new ContextMenuStrip();
+            _tabMenu.Items.Add("Fermer l'onglet (Ctrl+W)", null, delegate
+            {
+                if (!string.IsNullOrEmpty(_menuWorkId)) CloseWorkTab(_menuWorkId);
+            });
+            _tabMenu.Items.Add("Détacher dans une fenêtre", null, delegate
+            {
+                if (!string.IsNullOrEmpty(_menuWorkId)) DetachWorkTab(_menuWorkId);
+            });
+        }
+
         private void BuildSidebar()
         {
             _side = new Panel();
+            _side.Name = "main.sidebar";
             _side.Dock = DockStyle.Left;
-            _side.Width = 176;
-            _side.BackColor = Theme.PrimaryDark;
+            _side.Width = _collapsed ? 58 : 196;
+            _side.BackColor = Theme.SidebarBg;
             _side.AutoScroll = true;
+            _side.Padding = new Padding(0, 0, 0, Theme.S2);
             Controls.Add(_side);
 
+            _brandRow = new Panel();
+            _brandRow.Height = 52;
+            _brandRow.Dock = DockStyle.Top;
+            _brandRow.BackColor = Theme.SidebarBg;
+            _brandRow.Padding = new Padding(Theme.S3, 0, Theme.S2, 0);
+
+            _brandLabel = new Label();
+            _brandLabel.Name = "nav.brand";
+            _brandLabel.Text = AppInfo.ProductName;
+            _brandLabel.ForeColor = Theme.SidebarText;
+            _brandLabel.Font = Theme.TitleFont;
+            _brandLabel.AutoSize = false;
+            _brandLabel.Dock = DockStyle.Fill;
+            _brandLabel.TextAlign = ContentAlignment.MiddleLeft;
+            _brandLabel.Visible = !_collapsed;
+
+            _collapseBtn = new Button();
+            _collapseBtn.Name = "nav.collapse";
+            _collapseBtn.Text = _collapsed ? "»" : "«";
+            _collapseBtn.AccessibleName = "Replier ou déplier la barre latérale";
+            _collapseBtn.Width = 30;
+            _collapseBtn.Dock = DockStyle.Right;
+            _collapseBtn.FlatStyle = FlatStyle.Flat;
+            _collapseBtn.FlatAppearance.BorderSize = 0;
+            _collapseBtn.FlatAppearance.MouseOverBackColor = Theme.SidebarHover;
+            _collapseBtn.BackColor = Theme.SidebarBg;
+            _collapseBtn.ForeColor = Theme.SidebarMuted;
+            _collapseBtn.Font = Theme.BodyBoldFont;
+            _collapseBtn.Cursor = Cursors.Hand;
+            _collapseBtn.Click += delegate { ToggleSidebar(); };
+            _licTip.SetToolTip(_collapseBtn, "Replier / déplier le menu");
+
+            _brandRow.Controls.Add(_brandLabel);
+            _brandRow.Controls.Add(_collapseBtn);
+
             List<Control> items = new List<Control>();
-            Label brand = new Label();
-            brand.Name = "nav.brand";
-            brand.Text = AppInfo.ProductName;
-            brand.ForeColor = Color.White;
-            brand.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            brand.AutoSize = false;
-            brand.Height = 56;
-            brand.TextAlign = ContentAlignment.MiddleCenter;
-            items.Add(brand);
+            items.Add(_brandRow);
 
             for (int i = 0; i < _nav.Count; i++)
             {
                 string key = _nav[i][0];
                 string label = _nav[i][1];
-                Button b = new Button();
+                SidebarNavButton b = new SidebarNavButton(key, label, i < 9 ? ("Ctrl+" + (i + 1)) : "");
                 b.Name = "nav." + key;
-                b.Text = "  " + label;
-                b.Height = 40;
-                b.FlatStyle = FlatStyle.Flat;
-                b.FlatAppearance.BorderSize = 0;
-                b.FlatAppearance.MouseOverBackColor = Theme.Primary;
-                b.BackColor = Theme.PrimaryDark;
-                b.ForeColor = Color.White;
-                b.Font = new Font("Segoe UI", 10f);
-                b.TextAlign = ContentAlignment.MiddleLeft;
-                b.Cursor = Cursors.Hand;
+                b.AccessibleName = label;
+                b.AccessibleDescription = "nav." + key;
+                b.Height = 38;
+                b.Collapsed = _collapsed;
                 b.Click += delegate { NavTo(key); };
+                _licTip.SetToolTip(b, i < 9 ? (label + " (Ctrl+" + (i + 1) + ")") : label);
                 items.Add(b);
                 _navButtons[key] = b;
             }
             Ui.Form(_side, items.ToArray());
         }
 
-        private void BuildTabs()
+        private void ToggleSidebar()
         {
-            _tabs = new TabControl();
-            _tabs.Name = "main.tabs";
-            _tabs.Dock = DockStyle.Fill;
-            _tabs.Font = new Font("Segoe UI", 9.5f);
-            _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
-            _tabs.Padding = new Point(16, 8);
-            _tabs.DrawItem += delegate(object s, DrawItemEventArgs e)
+            _collapsed = !_collapsed;
+            _side.Width = _collapsed ? 58 : 196;
+            _brandLabel.Visible = !_collapsed;
+            _collapseBtn.Text = _collapsed ? "»" : "«";
+            foreach (KeyValuePair<string, SidebarNavButton> kv in _navButtons)
             {
-                bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-                using (SolidBrush back = new SolidBrush(selected ? Theme.Primary : Theme.PrimaryDark))
-                {
-                    e.Graphics.FillRectangle(back, e.Bounds);
-                }
-                TextRenderer.DrawText(e.Graphics, _tabs.TabPages[e.Index].Text,
-                    new Font("Segoe UI", 9.5f, selected ? FontStyle.Bold : FontStyle.Regular),
-                    e.Bounds, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            };
-
-            foreach (string[] entry in _nav)
-            {
-                TabPage tp = new TabPage(entry[1]);
-                tp.Tag = entry[0];
-                _tabs.TabPages.Add(tp);
+                kv.Value.Collapsed = _collapsed;
+                kv.Value.Invalidate();
             }
-
-            _tabMenu = new ContextMenuStrip();
-            _tabMenu.Items.Add("Fermer l'onglet (Ctrl+W)", null, delegate { if (_menuTab != null) CloseTab(_menuTab); });
-            _tabMenu.Items.Add("Détacher dans une fenêtre", null, delegate { if (_menuTab != null) DetachTab(_menuTab); });
-
-            _tabs.MouseDown += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left)
-                {
-                    _dragStart = e.Location;
-                    _draggingTab = true;
-                }
-            };
-            _tabs.MouseMove += delegate(object s, MouseEventArgs e)
-            {
-                if (_draggingTab && e.Button == MouseButtons.Left)
-                {
-                    if (Math.Abs(e.X - _dragStart.X) > 24 || Math.Abs(e.Y - _dragStart.Y) > 24)
-                    {
-                        TabPage tp = TabAt(e.Location);
-                        if (tp != null && tp.Tag is string && IsWorkTab(tp))
-                        {
-                            _draggingTab = false;
-                            DetachTab(tp);
-                        }
-                    }
-                }
-            };
-            _tabs.MouseUp += delegate { _draggingTab = false; };
-            _tabs.MouseClick += delegate(object s, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Right)
-                {
-                    TabPage tp = TabAt(e.Location);
-                    if (tp != null && IsWorkTab(tp))
-                    {
-                        _menuTab = tp;
-                        _tabMenu.Show(_tabs, e.Location);
-                    }
-                }
-            };
-            Controls.Add(_tabs);
-            _tabs.BringToFront();
+            Theme.SaveUserPref(Theme.Mode, _collapsed);
         }
 
-        private TabPage TabAt(Point p)
+        private void BuildHeader()
         {
-            for (int i = 0; i < _tabs.TabPages.Count; i++)
+            _header = new Panel();
+            _header.Name = "main.header";
+            _header.Dock = DockStyle.Top;
+            _header.Height = 52;
+            _header.Padding = new Padding(0, 6, 0, 6);
+            _header.BackColor = Theme.Panel;
+            _header.Paint += delegate(object s, PaintEventArgs e)
             {
-                if (_tabs.GetTabRect(i).Contains(p)) return _tabs.TabPages[i];
-            }
-            return null;
-        }
+                using (Pen p = new Pen(Theme.Border, 1f))
+                {
+                    e.Graphics.DrawLine(p, 0, _header.Height - 1, _header.Width, _header.Height - 1);
+                }
+            };
 
-        private bool IsWorkTab(TabPage tp)
-        {
-            return tp != null && tp.Tag != null && !(tp.Tag is string);
+            _headerTitle = new Label();
+            _headerTitle.Name = "header.title";
+            _headerTitle.Text = "Aujourd'hui";
+            _headerTitle.Dock = DockStyle.Left;
+            _headerTitle.AutoSize = true;
+            _headerTitle.MinimumSize = new Size(140, 0);
+            _headerTitle.Padding = new Padding(Theme.S4, 0, Theme.S3, 0);
+            _headerTitle.Font = Theme.TitleFont;
+            _headerTitle.ForeColor = Theme.Text;
+            _headerTitle.TextAlign = ContentAlignment.MiddleLeft;
+
+            FlowLayoutPanel rightBox = new FlowLayoutPanel();
+            rightBox.Dock = DockStyle.Right;
+            rightBox.FlowDirection = FlowDirection.RightToLeft;
+            rightBox.WrapContents = false;
+            rightBox.AutoSize = true;
+            rightBox.BackColor = Theme.Panel;
+            rightBox.Padding = new Padding(Theme.S2, 3, Theme.S3, 2);
+
+            _userPill = new Label();
+            _userPill.Name = "header.user";
+            _userPill.Text = "??";
+            _userPill.AccessibleName = "Utilisateur connecté";
+            _userPill.AutoSize = false;
+            _userPill.Size = new Size(34, 34);
+            _userPill.BackColor = Theme.Primary;
+            _userPill.ForeColor = Color.White;
+            _userPill.Font = Theme.SmallBoldFont;
+            _userPill.TextAlign = ContentAlignment.MiddleCenter;
+            _userPill.Margin = new Padding(Theme.S2, 0, 0, 0);
+            _userPill.Cursor = Cursors.Hand;
+            _userPill.Click += delegate { LockNow(); };
+
+            _searchBtn = FlatButton.SecondaryBtn("Rechercher…  Ctrl+K");
+            _searchBtn.Name = "header.search";
+            _searchBtn.IconKey = "search";
+            _searchBtn.AccessibleName = "Recherche globale (Ctrl+K)";
+            _searchBtn.Height = 34;
+            _searchBtn.Margin = new Padding(Theme.S2, 0, 0, 0);
+            _searchBtn.FitToText();
+            _searchBtn.Click += delegate { ShowPalette(); };
+
+            rightBox.Controls.Add(_userPill);
+            rightBox.Controls.Add(_searchBtn);
+
+            _workTabsHost = new FlowLayoutPanel();
+            _workTabsHost.Name = "header.worktabs";
+            _workTabsHost.Dock = DockStyle.Fill;
+            _workTabsHost.FlowDirection = FlowDirection.LeftToRight;
+            _workTabsHost.WrapContents = false;
+            _workTabsHost.AutoScroll = false;
+            _workTabsHost.BackColor = Theme.Panel;
+            _workTabsHost.Padding = new Padding(Theme.S1, 4, Theme.S1, 2);
+
+            _header.Controls.Add(_workTabsHost);
+            _header.Controls.Add(_headerTitle);
+            _header.Controls.Add(rightBox);
+            Controls.Add(_header);
         }
 
         private void BuildStatusBar()
         {
-            TableLayoutPanel bar = new TableLayoutPanel();
-            bar.Dock = DockStyle.Bottom;
-            bar.Height = 34;
-            bar.BackColor = Theme.Panel;
-            bar.ColumnCount = 6;
-            bar.RowCount = 1;
-            bar.Padding = new Padding(4, 0, 4, 0);
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18f));
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16f));
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32f));
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14f));
-            bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            Controls.Add(bar);
+            _statusBar = new TableLayoutPanel();
+            _statusBar.Name = "main.statusbar";
+            _statusBar.Dock = DockStyle.Bottom;
+            _statusBar.AutoSize = true;
+            _statusBar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            _statusBar.MinimumSize = new Size(0, 32);
+            _statusBar.BackColor = Theme.Panel;
+            _statusBar.ColumnCount = 6;
+            _statusBar.RowCount = 1;
+            _statusBar.Padding = new Padding(Theme.S2, 2, Theme.S2, 2);
+            _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _statusBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _statusBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Theme.Border, 1f))
+                {
+                    e.Graphics.DrawLine(p, 0, 0, _statusBar.Width, 0);
+                }
+            };
+            Controls.Add(_statusBar);
 
             _licLabel = new Label();
-            _licLabel.Dock = DockStyle.Fill;
-            _licLabel.AutoSize = false;
+            _licLabel.AutoSize = true;
+            _licLabel.Anchor = AnchorStyles.Left;
             _licLabel.ForeColor = Theme.Text;
             _licLabel.TextAlign = ContentAlignment.MiddleLeft;
-            _licLabel.Padding = new Padding(6, 0, 4, 0);
-            _licLabel.Font = new Font("Segoe UI", 9f);
+            _licLabel.Margin = new Padding(Theme.S1, 0, Theme.S3, 0);
+            _licLabel.Font = Theme.SmallFont;
 
             _lockLabel = new Label();
-            _lockLabel.Dock = DockStyle.Fill;
-            _lockLabel.AutoSize = false;
+            _lockLabel.AutoSize = true;
+            _lockLabel.Anchor = AnchorStyles.Left;
             _lockLabel.TextAlign = ContentAlignment.MiddleLeft;
-            _lockLabel.Font = new Font("Segoe UI", 9f);
+            _lockLabel.Margin = new Padding(0, 0, Theme.S2, 0);
+            _lockLabel.Font = Theme.SmallFont;
 
             _askLock = FlatButton.SecondaryBtn("Demander la main");
+            _askLock.Name = "status.asklock";
+            _askLock.AccessibleName = "Demander la main en écriture";
             _askLock.Visible = false;
-            _askLock.Margin = new Padding(2, 2, 2, 2);
+            _askLock.MinimumSize = new Size(0, 24);
+            _askLock.Height = 26;
+            _askLock.FitToText();
+            _askLock.Anchor = AnchorStyles.Left;
+            _askLock.Margin = new Padding(0, 0, Theme.S3, 0);
             _askLock.Click += delegate { AskForLock(); };
 
             _userLabel = new Label();
-            _userLabel.Dock = DockStyle.Fill;
-            _userLabel.AutoSize = false;
+            _userLabel.AutoSize = true;
+            _userLabel.Anchor = AnchorStyles.Left;
+            _userLabel.ForeColor = Theme.Text;
             _userLabel.TextAlign = ContentAlignment.MiddleLeft;
-            _userLabel.Font = new Font("Segoe UI", 9f);
-
-            _alertLabel = new Label();
-            _alertLabel.Dock = DockStyle.Fill;
-            _alertLabel.AutoSize = false;
-            _alertLabel.TextAlign = ContentAlignment.MiddleRight;
-            _alertLabel.Padding = new Padding(0, 0, 6, 0);
-            _alertLabel.ForeColor = Theme.Danger;
-            _alertLabel.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _userLabel.Margin = new Padding(0, 0, Theme.S3, 0);
+            _userLabel.Font = Theme.SmallFont;
 
             _dataLabel = new Label();
-            _dataLabel.Dock = DockStyle.Fill;
-            _dataLabel.AutoSize = false;
+            _dataLabel.AutoSize = true;
+            _dataLabel.Anchor = AnchorStyles.Left;
             _dataLabel.TextAlign = ContentAlignment.MiddleLeft;
             _dataLabel.ForeColor = Theme.Muted;
-            _dataLabel.Font = new Font("Segoe UI", 9f);
+            _dataLabel.Margin = new Padding(0, 0, Theme.S2, 0);
+            _dataLabel.Font = Theme.SmallFont;
 
-            bar.Controls.Add(_licLabel, 0, 0);
-            bar.Controls.Add(_lockLabel, 1, 0);
-            bar.Controls.Add(_askLock, 2, 0);
-            bar.Controls.Add(_userLabel, 3, 0);
-            bar.Controls.Add(_dataLabel, 4, 0);
-            bar.Controls.Add(_alertLabel, 5, 0);
-            _tabs.BringToFront();
+            _alertLabel = new Label();
+            _alertLabel.AutoSize = true;
+            _alertLabel.Anchor = AnchorStyles.Right;
+            _alertLabel.TextAlign = ContentAlignment.MiddleRight;
+            _alertLabel.Margin = new Padding(Theme.S2, 0, Theme.S1, 0);
+            _alertLabel.ForeColor = Theme.Danger;
+            _alertLabel.Font = Theme.SmallBoldFont;
+
+            _statusBar.Controls.Add(_licLabel, 0, 0);
+            _statusBar.Controls.Add(_lockLabel, 1, 0);
+            _statusBar.Controls.Add(_askLock, 2, 0);
+            _statusBar.Controls.Add(_userLabel, 3, 0);
+            _statusBar.Controls.Add(_dataLabel, 4, 0);
+            _statusBar.Controls.Add(_alertLabel, 5, 0);
         }
 
         // ---------------- navigation ----------------
 
         public void NavTo(string key)
         {
+            string label = "";
             for (int i = 0; i < _nav.Count; i++)
             {
                 if (_nav[i][0] == key)
                 {
-                    if (_tabs.SelectedIndex != i) _tabs.SelectedIndex = i;
-                    else ActivateCurrent();
-                    return;
+                    label = _nav[i][1];
+                    break;
                 }
             }
-        }
+            if (label.Length == 0) return;
 
-        private void ActivateCurrent()
-        {
-            TabPage tp = _tabs.SelectedTab;
-            if (tp == null) return;
-            foreach (KeyValuePair<string, Button> kv in _navButtons)
+            _currentPageKey = key;
+            _activeWorkId = "";
+
+            foreach (KeyValuePair<string, SidebarNavButton> kv in _navButtons)
             {
-                kv.Value.BackColor = Theme.PrimaryDark;
+                kv.Value.Active = (kv.Key == key);
             }
-            if (tp.Tag is string)
+            foreach (WorkTabEntry wt in _workTabs)
             {
-                string key = (string)tp.Tag;
-                if (_navButtons.ContainsKey(key)) _navButtons[key].BackColor = Theme.Primary;
-                EnsurePage(tp, key);
+                if (wt.Chip != null) wt.Chip.Active = false;
             }
+
+            _headerTitle.Text = label;
+            UserControl page = EnsurePage(key);
+            ShowContentControl(page);
             RefreshActive();
         }
 
-        private void EnsurePage(TabPage tp, string key)
+        private UserControl EnsurePage(string key)
         {
-            if (_pages.ContainsKey(key)) return;
+            UserControl existing;
+            if (_pages.TryGetValue(key, out existing) && existing != null) return existing;
+
             UserControl page = CreatePage(key);
-            if (page == null) return;
+            if (page == null) return null;
             page.Name = "page." + key;
+            page.Dock = DockStyle.Fill;
+            page.Visible = false;
             TvForm.SyncAccessibleIds(page);
             _pages[key] = page;
-            tp.Controls.Add(page);
+            _contentHost.Controls.Add(page);
+            return page;
+        }
+
+        private void ShowContentControl(Control target)
+        {
+            if (target == null) return;
+            _contentHost.SuspendLayout();
+            foreach (Control c in _contentHost.Controls)
+            {
+                if (!object.ReferenceEquals(c, target) && c.Visible) c.Visible = false;
+            }
+            if (target.Parent != _contentHost)
+            {
+                target.Dock = DockStyle.Fill;
+                _contentHost.Controls.Add(target);
+            }
+            target.Visible = true;
+            target.BringToFront();
+            _contentHost.ResumeLayout(true);
         }
 
         private UserControl CreatePage(string key)
@@ -367,24 +516,62 @@ namespace Etabli
         public void OpenWorkTab(Travail t)
         {
             if (t == null) return;
-            for (int i = _nav.Count; i < _tabs.TabPages.Count; i++)
+            for (int i = 0; i < _workTabs.Count; i++)
             {
-                TabPage tp = _tabs.TabPages[i];
-                if ((string)tp.Tag == t.Id)
+                if (_workTabs[i].Id == t.Id)
                 {
-                    _tabs.SelectedIndex = i;
-                    RefreshActive();
+                    ActivateWorkTab(t.Id);
                     return;
                 }
             }
-            TabPage page = new TabPage(t.Numero);
-            page.Tag = t.Id;
             WorkForm wf = new WorkForm(t.Id);
+            wf.Dock = DockStyle.Fill;
+            wf.Visible = false;
             wf.OpenWork += OpenWorkTab;
-            page.Controls.Add(wf);
-            _tabs.TabPages.Add(page);
+            _contentHost.Controls.Add(wf);
+
+            WorkTabEntry entry = new WorkTabEntry();
+            entry.Id = t.Id;
+            entry.Numero = t.Numero;
+            entry.Form = wf;
+
+            WorkTabChip chip = new WorkTabChip(t.Id, t.Numero);
+            chip.Name = "worktab." + t.Id;
+            chip.AccessibleName = "Onglet travail " + t.Numero;
+            chip.Activated += delegate { ActivateWorkTab(entry.Id); };
+            chip.CloseRequested += delegate { CloseWorkTab(entry.Id); };
+            chip.DetachRequested += delegate { DetachWorkTab(entry.Id); };
+            chip.ContextRequested += delegate(Point screenPt)
+            {
+                _menuWorkId = entry.Id;
+                _tabMenu.Show(screenPt);
+            };
+            entry.Chip = chip;
+
+            _workTabs.Add(entry);
             _workTabIds.Add(t.Id);
-            _tabs.SelectedIndex = _tabs.TabPages.Count - 1;
+            _workTabsHost.Controls.Add(chip);
+            ActivateWorkTab(t.Id);
+        }
+
+        private void ActivateWorkTab(string travailId)
+        {
+            WorkTabEntry target = null;
+            foreach (WorkTabEntry wt in _workTabs)
+            {
+                bool match = wt.Id == travailId;
+                if (wt.Chip != null) wt.Chip.Active = match;
+                if (match) target = wt;
+            }
+            if (target == null) return;
+
+            _activeWorkId = target.Id;
+            foreach (KeyValuePair<string, SidebarNavButton> kv in _navButtons)
+            {
+                kv.Value.Active = false;
+            }
+            _headerTitle.Text = "Travail " + target.Numero;
+            ShowContentControl(target.Form);
             RefreshActive();
         }
 
@@ -395,12 +582,34 @@ namespace Etabli
             OpenWorkTab(t);
         }
 
-        private void CloseTab(TabPage tp)
+        private void CloseWorkTab(string travailId)
         {
-            if (!IsWorkTab(tp)) return;
-            _lastClosed = (string)tp.Tag;
-            _workTabIds.Remove(_lastClosed);
-            _tabs.TabPages.Remove(tp);
+            for (int i = 0; i < _workTabs.Count; i++)
+            {
+                if (_workTabs[i].Id != travailId) continue;
+                WorkTabEntry wt = _workTabs[i];
+                _lastClosed = wt.Id;
+                _workTabs.RemoveAt(i);
+                _workTabIds.Remove(wt.Id);
+                if (wt.Chip != null)
+                {
+                    _workTabsHost.Controls.Remove(wt.Chip);
+                    wt.Chip.Dispose();
+                }
+                if (wt.Form != null)
+                {
+                    _contentHost.Controls.Remove(wt.Form);
+                    wt.Form.Dispose();
+                }
+                if (_activeWorkId == wt.Id)
+                {
+                    if (_workTabs.Count > 0)
+                        ActivateWorkTab(_workTabs[Math.Min(i, _workTabs.Count - 1)].Id);
+                    else
+                        NavTo(_currentPageKey);
+                }
+                return;
+            }
         }
 
         private void ReopenLastTab()
@@ -411,82 +620,166 @@ namespace Etabli
             _lastClosed = null;
         }
 
-        private void DetachTab(TabPage tp)
+        private void DetachWorkTab(string travailId)
         {
-            if (!IsWorkTab(tp)) return;
-            string id = (string)tp.Tag;
-            WorkForm wf = (WorkForm)tp.Controls[0];
-            tp.Controls.Remove(wf);
-            _tabs.TabPages.Remove(tp);
-            _workTabIds.Remove(id);
-            DetachedWorkForm f = new DetachedWorkForm(wf, id, this);
-            f.Show(this);
+            for (int i = 0; i < _workTabs.Count; i++)
+            {
+                if (_workTabs[i].Id != travailId) continue;
+                WorkTabEntry wt = _workTabs[i];
+                _workTabs.RemoveAt(i);
+                _workTabIds.Remove(wt.Id);
+                if (wt.Chip != null)
+                {
+                    _workTabsHost.Controls.Remove(wt.Chip);
+                    wt.Chip.Dispose();
+                }
+                if (wt.Form != null)
+                {
+                    _contentHost.Controls.Remove(wt.Form);
+                    wt.Form.Visible = true;
+                }
+                if (_activeWorkId == wt.Id)
+                {
+                    if (_workTabs.Count > 0) ActivateWorkTab(_workTabs[0].Id);
+                    else NavTo(_currentPageKey);
+                }
+                DetachedWorkForm f = new DetachedWorkForm(wt.Form, wt.Id, this);
+                f.Show(this);
+                return;
+            }
         }
 
         public void Reattach(WorkForm wf, string travailId)
         {
             OpenWorkTab(Store.GetTravail(travailId));
-            wf.Dispose();
+            if (wf != null && !wf.IsDisposed) wf.Dispose();
         }
 
         private void RefreshActive()
         {
-            TabPage tp = _tabs.SelectedTab;
-            if (tp == null) return;
-            if (tp.Tag is string)
+            if (!string.IsNullOrEmpty(_activeWorkId))
             {
-                string key = (string)tp.Tag;
-                UserControl page;
-                if (_pages.TryGetValue(key, out page) && page != null)
+                foreach (WorkTabEntry wt in _workTabs)
                 {
-                    try { page.GetType().InvokeMember("RefreshData",
-                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.InvokeMethod,
-                        null, page, null); }
-                    catch { }
+                    if (wt.Id == _activeWorkId && wt.Form != null)
+                    {
+                        wt.Form.RefreshAll();
+                        TvForm.SyncAccessibleIds(wt.Form);
+                        return;
+                    }
                 }
             }
-            else
+            UserControl page;
+            if (_pages.TryGetValue(_currentPageKey, out page) && page != null)
             {
-                WorkForm wf = tp.Controls.Count > 0 ? tp.Controls[0] as WorkForm : null;
-                if (wf != null) wf.RefreshAll();
+                try
+                {
+                    page.GetType().InvokeMember("RefreshData",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.InvokeMethod,
+                        null, page, null);
+                }
+                catch { }
+                TvForm.SyncAccessibleIds(page);
             }
+        }
+
+        // ---------------- thème dynamique ----------------
+
+        private void OnThemeChanged()
+        {
+            if (_closing || IsDisposed || Disposing) return;
+            ApplyThemeToShell();
+        }
+
+        private void ApplyThemeToShell()
+        {
+            BackColor = Theme.Bg;
+            if (_contentHost != null) _contentHost.BackColor = Theme.Bg;
+            if (_header != null)
+            {
+                _header.BackColor = Theme.Panel;
+                _header.Invalidate();
+            }
+            if (_headerTitle != null) _headerTitle.ForeColor = Theme.Text;
+            if (_workTabsHost != null) _workTabsHost.BackColor = Theme.Panel;
+            if (_userPill != null) _userPill.BackColor = Theme.Primary;
+            if (_statusBar != null)
+            {
+                _statusBar.BackColor = Theme.Panel;
+                _statusBar.Invalidate();
+            }
+            if (_userLabel != null) _userLabel.ForeColor = Theme.Text;
+            if (_dataLabel != null) _dataLabel.ForeColor = Theme.Muted;
+            UpdateStatus();
+            Invalidate(true);
         }
 
         // ---------------- raccourcis ----------------
 
+        public bool HandleShortcutForTest(Keys keyData)
+        {
+            return ProcessShellKeyData(keyData);
+        }
+
         private void ShellKeys(object sender, KeyEventArgs e)
         {
-            bool ctrl = e.Control && !e.Shift && !e.Alt;
-            bool ctrlShift = e.Control && e.Shift && !e.Alt;
-            if (ctrl && e.KeyCode == Keys.N) { ShowQuickEntry(""); e.Handled = true; }
-            else if (ctrl && e.KeyCode == Keys.K) { ShowPalette(); e.Handled = true; }
-            else if (e.Control && e.KeyCode == Keys.Tab)
+            if (ProcessShellKeyData(e.KeyData))
             {
-                int n = _tabs.TabPages.Count;
-                _tabs.SelectedIndex = ctrlShift
-                    ? (_tabs.SelectedIndex + n - 1) % n
-                    : (_tabs.SelectedIndex + 1) % n;
                 e.Handled = true;
             }
-            else if (ctrl && e.KeyCode == Keys.W)
+        }
+
+        private bool ProcessShellKeyData(Keys keyData)
+        {
+            Keys modifiers = keyData & Keys.Modifiers;
+            Keys code = keyData & Keys.KeyCode;
+            bool ctrl = modifiers == Keys.Control;
+            bool ctrlShift = modifiers == (Keys.Control | Keys.Shift);
+
+            // Ctrl+1..9 : accès direct aux 9 premiers modules
+            if (ctrl && ((code >= Keys.D1 && code <= Keys.D9) || (code >= Keys.NumPad1 && code <= Keys.NumPad9)))
             {
-                if (IsWorkTab(_tabs.SelectedTab)) CloseTab(_tabs.SelectedTab);
-                e.Handled = true;
+                int idx = (code >= Keys.NumPad1 && code <= Keys.NumPad9)
+                    ? (code - Keys.NumPad1)
+                    : (code - Keys.D1);
+                if (idx >= 0 && idx < _nav.Count)
+                {
+                    NavTo(_nav[idx][0]);
+                    return true;
+                }
             }
-            else if (ctrlShift && e.KeyCode == Keys.T) { ReopenLastTab(); e.Handled = true; }
-            else if (ctrl && e.KeyCode == Keys.Z) { DoUndo(); e.Handled = true; }
-            else if (ctrl && e.KeyCode == Keys.M) { NavTo("prod"); e.Handled = true; }
-            else if (ctrl && e.KeyCode == Keys.L) { NavTo("materials"); e.Handled = true; }
-            else if (ctrl && e.KeyCode == Keys.F)
+
+            if (ctrl && code == Keys.N) { ShowQuickEntry(""); return true; }
+            if (ctrl && code == Keys.K) { ShowPalette(); return true; }
+            if (modifiers == Keys.Control && code == Keys.Tab)
+            {
+                CycleNextOrPrev(false);
+                return true;
+            }
+            if (ctrlShift && code == Keys.Tab)
+            {
+                CycleNextOrPrev(true);
+                return true;
+            }
+            if (ctrl && code == Keys.W)
+            {
+                if (!string.IsNullOrEmpty(_activeWorkId)) CloseWorkTab(_activeWorkId);
+                return true;
+            }
+            if (ctrlShift && code == Keys.T) { ReopenLastTab(); return true; }
+            if (ctrl && code == Keys.Z) { DoUndo(); return true; }
+            if (ctrl && code == Keys.M) { NavTo("prod"); return true; }
+            if (ctrl && code == Keys.L) { NavTo("materials"); return true; }
+            if (ctrl && code == Keys.F)
             {
                 NavTo("works");
                 UserControl page;
                 if (_pages.TryGetValue("works", out page) && page is WorkListPage) ((WorkListPage)page).FocusSearch();
-                e.Handled = true;
+                return true;
             }
-            else if (ctrl && e.KeyCode == Keys.Oemcomma) { NavTo("settings"); e.Handled = true; }
-            else if (e.KeyCode == Keys.F5) { RefreshActive(); UpdateStatus(); e.Handled = true; }
-            else if (e.KeyCode == Keys.F11)
+            if (ctrl && code == Keys.Oemcomma) { NavTo("settings"); return true; }
+            if (modifiers == Keys.None && code == Keys.F5) { RefreshActive(); UpdateStatus(); return true; }
+            if (modifiers == Keys.None && code == Keys.F11)
             {
                 if (WindowState != FormWindowState.Maximized)
                 {
@@ -498,25 +791,57 @@ namespace Etabli
                     FormBorderStyle = FormBorderStyle.Sizable;
                     WindowState = FormWindowState.Normal;
                 }
-                e.Handled = true;
+                return true;
             }
-            else if (e.KeyCode == Keys.F1) { ShowHelp(); e.Handled = true; }
-            else if (ctrl && e.KeyCode == Keys.P)
+            if (modifiers == Keys.None && code == Keys.F1) { ShowHelp(); return true; }
+            if (ctrl && code == Keys.P)
             {
-                TabPage tp = _tabs.SelectedTab;
-                if (IsWorkTab(tp) && tp.Controls.Count > 0) ((WorkForm)tp.Controls[0]).PrintDefault();
-                e.Handled = true;
+                if (!string.IsNullOrEmpty(_activeWorkId))
+                {
+                    foreach (WorkTabEntry wt in _workTabs)
+                    {
+                        if (wt.Id == _activeWorkId && wt.Form != null) { wt.Form.PrintDefault(); break; }
+                    }
+                }
+                return true;
             }
-            else if (e.KeyCode == Keys.Escape && IsWorkTab(_tabs.SelectedTab))
+            if (modifiers == Keys.None && code == Keys.Escape && !string.IsNullOrEmpty(_activeWorkId))
             {
-                CloseTab(_tabs.SelectedTab);
-                e.Handled = true;
+                CloseWorkTab(_activeWorkId);
+                return true;
             }
+            return false;
+        }
+
+        private void CycleNextOrPrev(bool prev)
+        {
+            if (_workTabs.Count > 0 && !string.IsNullOrEmpty(_activeWorkId))
+            {
+                int cur = -1;
+                for (int i = 0; i < _workTabs.Count; i++)
+                {
+                    if (_workTabs[i].Id == _activeWorkId) { cur = i; break; }
+                }
+                int next = prev
+                    ? (cur <= 0 ? -1 : cur - 1)
+                    : (cur + 1 >= _workTabs.Count ? -1 : cur + 1);
+                if (next >= 0) { ActivateWorkTab(_workTabs[next].Id); return; }
+                NavTo(_currentPageKey);
+                return;
+            }
+            int navIdx = 0;
+            for (int i = 0; i < _nav.Count; i++)
+            {
+                if (_nav[i][0] == _currentPageKey) { navIdx = i; break; }
+            }
+            int nextNav = prev ? (navIdx + _nav.Count - 1) % _nav.Count : (navIdx + 1) % _nav.Count;
+            NavTo(_nav[nextNav][0]);
         }
 
         public void ShowQuickEntry(string prefill)
         {
-            QuickEntryDialog.Run(this, prefill, delegate(Travail t) { OpenWorkTab(t); RefreshActive(); });
+            QuickEntryDialog.Run(this, prefill, delegate(Travail t) { OpenWorkTab(t); });
+            RefreshActive();
         }
 
         public void ShowPalette()
@@ -528,8 +853,9 @@ namespace Etabli
         {
             Ui.Info(this,
                 "Raccourcis :\r\n" +
+                "  Ctrl+1..9 : accéder directement aux modules\r\n" +
                 "  Ctrl+N : saisie rapide d'un travail\r\n" +
-                "  Ctrl+K : palette de commandes\r\n" +
+                "  Ctrl+K : palette de commandes et recherche globale\r\n" +
                 "  Ctrl+F : recherche travaux\r\n" +
                 "  Ctrl+M : ma file (production)\r\n" +
                 "  Ctrl+L : saisie de lot (scan)\r\n" +
@@ -546,7 +872,7 @@ namespace Etabli
         {
             try
             {
-                if (!Store.CanUndo()) { Ui.Notify("Rien à annuler."); return; }
+                if (!Store.CanUndo()) { Ui.ToastInfo("Rien à annuler."); return; }
                 string desc = Store.UndoDescription();
                 if (!Ui.Confirm(this, "Annuler ?", desc, false)) return;
                 Store.Undo();
@@ -559,22 +885,45 @@ namespace Etabli
             RefreshActive();
         }
 
-        // ---------------- barre d'etat / maintenance ----------------
+        // ---------------- barre d'état / maintenance ----------------
+
+        private static string ComputeInitials(string displayName)
+        {
+            if (string.IsNullOrEmpty(displayName)) return "ET";
+            string[] parts = displayName.Trim().Split(new char[] { ' ', '-', '_' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return "ET";
+            if (parts.Length == 1)
+                return parts[0].Length >= 2 ? parts[0].Substring(0, 2).ToUpperInvariant() : parts[0].ToUpperInvariant();
+            return (parts[0].Substring(0, 1) + parts[parts.Length - 1].Substring(0, 1)).ToUpperInvariant();
+        }
 
         public void UpdateStatus()
         {
             if (_licLabel == null) return;
             _licLabel.Text = LicenseState.StatusText();
             _licLabel.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
+            if (_licTip != null) _licTip.SetToolTip(_licLabel, LicenseState.StatusDetail());
+
             bool writer = NasLock.IsWriter;
-            _lockLabel.Text = writer ? "Poste écrivain" : "Lecture seule (verrou d'un autre poste)";
+            _lockLabel.Text = writer ? "Poste écrivain" : "Lecture seule (autre poste)";
             _lockLabel.ForeColor = writer ? Theme.Ok : Theme.Warn;
             _askLock.Visible = !writer;
+
             if (Store.CurrentUser != null)
             {
-                _userLabel.Text = Store.CurrentUser.DisplayName + " - " + Store.RoleLabel(Store.CurrentUser.Role);
+                string full = Store.CurrentUser.DisplayName + " - " + Store.RoleLabel(Store.CurrentUser.Role);
+                _userLabel.Text = full;
+                if (_userPill != null)
+                {
+                    _userPill.Text = ComputeInitials(Store.CurrentUser.DisplayName);
+                    _userPill.AccessibleName = "Utilisateur : " + full;
+                    if (_licTip != null) _licTip.SetToolTip(_userPill, full + " (cliquer pour verrouiller)");
+                }
             }
-            _dataLabel.Text = Store.DataDir;
+            string dir = (Store.DataDir ?? "").TrimEnd('\\', '/');
+            string leaf = dir.Length > 0 ? System.IO.Path.GetFileName(dir) : "";
+            _dataLabel.Text = leaf.Length > 0 ? ("Données : " + leaf) : dir;
+            if (_licTip != null && dir.Length > 0) _licTip.SetToolTip(_dataLabel, Store.DataDir);
             int alerts = Store.UiAlerts != null ? Store.UiAlerts.Count : 0;
             _alertLabel.Text = alerts > 0 ? alerts + " alerte(s)" : "";
         }
@@ -595,7 +944,7 @@ namespace Etabli
 
         private void Housekeeping(object sender, EventArgs e)
         {
-            if (_closing) return;
+            if (_closing || IsDisposed || Disposing) return;
             try
             {
                 LicenseState.TouchLastSeen();
@@ -614,8 +963,9 @@ namespace Etabli
                 }
             }
             catch { }
+            if (_closing || IsDisposed || Disposing) return;
             UpdateStatus();
-            if (_tabs.SelectedTab != null && _tabs.SelectedTab.Tag is string && (string)_tabs.SelectedTab.Tag == "today")
+            if (string.IsNullOrEmpty(_activeWorkId) && _currentPageKey == "today")
             {
                 RefreshActive();
             }
@@ -623,16 +973,16 @@ namespace Etabli
 
         private void OnAfterRestore()
         {
-            if (_closing || IsDisposed) return;
+            if (_closing || IsDisposed || Disposing) return;
             try
             {
                 foreach (Form f in OwnedForms)
                 {
                     if (f is DetachedWorkForm) f.Close();
                 }
-                for (int i = _tabs.TabPages.Count - 1; i >= _nav.Count; i--)
+                for (int i = _workTabs.Count - 1; i >= 0; i--)
                 {
-                    _tabs.TabPages.RemoveAt(i);
+                    CloseWorkTab(_workTabs[i].Id);
                 }
                 _workTabIds.Clear();
                 _lastClosed = null;
@@ -668,6 +1018,7 @@ namespace Etabli
 
         public void LockNow()
         {
+            if (_closing || IsDisposed || Disposing) return;
             _lastInput = DateTime.Now;
             using (LoginForm lockDlg = new LoginForm(true))
             {
@@ -678,7 +1029,7 @@ namespace Etabli
 
         private void CheckIdle()
         {
-            if (_closing || Store.CurrentUser == null) return;
+            if (_closing || IsDisposed || Disposing || Store.CurrentUser == null) return;
             int minutes = Store.Data.Settings.SessionLockMinutes;
             if (minutes <= 0) minutes = 15;
             if (DateTime.Now - _lastInput > TimeSpan.FromMinutes(minutes))
@@ -688,15 +1039,28 @@ namespace Etabli
                 {
                     lockDlg.ShowDialog(this);
                 }
-                UpdateStatus();
+                if (!_closing && !IsDisposed) UpdateStatus();
             }
+        }
+
+        private void StopRuntimeHooks()
+        {
+            _closing = true;
+            BackupEngine.AfterRestore -= OnAfterRestore;
+            Theme.ThemeChanged -= OnThemeChanged;
+            if (_idleFilter != null)
+            {
+                try { Application.RemoveMessageFilter(_idleFilter); } catch { }
+                _idleFilter = null;
+            }
+            DisposeTimer(ref _timer);
+            DisposeTimer(ref _idleTimer);
         }
 
         private void OnClosingForm(object sender, FormClosingEventArgs e)
         {
             if (_closing) return;
-            _closing = true;
-            BackupEngine.AfterRestore -= OnAfterRestore;
+            StopRuntimeHooks();
             try
             {
                 if (Store.CurrentUser != null && !Store.UnreadableContainer)
@@ -707,6 +1071,45 @@ namespace Etabli
                 Store.CleanupTempFiles();
             }
             catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                StopRuntimeHooks();
+                if (_licTip != null)
+                {
+                    try { _licTip.Dispose(); } catch { }
+                    _licTip = null;
+                }
+                if (_tabMenu != null)
+                {
+                    try { _tabMenu.Dispose(); } catch { }
+                    _tabMenu = null;
+                }
+                foreach (WorkTabEntry wt in _workTabs)
+                {
+                    if (wt.Form != null && !wt.Form.IsDisposed)
+                    {
+                        try { wt.Form.Dispose(); } catch { }
+                    }
+                    if (wt.Chip != null && !wt.Chip.IsDisposed)
+                    {
+                        try { wt.Chip.Dispose(); } catch { }
+                    }
+                }
+                _workTabs.Clear();
+                foreach (KeyValuePair<string, UserControl> kv in _pages)
+                {
+                    if (kv.Value != null && !kv.Value.IsDisposed)
+                    {
+                        try { kv.Value.Dispose(); } catch { }
+                    }
+                }
+                _pages.Clear();
+            }
+            base.Dispose(disposing);
         }
 
         private void RestoreWorkspace()
@@ -725,7 +1128,220 @@ namespace Etabli
             catch { }
         }
 
-        // ---------------- filtre d'inactivite ----------------
+        // ---------------- barre latérale owner-drawn ----------------
+
+        private sealed class SidebarNavButton : Button
+        {
+            public string NavKey { get; private set; }
+            public string LabelText { get; private set; }
+            public string ShortcutHint { get; private set; }
+
+            private bool _active;
+            private bool _collapsed;
+            private bool _hover;
+            private bool _focused;
+
+            public bool Active
+            {
+                get { return _active; }
+                set { if (_active != value) { _active = value; Invalidate(); } }
+            }
+
+            public bool Collapsed
+            {
+                get { return _collapsed; }
+                set { if (_collapsed != value) { _collapsed = value; Invalidate(); } }
+            }
+
+            public SidebarNavButton(string key, string label, string shortcutHint)
+            {
+                NavKey = key;
+                LabelText = label;
+                ShortcutHint = shortcutHint ?? "";
+                Text = label;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                         ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                FlatStyle = FlatStyle.Flat;
+                FlatAppearance.BorderSize = 0;
+                BackColor = Theme.SidebarBg;
+                ForeColor = Theme.SidebarText;
+                Font = Theme.BodyFont;
+                Cursor = Cursors.Hand;
+                Margin = new Padding(0);
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+            protected override void OnGotFocus(EventArgs e) { _focused = true; Invalidate(); base.OnGotFocus(e); }
+            protected override void OnLostFocus(EventArgs e) { _focused = false; Invalidate(); base.OnLostFocus(e); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+                Color bg = _active ? Theme.SidebarActive : (_hover ? Theme.SidebarHover : Theme.SidebarBg);
+                using (SolidBrush br = new SolidBrush(bg))
+                {
+                    g.FillRectangle(br, ClientRectangle);
+                }
+
+                // Barre d'accent active à gauche (x=0..4)
+                if (_active)
+                {
+                    using (SolidBrush bar = new SolidBrush(Color.FromArgb(56, 189, 248)))
+                    {
+                        g.FillRectangle(bar, 0, 4, 4, Math.Max(4, Height - 8));
+                    }
+                }
+
+                // Icône vectorielle GDI+ (centrée dans x=14..30)
+                Color iconColor = _active ? Color.White : Theme.SidebarText;
+                int iy = Math.Max(4, (Height - 16) / 2);
+                UiIcons.Draw(g, NavKey, new Rectangle(14, iy, 16, 16), iconColor);
+
+                if (!_collapsed)
+                {
+                    Font f = _active ? Theme.BodyBoldFont : Theme.BodyFont;
+                    int rightReserve = string.IsNullOrEmpty(ShortcutHint) ? 8 : 50;
+                    Rectangle txtR = new Rectangle(38, 0, Math.Max(10, Width - 38 - rightReserve), Height);
+                    TextRenderer.DrawText(g, LabelText, f, txtR, _active ? Color.White : Theme.SidebarText,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+
+                    if (!string.IsNullOrEmpty(ShortcutHint) && Width >= 150)
+                    {
+                        Rectangle hintR = new Rectangle(Width - 48, 0, 40, Height);
+                        TextRenderer.DrawText(g, ShortcutHint, Theme.SmallFont, hintR, Theme.SidebarMuted,
+                            TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                    }
+                }
+
+                if (_focused)
+                {
+                    using (Pen fp = new Pen(Theme.BorderFocus, 1.5f))
+                    {
+                        g.DrawRectangle(fp, 2, 2, Math.Max(4, Width - 5), Math.Max(4, Height - 5));
+                    }
+                }
+            }
+        }
+
+        // ---------------- pastille d'onglet de travail ----------------
+
+        private sealed class WorkTabChip : Control
+        {
+            public string TravailId { get; private set; }
+            public string Numero { get; private set; }
+            private bool _active;
+            private bool _hover;
+            private bool _hoverClose;
+            private Point _dragStart;
+            private bool _dragging;
+
+            public event Action Activated;
+            public event Action CloseRequested;
+            public event Action DetachRequested;
+            public event Action<Point> ContextRequested;
+
+            public bool Active
+            {
+                get { return _active; }
+                set { if (_active != value) { _active = value; Invalidate(); } }
+            }
+
+            public WorkTabChip(string id, string numero)
+            {
+                TravailId = id;
+                Numero = numero ?? "";
+                Text = Numero;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                         ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                Font = Theme.SmallBoldFont;
+                Cursor = Cursors.Hand;
+                Margin = new Padding(0, 0, Theme.S2, 0);
+                Size sz = TextRenderer.MeasureText(Numero, Theme.SmallBoldFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
+                Size = new Size(Math.Max(92, sz.Width + 36), 30);
+            }
+
+            private Rectangle CloseRect()
+            {
+                return new Rectangle(Width - 22, (Height - 18) / 2, 18, 18);
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button == MouseButtons.Left)
+                {
+                    if (CloseRect().Contains(e.Location))
+                    {
+                        if (CloseRequested != null) CloseRequested();
+                        return;
+                    }
+                    _dragStart = e.Location;
+                    _dragging = true;
+                    if (Activated != null) Activated();
+                }
+                else if (e.Button == MouseButtons.Middle)
+                {
+                    if (CloseRequested != null) CloseRequested();
+                }
+                else if (e.Button == MouseButtons.Right)
+                {
+                    if (ContextRequested != null) ContextRequested(PointToScreen(e.Location));
+                }
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                bool hc = CloseRect().Contains(e.Location);
+                if (hc != _hoverClose) { _hoverClose = hc; Invalidate(); }
+                if (_dragging && e.Button == MouseButtons.Left)
+                {
+                    if (Math.Abs(e.X - _dragStart.X) > 24 || Math.Abs(e.Y - _dragStart.Y) > 24)
+                    {
+                        _dragging = false;
+                        if (DetachRequested != null) DetachRequested();
+                    }
+                }
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e) { _dragging = false; base.OnMouseUp(e); }
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; _hoverClose = false; Invalidate(); base.OnMouseLeave(e); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                g.Clear(Parent != null ? Parent.BackColor : Theme.Panel);
+
+                Color bg = _active ? Theme.PrimaryLight : (_hover ? Theme.SecondaryHover : Theme.PanelAlt);
+                Color bc = _active ? Theme.Primary : Theme.Border;
+                Rectangle r = new Rectangle(1, 1, Math.Max(4, Width - 3), Math.Max(4, Height - 3));
+                using (GraphicsPath path = Ui.RoundPath(r, Theme.RadiusControl))
+                using (SolidBrush br = new SolidBrush(bg))
+                using (Pen pen = new Pen(bc, _active ? 1.5f : 1f))
+                {
+                    g.FillPath(br, path);
+                    g.DrawPath(pen, path);
+                }
+
+                Rectangle txtR = new Rectangle(8, 0, Math.Max(10, Width - 30), Height);
+                TextRenderer.DrawText(g, Numero, Theme.SmallBoldFont, txtR, Theme.Text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+
+                Rectangle cr = CloseRect();
+                Color xCol = _hoverClose ? Theme.Danger : Theme.Muted;
+                TextRenderer.DrawText(g, "×", Theme.SmallBoldFont, cr, xCol,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+        }
+
+        // ---------------- filtre d'inactivité ----------------
         private class IdleFilter : IMessageFilter
         {
             private Action _ping;
@@ -740,7 +1356,7 @@ namespace Etabli
     }
 
     // ------------------------------------------------------------------
-    // Fenetre autonome pour un onglet de travail detache (meme Store).
+    // Fenêtre autonome pour un onglet de travail détaché (même Store).
     // ------------------------------------------------------------------
     public class DetachedWorkForm : TvForm
     {
@@ -767,6 +1383,7 @@ namespace Etabli
             bar.Padding = new Padding(8, 6, 8, 6);
             bar.BackColor = Theme.Bg;
             FlatButton reattach = FlatButton.PrimaryBtn("Rattacher à la fenêtre principale");
+            reattach.AccessibleName = "Rattacher à la fenêtre principale";
             reattach.Click += delegate { Close(); _owner.Reattach(_wf, _id); };
             bar.Controls.Add(reattach);
 

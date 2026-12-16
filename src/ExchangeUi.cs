@@ -42,7 +42,7 @@ namespace Etabli
         {
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = Theme.BodyFont;
 
             // ================= deux colonnes =================
             TableLayoutPanel cols = new TableLayoutPanel();
@@ -75,7 +75,7 @@ namespace Etabli
             Label tId = Ui.Caption("Mon identité d'échange", true, 9.5f);
             _idInfo = Ui.Muted("");
             _idFp = Ui.Caption("", true, 9.5f);
-            _idFp.ForeColor = Theme.PrimaryDark;
+            _idFp.ForeColor = Theme.PrimaryText;
             FlowLayoutPanel idBtns = Ui.Toolbar();
             idBtns.BackColor = Theme.Panel;
             idBtns.Padding = new Padding(0, 4, 0, 0);
@@ -134,6 +134,7 @@ namespace Etabli
             sendFields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             sendFields.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _workNum = Ui.Input();
+            Ui.SetPlaceholder(_workNum, "Ex. TR-2026-0001");
             _workNum.TextChanged += delegate { ValidateWork(); };
             Panel fWork = Ui.Field("N° de travail :", _workNum); fWork.Margin = new Padding(0, 0, 6, 4);
             sendFields.Controls.Add(fWork, 0, 0);
@@ -181,7 +182,7 @@ namespace Etabli
             FlowLayoutPanel impBtns = Ui.Toolbar();
             impBtns.BackColor = Theme.Panel;
             impBtns.Padding = new Padding(0, 6, 0, 0);
-            _importBtn = FlatButton.PrimaryBtn("Importer un paquet (.dentpack)…");
+            _importBtn = FlatButton.SecondaryBtn("Importer un paquet (.dentpack)…");
             _importBtn.Click += delegate { ImportPackage(); };
             impBtns.Controls.Add(_importBtn);
             Ui.Stack(cardImp, impInfo, new Control[] { tImp }, new Control[] { impBtns });
@@ -354,7 +355,8 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(470, 300);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
+            f.BackColor = Theme.Bg;
 
             TableLayoutPanel fields = new TableLayoutPanel();
             fields.Dock = DockStyle.Fill;
@@ -369,7 +371,9 @@ namespace Etabli
             TextBox msgBox = new TextBox();
             msgBox.Multiline = true;
             msgBox.Height = 90;
-            msgBox.Font = new Font("Segoe UI", 10f);
+            msgBox.Font = Theme.FontOf(10f, FontStyle.Regular);
+            msgBox.BackColor = Theme.Panel;
+            msgBox.ForeColor = Theme.Text;
             msgBox.BorderStyle = BorderStyle.FixedSingle;
             fields.Controls.Add(Ui.Field("Message (500 caractères max) :", msgBox), 0, 1);
             Label hint = Ui.Muted("Le paquet signé est enregistré chez vous : Établi ne l'envoie pas " +
@@ -384,6 +388,7 @@ namespace Etabli
             btns.Height = 52;
             btns.Padding = new Padding(10, 8, 10, 8);
             btns.FlowDirection = FlowDirection.RightToLeft;
+            btns.BackColor = Theme.Bg;
             f.Controls.Add(btns);
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
@@ -523,7 +528,8 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(540, 330);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
+            f.BackColor = Theme.Bg;
 
             TableLayoutPanel fields = new TableLayoutPanel();
             fields.Dock = DockStyle.Fill;
@@ -542,7 +548,7 @@ namespace Etabli
             fp.Dock = DockStyle.Top;
             fp.AutoSize = false;
             fp.Height = 48;
-            fp.ForeColor = Theme.PrimaryDark;
+            fp.ForeColor = Theme.PrimaryText;
             fields.Controls.Add(fp, 0, 1);
             Label warn = Ui.Muted("Comparez cette empreinte avec celle donnée par le cabinet " +
                 "(à voix haute, par téléphone) avant de faire confiance. Rattachez ensuite " +

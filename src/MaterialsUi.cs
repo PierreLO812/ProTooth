@@ -50,11 +50,11 @@ namespace Etabli
         {
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
-            Font = new Font("Segoe UI", 9f);
+            Font = Theme.FontOf(9f, FontStyle.Regular);
 
             TabControl tabs = new TabControl();
             tabs.Dock = DockStyle.Fill;
-            tabs.Font = new Font("Segoe UI", 9.5f);
+            tabs.Font = Theme.BodyFont;
 
             TabPage tabMat = new TabPage("Matériaux et lots");
             tabMat.BackColor = Theme.Bg;
@@ -83,6 +83,7 @@ namespace Etabli
             _scanInput = Ui.Input();
             _scanInput.Width = 300;
             _scanInput.Margin = new Padding(0, 3, 10, 3);
+            Ui.SetPlaceholder(_scanInput, "Code GS1 ou n° de lot…");
             _scanInput.KeyDown += ScanKeyDown;
             Label hint = Ui.Muted("GTIN (01), lot (10), péremption (17) — Entrée pour valider.");
             hint.Margin = new Padding(0, 7, 0, 4);
@@ -122,6 +123,7 @@ namespace Etabli
             Label lblF = FlowLabel("Filtre :");
             _matFilter = Ui.Input();
             _matFilter.Width = 150;
+            Ui.SetPlaceholder(_matFilter, "Filtrer les matériaux…");
             _matFilter.KeyDown += FilterKeyDown;
             _matFilter.TextChanged += FilterTextChanged;
             filterRow.Controls.Add(lblF);
@@ -802,7 +804,7 @@ namespace Etabli
                     SelectMaterial(Store.GetMateriau(lot.MateriauId));
                     SelectLot(lot);
                     Ui.Notify("Lot " + lot.Numero + " sélectionné.");
-                    if (warnings.Length > 0) Ui.Info(this, warnings);
+                    if (warnings.Length > 0) Ui.NotifyWarn(warnings);
                     return;
                 }
                 if (m != null && r.Lot.Length > 0)
@@ -820,19 +822,19 @@ namespace Etabli
                             SelectLot(l);
                         }
                     }
-                    if (warnings.Length > 0) Ui.Info(this, warnings);
+                    if (warnings.Length > 0) Ui.NotifyWarn(warnings);
                     return;
                 }
                 if (m != null)
                 {
                     SelectMaterial(m);
                     Ui.Notify("Matériau sélectionné : " + m.Libelle + ".");
-                    if (warnings.Length > 0) Ui.Info(this, warnings);
+                    if (warnings.Length > 0) Ui.NotifyWarn(warnings);
                     return;
                 }
                 Ui.NotifyError("GTIN ou lot inconnu dans la base des matériaux" +
                     (r.Lot.Length > 0 ? " (lot " + r.Lot + ")." : "."));
-                if (warnings.Length > 0) Ui.Info(this, warnings);
+                if (warnings.Length > 0) Ui.NotifyWarn(warnings);
                 return;
             }
 
@@ -1142,7 +1144,7 @@ namespace Etabli
         private static Label Cap(string text, bool section)
         {
             Label l = Ui.Caption(text, section, section ? 10f : 9.5f);
-            if (section) l.ForeColor = Theme.Primary;
+            if (section) l.ForeColor = Theme.PrimaryText;
             return l;
         }
 
@@ -1176,7 +1178,7 @@ namespace Etabli
             f.MinimizeBox = false;
             f.MaximizeBox = false;
             f.ClientSize = new Size(width, height);
-            f.Font = new Font("Segoe UI", 9.5f);
+            f.Font = Theme.BodyFont;
             f.BackColor = Theme.Bg;
             return f;
         }
@@ -1238,8 +1240,8 @@ namespace Etabli
                     }
                 };
             }
-            buttons.Add(cancel);
             buttons.Add(ok);
+            buttons.Add(cancel);
             f.ShowDialog(this);
             return result;
         }
@@ -1267,14 +1269,17 @@ namespace Etabli
             ce.Text = "Marquage CE";
             ce.Checked = m.MarquageCe;
             ce.AutoSize = true;
+            ce.ForeColor = Theme.Text;
             CheckBox traceable = new CheckBox();
             traceable.Text = "Traçable (lot exigé sur les lignes)";
             traceable.Checked = m.Traceable;
             traceable.AutoSize = true;
+            traceable.ForeColor = Theme.Text;
             CheckBox actif = new CheckBox();
             actif.Text = "Actif";
             actif.Checked = m.Actif;
             actif.AutoSize = true;
+            actif.ForeColor = Theme.Text;
 
             AddField(t, "Libellé * :", libelle);
             AddField(t, "Fabricant :", fabricant);
@@ -1321,8 +1326,8 @@ namespace Etabli
                 okClicked = true;
                 f.Close();
             };
-            buttons.Add(cancel);
             buttons.Add(ok);
+            buttons.Add(cancel);
             f.ShowDialog(this);
             return okClicked;
         }
@@ -1382,8 +1387,8 @@ namespace Etabli
                 ri.QuantiteMilli = milli;
                 f.Close();
             };
-            buttons.Add(cancel);
             buttons.Add(ok);
+            buttons.Add(cancel);
             f.ShowDialog(this);
             return ri;
         }
@@ -1431,8 +1436,8 @@ namespace Etabli
                 ai.Motif = sel.Value as string;
                 f.Close();
             };
-            buttons.Add(cancel);
             buttons.Add(ok);
+            buttons.Add(cancel);
             f.ShowDialog(this);
             return ai;
         }
@@ -1524,8 +1529,8 @@ namespace Etabli
                 okClicked = true;
                 f.Close();
             };
-            buttons.Add(cancel);
             buttons.Add(ok);
+            buttons.Add(cancel);
             f.ShowDialog(this);
             return okClicked;
         }
@@ -1580,8 +1585,8 @@ namespace Etabli
                 si.Password = pass.Text;
                 f.Close();
             };
-            buttons.Add(cancel);
             buttons.Add(ok);
+            buttons.Add(cancel);
             f.ShowDialog(this);
             return si;
         }

@@ -180,6 +180,7 @@ namespace Etabli
             string prevNumero = f.Numero;
             string prevStatut = f.Statut;
             string prevDateEm = f.DateEmission;
+            string prevEmiseUtc = f.EmiseUtc;
             string prevDateEch = f.DateEcheance;
             string prevMentions = f.MentionsLegales;
             bool wasInList = Data.Factures.Contains(f);
@@ -193,10 +194,12 @@ namespace Etabli
                 ComputeInvoiceTotals(f);
                 f.Numero = NextNumber(f.TypeFacture == "avoir" ? "AV" : "FA");
                 f.Statut = "emise";
-                f.DateEmission = Clock.Today();
+                DateTime emNow = Clock.Now();
+                f.DateEmission = emNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                f.EmiseUtc = emNow.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
                 Client c = GetClient(f.ClientId);
                 int jours = c != null && c.JoursPaiement > 0 ? c.JoursPaiement : Data.Settings.JoursPaiementDefaut;
-                f.DateEcheance = Clock.Now().AddDays(jours).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                f.DateEcheance = emNow.AddDays(jours).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
                 f.MentionsLegales = InvoiceLegalMentions(f);
                 if (!wasInList) Data.Factures.Add(f);
                 // rattache les BL (uniquement pour une facture, pas pour un avoir)
@@ -236,6 +239,7 @@ namespace Etabli
                 f.Numero = prevNumero;
                 f.Statut = prevStatut;
                 f.DateEmission = prevDateEm;
+                f.EmiseUtc = prevEmiseUtc;
                 f.DateEcheance = prevDateEch;
                 f.MentionsLegales = prevMentions;
                 if (!wasInList) Data.Factures.Remove(f);
@@ -520,7 +524,10 @@ namespace Etabli
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("Date;Piece;Client;TotalHT;TotalTVA;TotalTTC");
             foreach (Facture f in Data.Factures.Where(x => x.Statut == "emise")
-                .OrderBy(x => x.DateEmission).ThenBy(x => x.Numero))
+                .OrderBy(x => x.DateEmission)
+                .ThenBy(x => x.EmiseUtc ?? "")
+                .ThenBy(x => x.TypeFacture == "avoir" ? 1 : 0)
+                .ThenBy(x => x.Numero))
             {
                 DateTime d;
                 if (!DateTime.TryParseExact(f.DateEmission, "yyyy-MM-dd",
@@ -549,7 +556,10 @@ namespace Etabli
             sb.AppendLine("JournalCode\tJournalLib\tEcritureNum\tEcritureDate\tCompteNum\tCompteLib\tCompAuxNum\tCompAuxLib\tPieceRef\tPieceDate\tEcritureLib\tDebit\tCredit\tEcritureLet\tDateLet\tValidDate\tMontantdevise\tIdevise");
             int ecriture = 0;
             foreach (Facture f in Data.Factures.Where(x => x.Statut == "emise")
-                .OrderBy(x => x.DateEmission).ThenBy(x => x.Numero))
+                .OrderBy(x => x.DateEmission)
+                .ThenBy(x => x.EmiseUtc ?? "")
+                .ThenBy(x => x.TypeFacture == "avoir" ? 1 : 0)
+                .ThenBy(x => x.Numero))
             {
                 DateTime d;
                 if (!DateTime.TryParseExact(f.DateEmission, "yyyy-MM-dd",

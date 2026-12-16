@@ -695,7 +695,7 @@ namespace Etabli
             g.SmoothingMode = SmoothingMode.None;
             if (MeshObj == null)
             {
-                TextRenderer.DrawText(g, "Aucun maillage charge", new Font("Segoe UI", 10f),
+                TextRenderer.DrawText(g, "Aucun maillage charge", Theme.FontOf(10f, FontStyle.Regular),
                     new Point(10, 10), Color.FromArgb(148, 163, 184));
                 return;
             }
@@ -756,11 +756,11 @@ namespace Etabli
 
             DrawMarkers(g);
             string info = m.TriangleCount.ToString("#,0", CultureInfo.InvariantCulture) + " triangles affiches";
-            TextRenderer.DrawText(g, info, new Font("Segoe UI", 8f), new Point(8, 6), Color.FromArgb(148, 163, 184));
+            TextRenderer.DrawText(g, info, Theme.FontOf(8f, FontStyle.Regular), new Point(8, 6), Color.FromArgb(148, 163, 184));
             if (MeasureMode)
             {
                 string hint = _ptA != null ? "Cliquez le deuxieme point..." : "Mesure : cliquez deux points du maillage";
-                TextRenderer.DrawText(g, hint, new Font("Segoe UI", 8.5f), new Point(8, 22), Color.FromArgb(255, 200, 60));
+                TextRenderer.DrawText(g, hint, Theme.SmallFont, new Point(8, 22), Color.FromArgb(255, 200, 60));
             }
         }
 
@@ -768,9 +768,9 @@ namespace Etabli
         {
             if (Measures == null) return;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            Font f = Theme.BodyBoldFont;
             using (Pen pen = new Pen(Color.FromArgb(255, 200, 60), 2f))
             using (SolidBrush bsh = new SolidBrush(Color.FromArgb(255, 200, 60)))
-            using (Font f = new Font("Segoe UI", 9.5f, FontStyle.Bold))
             {
                 foreach (ScanAnnotation a in Measures)
                 {
@@ -835,7 +835,7 @@ namespace Etabli
             Action<string, EventHandler> addBtn = delegate(string text, EventHandler h)
             {
                 FlatButton b = FlatButton.Styled(text, Color.FromArgb(51, 65, 85), Color.White);
-                b.Font = new Font("Segoe UI", 8.5f);
+                b.Font = Theme.SmallFont;
                 b.FitToText();
                 b.Click += h;
                 buttons.Controls.Add(b);
@@ -858,7 +858,7 @@ namespace Etabli
             });
 
             FlatButton measureBtn = FlatButton.Styled("Mesurer (mm)", Theme.Primary, Color.White);
-            measureBtn.Font = new Font("Segoe UI", 8.5f);
+            measureBtn.Font = Theme.SmallFont;
             measureBtn.FitToText();
             measureBtn.Click += delegate
             {
@@ -890,7 +890,7 @@ namespace Etabli
             info.Height = 26;
             info.Padding = new Padding(12, 0, 12, 0);
             info.TextAlign = ContentAlignment.MiddleLeft;
-            info.Font = new Font("Segoe UI", 9f);
+            info.Font = Theme.FontOf(9f, FontStyle.Regular);
             info.Text = "Fichier : " + (mainFile != null ? mainFile.Nom : "") +
                 (compareFile != null ? "  |  Comparatif : " + compareFile.Nom : "");
 
@@ -907,7 +907,7 @@ namespace Etabli
                 Label labL = new Label();
                 labL.Text = mainFile != null ? mainFile.Nom : "";
                 labL.AutoSize = false;
-                labL.Font = new Font("Segoe UI", 9f);
+                labL.Font = Theme.FontOf(9f, FontStyle.Regular);
                 labL.ForeColor = Color.FromArgb(148, 163, 184);
                 labL.BackColor = Color.FromArgb(24, 32, 46);
                 labL.Height = 24;
@@ -917,7 +917,7 @@ namespace Etabli
                 Label labR = new Label();
                 labR.Text = compareFile.Nom;
                 labR.AutoSize = false;
-                labR.Font = new Font("Segoe UI", 9f);
+                labR.Font = Theme.FontOf(9f, FontStyle.Regular);
                 labR.ForeColor = Color.FromArgb(148, 163, 184);
                 labR.BackColor = Color.FromArgb(24, 32, 46);
                 labR.Height = 24;

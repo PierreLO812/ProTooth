@@ -18,7 +18,8 @@ namespace Etabli
         private List<User> _userList = new List<User>();
         private List<BackupInfo> _backupList = new List<BackupInfo>();
         private TextBox _auditFilter;
-        private Label _labSaved;
+        private ComboBox _themeCombo;
+        private bool _loadingTheme;
 
         public SettingsPage()
         {
@@ -27,12 +28,11 @@ namespace Etabli
 
             Label settingsSub;
             Panel top = Ui.PageHeader("Paramètres", "", out settingsSub);
-            _labSaved = settingsSub;
 
             _tabs = new TabControl();
             _tabs.Name = "settings.tabs";
             _tabs.Dock = DockStyle.Fill;
-            _tabs.Font = new Font("Segoe UI", 9.5f);
+            _tabs.Font = Theme.BodyFont;
 
             BuildLabTab();
             BuildUsersTab();
@@ -55,15 +55,17 @@ namespace Etabli
         private void BuildLabTab()
         {
             TabPage tp = new TabPage("Laboratoire");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.AutoScroll = true;
             body.Padding = new Padding(20, 14, 20, 14);
+            body.BackColor = Theme.Bg;
 
             FlowLayoutPanel saveBar = new FlowLayoutPanel();
             saveBar.Dock = DockStyle.Bottom;
-            saveBar.Height = 50;
+            saveBar.Height = 52;
             saveBar.Padding = new Padding(12, 8, 12, 8);
             saveBar.FlowDirection = FlowDirection.RightToLeft;
             saveBar.BackColor = Theme.Bg;
@@ -73,6 +75,21 @@ namespace Etabli
             Ui.Stack(tp, body, null, new Control[] { saveBar });
 
             List<Control> rows = new List<Control>();
+            _themeCombo = Ui.Combo();
+            _themeCombo.Name = "settings.theme";
+            _themeCombo.AccessibleName = "Apparence (thème du poste)";
+            _themeCombo.Items.Add("Clair");
+            _themeCombo.Items.Add("Sombre");
+            _themeCombo.Items.Add("Système (Windows)");
+            _themeCombo.SelectedIndexChanged += delegate
+            {
+                if (_loadingTheme) return;
+                string mode = "clair";
+                if (_themeCombo.SelectedIndex == 1) mode = "sombre";
+                else if (_themeCombo.SelectedIndex == 2) mode = "systeme";
+                Theme.SaveUserPref(mode, Theme.SidebarCollapsed);
+            };
+            rows.Add(Ui.Field("Apparence (thème du poste)", _themeCombo));
             rows.Add(MakeLabField("Raison sociale", "RaisonSociale"));
             rows.Add(MakeLabField("Forme juridique", "FormeJuridique"));
             rows.Add(MakeLabField("Capital (si société)", "Capital"));
@@ -194,6 +211,7 @@ namespace Etabli
         private void BuildUsersTab()
         {
             TabPage tp = new TabPage("Utilisateurs");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             _usersGrid = new DataGridView();
             UiGrid.Setup(_usersGrid);
@@ -271,7 +289,7 @@ namespace Etabli
             {
                 string issue = Store.PasswordIssue(p1.Text);
                 strength.Text = issue.Length == 0 ? "Robustesse : suffisante." : issue;
-                strength.ForeColor = issue.Length == 0 ? Theme.Ok : Theme.Danger;
+                strength.ForeColor = Theme.IsDark ? Theme.Text : (issue.Length == 0 ? Theme.Ok : Theme.Danger);
             };
             Ui.Form(body,
                 Ui.Field("Identifiant :", login),
@@ -333,18 +351,92 @@ namespace Etabli
         private void ChangeMyPassword()
         {
             if (Store.CurrentUser == null) return;
-            User u = Store.CurrentUser;
-            string p1 = WorkForm.PromptText(this, "Mon mot de passe", "Nouveau mot de passe :");
-            if (p1 == null) return;
-            try
+            using (Form f = BuildChangeOwnPasswordDialog())
             {
-                Store.SaveUserPassword(u, p1);
-                Ui.Notify("Mot de passe changé.");
+                f.ShowDialog(this);
             }
-            catch (Exception ex)
+        }
+
+        internal Form BuildChangeOwnPasswordDialog()
+        {
+            Form f = new TvForm();
+            f.Text = "Mon mot de passe";
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.ShowInTaskbar = false;
+            f.MinimizeBox = false;
+            f.MaximizeBox = false;
+            f.BackColor = Theme.Bg;
+            f.ClientSize = new Size(460, 340);
+
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.AutoScroll = true;
+            body.Padding = new Padding(16, 12, 16, 8);
+
+            TextBox cur = Ui.Input();
+            cur.Name = "settings.mypass.current";
+            cur.UseSystemPasswordChar = true;
+            TextBox p1 = Ui.Input();
+            p1.Name = "settings.mypass.new";
+            p1.UseSystemPasswordChar = true;
+            TextBox p2 = Ui.Input();
+            p2.Name = "settings.mypass.confirm";
+            p2.UseSystemPasswordChar = true;
+
+            Label strength = Ui.Muted("8 caractères minimum (minuscules, majuscules, chiffres).");
+            strength.Name = "settings.mypass.strength";
+            Label err = Ui.Muted("");
+            err.Name = "settings.mypass.error";
+            err.ForeColor = Theme.IsDark ? Theme.Text : Theme.Danger;
+            err.AutoSize = true;
+
+            p1.TextChanged += delegate
             {
-                Ui.NotifyError(ex.Message);
-            }
+                string issue = Store.PasswordIssue(p1.Text);
+                strength.Text = issue.Length == 0 ? "Robustesse : suffisante." : issue;
+                strength.ForeColor = Theme.IsDark ? Theme.Text : (issue.Length == 0 ? Theme.Ok : Theme.Danger);
+                err.Text = "";
+            };
+
+            Ui.Form(body,
+                Ui.Field("Mot de passe actuel :", cur),
+                Ui.Field("Nouveau mot de passe :", p1),
+                Ui.Field("Confirmation :", p2),
+                strength,
+                err);
+
+            FlowLayoutPanel row = new FlowLayoutPanel();
+            row.Dock = DockStyle.Bottom;
+            row.Height = 50;
+            row.FlowDirection = FlowDirection.RightToLeft;
+            row.Padding = new Padding(10, 8, 10, 8);
+            row.BackColor = Theme.Bg;
+            FlatButton ok = FlatButton.PrimaryBtn("Enregistrer");
+            ok.Name = "settings.mypass.ok";
+            ok.Click += delegate
+            {
+                try
+                {
+                    Store.ChangeOwnPassword(cur.Text, p1.Text, p2.Text);
+                    Ui.Notify("Mot de passe changé.");
+                    f.DialogResult = DialogResult.OK;
+                    f.Close();
+                }
+                catch (Exception ex)
+                {
+                    err.Text = ex.Message;
+                }
+            };
+            FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
+            cancel.Name = "settings.mypass.cancel";
+            cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
+            row.Controls.Add(ok);
+            row.Controls.Add(cancel);
+            Ui.Stack(f, body, null, new Control[] { row });
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            return f;
         }
 
         private void DeactivateSelected()
@@ -377,6 +469,7 @@ namespace Etabli
         private void BuildBackupTab()
         {
             TabPage tp = new TabPage("Sauvegardes");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             _backupsGrid = new DataGridView();
             _backupsGrid.Name = "settings.backups.grid";
@@ -447,11 +540,13 @@ namespace Etabli
         private void BuildLicenseTab()
         {
             TabPage tp = new TabPage("Licence");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(24);
             body.AutoScroll = true;
+            body.BackColor = Theme.Bg;
             tp.Controls.Add(body);
 
             Label status = Ui.Caption("", true, 12f);
@@ -470,7 +565,10 @@ namespace Etabli
             lic.Name = "settings.license.input";
             lic.Multiline = true;
             lic.Height = 120;
-            lic.Font = new Font("Consolas", 9.5f);
+            lic.Font = Theme.MonoFont;
+            lic.BackColor = Theme.Panel;
+            lic.ForeColor = Theme.Text;
+            lic.BorderStyle = BorderStyle.FixedSingle;
 
             FlowLayoutPanel bar = Ui.Toolbar();
             bar.Padding = new Padding(0, 6, 0, 0);
@@ -503,11 +601,49 @@ namespace Etabli
             FlatButton buy = FlatButton.PrimaryBtn("Acheter une licence");
             buy.Visible = AppInfo.BuyUrl.Length > 0;
             buy.Click += delegate { Shell.Open(AppInfo.BuyUrl); };
+            FlatButton resetDates = FlatButton.SecondaryBtn("Réinitialiser le suivi de dates…");
+            resetDates.Name = "settings.license.resetDates";
+            resetDates.Visible = Store.CurrentUser != null && Store.CurrentUser.Role == "gerant";
+            resetDates.Click += delegate { PromptResetTrialTracking(); };
             bar.Controls.Add(install);
             bar.Controls.Add(fromFile);
             bar.Controls.Add(buy);
+            bar.Controls.Add(resetDates);
 
-            Ui.Form(body, status, price, installLbl, lic, bar);
+            if (!string.IsNullOrEmpty(LicenseState.SharedClockWarning))
+            {
+                Label warn = Ui.Muted(LicenseState.SharedClockWarning);
+                warn.ForeColor = Theme.IsDark ? Theme.Text : Theme.Warn;
+                warn.AutoSize = true;
+                Ui.Form(body, status, warn, price, installLbl, lic, bar);
+            }
+            else
+            {
+                Ui.Form(body, status, price, installLbl, lic, bar);
+            }
+        }
+
+        private void PromptResetTrialTracking()
+        {
+            if (PromptResetTrialTracking(this)) RefreshData();
+        }
+
+        public static bool PromptResetTrialTracking(Control owner)
+        {
+            string phrase = WorkForm.PromptText(owner, "Réinitialiser le suivi de dates",
+                "Saisissez la phrase de récupération de 12 mots :");
+            if (string.IsNullOrEmpty(phrase)) return false;
+            try
+            {
+                LicenseState.ResetTrialTracking(phrase);
+                Ui.Notify("Suivi de dates réinitialisé.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Ui.Error(owner, ex.Message);
+                return false;
+            }
         }
 
         // ---------------- audit ----------------
@@ -515,6 +651,7 @@ namespace Etabli
         private void BuildAuditTab()
         {
             TabPage tp = new TabPage("Journal d'audit");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             _auditGrid = new DataGridView();
             _auditGrid.Name = "settings.audit.grid";
@@ -532,6 +669,7 @@ namespace Etabli
             l.Margin = new Padding(0, 8, 4, 0);
             _auditFilter = Ui.Input();
             _auditFilter.Width = 240;
+            Ui.SetPlaceholder(_auditFilter, "Filtrer l'audit…");
             _auditFilter.TextChanged += delegate { FillAudit(); };
             FlatButton verify = FlatButton.SecondaryBtn("Vérifier la chaîne");
             verify.Click += delegate
@@ -592,11 +730,13 @@ namespace Etabli
         private void BuildRgpdTab()
         {
             TabPage tp = new TabPage("RGPD");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(24);
             body.AutoScroll = true;
+            body.BackColor = Theme.Bg;
             tp.Controls.Add(body);
 
             Label intro = Ui.Muted("Export des données d'un patient et anonymisation. L'anonymisation est refusée tant que la " +
@@ -689,11 +829,13 @@ namespace Etabli
         private void BuildArchiveTab()
         {
             TabPage tp = new TabPage("Archives");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(24);
             body.AutoScroll = true;
+            body.BackColor = Theme.Bg;
             tp.Controls.Add(body);
 
             Label intro = Ui.Muted("Clôture annuelle : les travaux livrés depuis plus de " + Store.Data.Settings.ArchiveApresMois +
@@ -741,11 +883,13 @@ namespace Etabli
         private void BuildImportTab()
         {
             TabPage tp = new TabPage("Import de reprise");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(20);
             body.AutoScroll = true;
+            body.BackColor = Theme.Bg;
             tp.Controls.Add(body);
 
             Label intro = Ui.Muted("Import CSV (séparateur ; ou ,, UTF-8 ou ANSI, décimales à la virgule). " +
@@ -814,11 +958,13 @@ namespace Etabli
         private void BuildAtelierTab()
         {
             TabPage tp = new TabPage("Atelier");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(24);
             body.AutoScroll = true;
+            body.BackColor = Theme.Bg;
             tp.Controls.Add(body);
 
             Label intro = Ui.Muted("Pointage atelier (postes légers) : chaque technicien reçoit un PIN à 4 chiffres. " +
@@ -912,11 +1058,13 @@ namespace Etabli
         private void BuildAboutTab()
         {
             TabPage tp = new TabPage("À propos");
+            tp.BackColor = Theme.Bg;
             _tabs.TabPages.Add(tp);
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(24);
             body.AutoScroll = true;
+            body.BackColor = Theme.Bg;
             tp.Controls.Add(body);
 
             Label name = Ui.Caption(AppInfo.ProductName + " " + AppInfo.Version, true, 15f);
@@ -954,6 +1102,17 @@ namespace Etabli
 
         public void RefreshData()
         {
+            if (_themeCombo != null)
+            {
+                _loadingTheme = true;
+                try
+                {
+                    if (Theme.Mode == "sombre") _themeCombo.SelectedIndex = 1;
+                    else if (Theme.Mode == "systeme") _themeCombo.SelectedIndex = 2;
+                    else _themeCombo.SelectedIndex = 0;
+                }
+                finally { _loadingTheme = false; }
+            }
             LabSettings s = Store.Data.Settings;
             _lab["RaisonSociale"].Text = s.RaisonSociale;
             _lab["FormeJuridique"].Text = s.FormeJuridique;
@@ -1021,7 +1180,7 @@ namespace Etabli
             {
                 Label l = (Label)found[0];
                 l.Text = "Licence : " + LicenseState.StatusText();
-                l.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
+                l.ForeColor = Theme.IsDark ? Theme.Text : (LicenseState.ReadOnly ? Theme.Danger : Theme.Ok);
             }
 
             _atelierUsers = new List<User>();
