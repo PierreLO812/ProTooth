@@ -406,12 +406,15 @@ namespace Etabli
                 _adresse.TabIndex = 3; _cp.TabIndex = 4; _ville.TabIndex = 5;
                 _tel.TabIndex = 6; _email.TabIndex = 7;
 
+                Label addrHint = Ui.Muted("Adresse, code postal et ville sont requis avant la signature de la première déclaration MDR.");
+                addrHint.Padding = new Padding(0, 4, 0, 0);
                 Ui.Form(_body,
                     TwoColRow(Ui.Field("Raison sociale (obligatoire)", _rs), Ui.Field("Forme juridique (ex. SARL, EI)", _forme)),
                     Ui.Field("SIRET", _siret),
                     Ui.Field("Adresse", _adresse),
                     TwoColRow(Ui.Field("Code postal", _cp), Ui.Field("Ville", _ville)),
-                    TwoColRow(Ui.Field("Téléphone", _tel), Ui.Field("Email", _email)));
+                    TwoColRow(Ui.Field("Téléphone", _tel), Ui.Field("Email", _email)),
+                    addrHint);
             }
             else if (_step == 2)
             {

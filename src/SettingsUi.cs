@@ -18,7 +18,6 @@ namespace Etabli
         private List<User> _userList = new List<User>();
         private List<BackupInfo> _backupList = new List<BackupInfo>();
         private TextBox _auditFilter;
-        private Label _labSaved;
 
         public SettingsPage()
         {
@@ -27,7 +26,6 @@ namespace Etabli
 
             Label settingsSub;
             Panel top = Ui.PageHeader("Paramètres", "", out settingsSub);
-            _labSaved = settingsSub;
 
             _tabs = new TabControl();
             _tabs.Name = "settings.tabs";
@@ -333,18 +331,92 @@ namespace Etabli
         private void ChangeMyPassword()
         {
             if (Store.CurrentUser == null) return;
-            User u = Store.CurrentUser;
-            string p1 = WorkForm.PromptText(this, "Mon mot de passe", "Nouveau mot de passe :");
-            if (p1 == null) return;
-            try
+            using (Form f = BuildChangeOwnPasswordDialog())
             {
-                Store.SaveUserPassword(u, p1);
-                Ui.Notify("Mot de passe changé.");
+                f.ShowDialog(this);
             }
-            catch (Exception ex)
+        }
+
+        internal Form BuildChangeOwnPasswordDialog()
+        {
+            Form f = new TvForm();
+            f.Text = "Mon mot de passe";
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.ShowInTaskbar = false;
+            f.MinimizeBox = false;
+            f.MaximizeBox = false;
+            f.BackColor = Theme.Bg;
+            f.ClientSize = new Size(460, 340);
+
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.AutoScroll = true;
+            body.Padding = new Padding(16, 12, 16, 8);
+
+            TextBox cur = Ui.Input();
+            cur.Name = "settings.mypass.current";
+            cur.UseSystemPasswordChar = true;
+            TextBox p1 = Ui.Input();
+            p1.Name = "settings.mypass.new";
+            p1.UseSystemPasswordChar = true;
+            TextBox p2 = Ui.Input();
+            p2.Name = "settings.mypass.confirm";
+            p2.UseSystemPasswordChar = true;
+
+            Label strength = Ui.Muted("8 caractères minimum (minuscules, majuscules, chiffres).");
+            strength.Name = "settings.mypass.strength";
+            Label err = Ui.Muted("");
+            err.Name = "settings.mypass.error";
+            err.ForeColor = Theme.Danger;
+            err.AutoSize = true;
+
+            p1.TextChanged += delegate
             {
-                Ui.NotifyError(ex.Message);
-            }
+                string issue = Store.PasswordIssue(p1.Text);
+                strength.Text = issue.Length == 0 ? "Robustesse : suffisante." : issue;
+                strength.ForeColor = issue.Length == 0 ? Theme.Ok : Theme.Danger;
+                err.Text = "";
+            };
+
+            Ui.Form(body,
+                Ui.Field("Mot de passe actuel :", cur),
+                Ui.Field("Nouveau mot de passe :", p1),
+                Ui.Field("Confirmation :", p2),
+                strength,
+                err);
+
+            FlowLayoutPanel row = new FlowLayoutPanel();
+            row.Dock = DockStyle.Bottom;
+            row.Height = 50;
+            row.FlowDirection = FlowDirection.RightToLeft;
+            row.Padding = new Padding(10, 8, 10, 8);
+            row.BackColor = Theme.Bg;
+            FlatButton ok = FlatButton.PrimaryBtn("Enregistrer");
+            ok.Name = "settings.mypass.ok";
+            ok.Click += delegate
+            {
+                try
+                {
+                    Store.ChangeOwnPassword(cur.Text, p1.Text, p2.Text);
+                    Ui.Notify("Mot de passe changé.");
+                    f.DialogResult = DialogResult.OK;
+                    f.Close();
+                }
+                catch (Exception ex)
+                {
+                    err.Text = ex.Message;
+                }
+            };
+            FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
+            cancel.Name = "settings.mypass.cancel";
+            cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
+            row.Controls.Add(ok);
+            row.Controls.Add(cancel);
+            Ui.Stack(f, body, null, new Control[] { row });
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            return f;
         }
 
         private void DeactivateSelected()

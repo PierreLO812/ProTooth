@@ -306,8 +306,25 @@ namespace Etabli
             return Path.Combine(dataDir, KeyFileName);
         }
 
-        // Emplacement local du blob DPAPI propre a ce poste/compte Windows (M7).
-        internal static string StationDpapiPath(string dataDir)
+        // Emplacement local du blob DPAPI propre a ce dossier ET a ce poste/compte Windows (N6).
+        internal static string StationDpapiPathFor(string dataDir, string stationIdentity)
+        {
+            string normDir = Path.GetFullPath(dataDir ?? "").TrimEnd('\\', '/').ToLowerInvariant();
+            string normStation = (stationIdentity ?? "").Trim().ToLowerInvariant();
+            byte[] dirHash;
+            byte[] stHash;
+            using (SHA256 sha = SHA256.Create())
+            {
+                dirHash = sha.ComputeHash(Encoding.UTF8.GetBytes(normDir));
+                stHash = sha.ComputeHash(Encoding.UTF8.GetBytes(normStation));
+            }
+            string dirHex = Pbkdf2.Hex(dirHash).Substring(0, 16);
+            string stHex = Pbkdf2.Hex(stHash).Substring(0, 12);
+            string root = !string.IsNullOrEmpty(Boot.RootDir) ? Boot.RootDir : AppInfo.DefaultRootDir();
+            return Path.Combine(root, "station-" + dirHex + "-" + stHex + ".dpapi");
+        }
+
+        internal static string LegacyStationDpapiPath(string dataDir)
         {
             string normDir = Path.GetFullPath(dataDir ?? "").TrimEnd('\\', '/').ToLowerInvariant();
             byte[] hash;
@@ -315,6 +332,12 @@ namespace Etabli
                 hash = sha.ComputeHash(Encoding.UTF8.GetBytes(normDir));
             string root = !string.IsNullOrEmpty(Boot.RootDir) ? Boot.RootDir : AppInfo.DefaultRootDir();
             return Path.Combine(root, "station-" + Pbkdf2.Hex(hash) + ".dpapi");
+        }
+
+        internal static string StationDpapiPath(string dataDir)
+        {
+            string id = (Environment.MachineName ?? "") + "\\" + (Environment.UserName ?? "");
+            return StationDpapiPathFor(dataDir, id);
         }
 
         private static void WriteStationDpapi(string dataDir, byte[] master, byte[] entropy)
@@ -346,13 +369,33 @@ namespace Etabli
             try
             {
                 string sp = StationDpapiPath(dataDir);
-                if (!File.Exists(sp)) return null;
-                byte[] blob = File.ReadAllBytes(sp);
-                byte[] master = ProtectedData.Unprotect(blob, entropy, DataProtectionScope.CurrentUser);
-                if (!MasterCheckOk(master, checkBlob)) { Array.Clear(master, 0, master.Length); return null; }
-                return master;
+                if (File.Exists(sp))
+                {
+                    byte[] blob = File.ReadAllBytes(sp);
+                    byte[] master = ProtectedData.Unprotect(blob, entropy, DataProtectionScope.CurrentUser);
+                    if (MasterCheckOk(master, checkBlob)) return master;
+                    Array.Clear(master, 0, master.Length);
+                }
             }
-            catch { return null; }
+            catch { }
+            // Migration silencieuse depuis l'ancien nom 1.0.1 station-<hashDossier>.dpapi
+            try
+            {
+                string legacy = LegacyStationDpapiPath(dataDir);
+                if (File.Exists(legacy))
+                {
+                    byte[] blob = File.ReadAllBytes(legacy);
+                    byte[] master = ProtectedData.Unprotect(blob, entropy, DataProtectionScope.CurrentUser);
+                    if (MasterCheckOk(master, checkBlob))
+                    {
+                        WriteStationDpapi(dataDir, master, entropy);
+                        return master;
+                    }
+                    Array.Clear(master, 0, master.Length);
+                }
+            }
+            catch { }
+            return null;
         }
 
         // Prepare un nouveau coffre EN MEMOIRE sans rien ecrire sur disque (B3).

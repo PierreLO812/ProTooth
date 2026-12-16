@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Persistance chiffree : conteneur AES-256-CBC + HMAC-SHA256 (data.etdb),
 // coffre de cle, fichiers chiffres (files\), audit chaine par empreinte,
 // RBAC au niveau des donnees, verrou mono-ecrivain (writer.lock) pour NAS.
@@ -992,6 +992,16 @@ namespace Etabli
             {
                 Save();
             }
+        }
+
+        public static void ChangeOwnPassword(string currentPassword, string newPassword, string confirmPassword)
+        {
+            if (CurrentUser == null) throw new Exception("Aucune session active.");
+            if (string.IsNullOrEmpty(currentPassword) || !CheckPassword(currentPassword, CurrentUser.PasswordHash))
+                throw new Exception("Mot de passe actuel incorrect.");
+            if (newPassword != confirmPassword)
+                throw new Exception("La confirmation ne correspond pas au nouveau mot de passe.");
+            SaveUserPassword(CurrentUser, newPassword);
         }
 
         public static void DeactivateUser(User u)
