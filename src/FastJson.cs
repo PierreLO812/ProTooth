@@ -20,15 +20,25 @@ namespace Etabli
 {
     public static class FastJsonWriter
     {
+        private sealed class MemberWriter
+        {
+            public string Prefix;
+            public Action<StringBuilder, object> Write;
+        }
+
         private sealed class TypeInfo
         {
-            public List<string> Names = new List<string>();
-            public List<Func<object, object>> Getters = new List<Func<object, object>>();
+            public MemberWriter[] Members;
         }
 
         // Application mono-thread (interface Windows Forms) : pas de verrou.
         private static readonly Dictionary<Type, TypeInfo> _types =
             new Dictionary<Type, TypeInfo>();
+
+        [ThreadStatic]
+        private static char[] _numBuf;
+
+        private static readonly DateTime EpochUtc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         public static string Serialize(object root)
         {
@@ -41,40 +51,144 @@ namespace Etabli
         {
             TypeInfo ti;
             if (_types.TryGetValue(t, out ti)) return ti;
-            ti = new TypeInfo();
+            List<MemberWriter> list = new List<MemberWriter>();
+            int idx = 0;
             foreach (FieldInfo f in t.GetFields(BindingFlags.Public | BindingFlags.Instance))
             {
                 if (f.IsInitOnly) continue;
-                ti.Names.Add(f.Name);
-                ti.Getters.Add(CompileField(t, f));
+                ParameterExpression o = Expression.Parameter(typeof(object), "o");
+                Expression access = Expression.Field(Expression.Convert(o, t), f);
+                list.Add(BuildMember(idx++, f.Name, f.FieldType, o, access, false));
             }
             foreach (PropertyInfo p in t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
                 if (!p.CanRead || !p.CanWrite) continue;
                 if (p.GetIndexParameters().Length > 0) continue;
-                ti.Names.Add(p.Name);
-                ti.Getters.Add(CompileProperty(t, p));
+                ParameterExpression o = Expression.Parameter(typeof(object), "o");
+                Expression access = Expression.Property(Expression.Convert(o, t), p);
+                list.Add(BuildMember(idx++, p.Name, p.PropertyType, o, access, true));
             }
+            ti = new TypeInfo();
+            ti.Members = list.ToArray();
             _types[t] = ti;
             return ti;
         }
 
-        private static Func<object, object> CompileProperty(Type t, PropertyInfo p)
+        private static MemberWriter BuildMember(int index, string name, Type mType,
+            ParameterExpression o, Expression access, bool guardThrow)
         {
-            ParameterExpression o = Expression.Parameter(typeof(object), "o");
-            Expression body = Expression.Property(Expression.Convert(o, t), p);
-            Expression<Func<object, object>> lambda =
-                Expression.Lambda<Func<object, object>>(Expression.Convert(body, typeof(object)), o);
-            return lambda.Compile();
+            StringBuilder psb = new StringBuilder(name.Length + 4);
+            if (index > 0) psb.Append(',');
+            WriteString(psb, name);
+            psb.Append(':');
+
+            MemberWriter mw = new MemberWriter();
+            mw.Prefix = psb.ToString();
+
+            if (!guardThrow)
+            {
+                if (mType == typeof(string))
+                {
+                    Func<object, string> get = Expression.Lambda<Func<object, string>>(access, o).Compile();
+                    mw.Write = delegate(StringBuilder sb, object obj)
+                    {
+                        string s = get(obj);
+                        if (s == null) sb.Append("null");
+                        else WriteString(sb, s);
+                    };
+                    return mw;
+                }
+                if (mType == typeof(int))
+                {
+                    Func<object, int> get = Expression.Lambda<Func<object, int>>(access, o).Compile();
+                    mw.Write = delegate(StringBuilder sb, object obj) { AppendLong(sb, get(obj)); };
+                    return mw;
+                }
+                if (mType == typeof(long))
+                {
+                    Func<object, long> get = Expression.Lambda<Func<object, long>>(access, o).Compile();
+                    mw.Write = delegate(StringBuilder sb, object obj) { AppendLong(sb, get(obj)); };
+                    return mw;
+                }
+                if (mType == typeof(bool))
+                {
+                    Func<object, bool> get = Expression.Lambda<Func<object, bool>>(access, o).Compile();
+                    mw.Write = delegate(StringBuilder sb, object obj) { sb.Append(get(obj) ? "true" : "false"); };
+                    return mw;
+                }
+                if (mType == typeof(double))
+                {
+                    Func<object, double> get = Expression.Lambda<Func<object, double>>(access, o).Compile();
+                    mw.Write = delegate(StringBuilder sb, object obj)
+                    {
+                        double d = get(obj);
+                        if (double.IsNaN(d) || double.IsInfinity(d)) sb.Append('0');
+                        else sb.Append(d.ToString("R", CultureInfo.InvariantCulture));
+                    };
+                    return mw;
+                }
+                if (mType == typeof(DateTime))
+                {
+                    Func<object, DateTime> get = Expression.Lambda<Func<object, DateTime>>(access, o).Compile();
+                    mw.Write = delegate(StringBuilder sb, object obj) { WriteDate(sb, get(obj)); };
+                    return mw;
+                }
+            }
+
+            Func<object, object> boxGet = Expression.Lambda<Func<object, object>>(
+                Expression.Convert(access, typeof(object)), o).Compile();
+            if (guardThrow)
+            {
+                mw.Write = delegate(StringBuilder sb, object obj)
+                {
+                    object v;
+                    try { v = boxGet(obj); }
+                    catch { v = null; }
+                    WriteValue(sb, v);
+                };
+            }
+            else
+            {
+                mw.Write = delegate(StringBuilder sb, object obj)
+                {
+                    WriteValue(sb, boxGet(obj));
+                };
+            }
+            return mw;
         }
 
-        private static Func<object, object> CompileField(Type t, FieldInfo f)
+        private static void WriteDate(StringBuilder sb, DateTime dt)
         {
-            ParameterExpression o = Expression.Parameter(typeof(object), "o");
-            Expression body = Expression.Field(Expression.Convert(o, t), f);
-            Expression<Func<object, object>> lambda =
-                Expression.Lambda<Func<object, object>>(Expression.Convert(body, typeof(object)), o);
-            return lambda.Compile();
+            long ms = (long)(dt.ToUniversalTime() - EpochUtc).TotalMilliseconds;
+            sb.Append("\"\\/Date(");
+            AppendLong(sb, ms);
+            sb.Append(")\\/\"");
+        }
+
+        private static void AppendLong(StringBuilder sb, long n)
+        {
+            if (n >= 0 && n < 10)
+            {
+                sb.Append((char)('0' + (int)n));
+                return;
+            }
+            if (n == long.MinValue)
+            {
+                sb.Append("-9223372036854775808");
+                return;
+            }
+            char[] buf = _numBuf;
+            if (buf == null) { buf = new char[24]; _numBuf = buf; }
+            bool neg = n < 0;
+            ulong u = neg ? (ulong)(-n) : (ulong)n;
+            int pos = buf.Length;
+            do
+            {
+                buf[--pos] = (char)('0' + (int)(u % 10));
+                u /= 10;
+            } while (u != 0);
+            if (neg) buf[--pos] = '-';
+            sb.Append(buf, pos, buf.Length - pos);
         }
 
         private static void WriteValue(StringBuilder sb, object value)
@@ -83,23 +197,23 @@ namespace Etabli
             Type t = value.GetType();
             if (t == typeof(string)) { WriteString(sb, (string)value); return; }
             if (t == typeof(bool)) { sb.Append((bool)value ? "true" : "false"); return; }
-            if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte))
+            if (t == typeof(int)) { AppendLong(sb, (int)value); return; }
+            if (t == typeof(long)) { AppendLong(sb, (long)value); return; }
+            if (t == typeof(short) || t == typeof(byte))
             {
-                sb.Append(((IConvertible)value).ToString(CultureInfo.InvariantCulture));
+                AppendLong(sb, ((IConvertible)value).ToInt64(CultureInfo.InvariantCulture));
                 return;
             }
             if (t == typeof(double) || t == typeof(float) || t == typeof(decimal))
             {
                 double d = Convert.ToDouble(value, CultureInfo.InvariantCulture);
-                if (double.IsNaN(d) || double.IsInfinity(d)) { sb.Append("0"); return; }
+                if (double.IsNaN(d) || double.IsInfinity(d)) { sb.Append('0'); return; }
                 sb.Append(d.ToString("R", CultureInfo.InvariantCulture));
                 return;
             }
             if (t == typeof(DateTime))
             {
-                DateTime dt = (DateTime)value;
-                long ms = (long)(dt.ToUniversalTime() - new DateTime(1970, 1, 1)).TotalMilliseconds;
-                sb.Append("\"\\/Date(").Append(ms).Append(")\\/\"");
+                WriteDate(sb, (DateTime)value);
                 return;
             }
             if (value is IDictionary) { WriteDict(sb, (IDictionary)value); return; }
@@ -110,16 +224,12 @@ namespace Etabli
         private static void WriteObject(StringBuilder sb, object value)
         {
             TypeInfo ti = Info(value.GetType());
+            MemberWriter[] members = ti.Members;
             sb.Append('{');
-            for (int i = 0; i < ti.Names.Count; i++)
+            for (int i = 0; i < members.Length; i++)
             {
-                if (i > 0) sb.Append(',');
-                WriteString(sb, ti.Names[i]);
-                sb.Append(':');
-                object v;
-                try { v = ti.Getters[i](value); }
-                catch { v = null; }   // accesseur qui lève : membre omis, jamais un crash de sauvegarde
-                WriteValue(sb, v);
+                sb.Append(members[i].Prefix);
+                members[i].Write(sb, value);
             }
             sb.Append('}');
         }
@@ -127,12 +237,25 @@ namespace Etabli
         private static void WriteList(StringBuilder sb, IEnumerable list)
         {
             sb.Append('[');
-            bool first = true;
-            foreach (object o in list)
+            IList il = list as IList;
+            if (il != null)
             {
-                if (!first) sb.Append(',');
-                first = false;
-                WriteValue(sb, o);
+                int count = il.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    WriteValue(sb, il[i]);
+                }
+            }
+            else
+            {
+                bool first = true;
+                foreach (object o in list)
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    WriteValue(sb, o);
+                }
             }
             sb.Append(']');
         }
@@ -154,12 +277,20 @@ namespace Etabli
 
         private static void WriteString(StringBuilder sb, string s)
         {
-            sb.Append('"');
-            if (!string.IsNullOrEmpty(s))
+            if (string.IsNullOrEmpty(s))
             {
-                for (int i = 0; i < s.Length; i++)
+                sb.Append("\"\"");
+                return;
+            }
+            int len = s.Length;
+            int runStart = 0;
+            for (int i = 0; i < len; i++)
+            {
+                char c = s[i];
+                if (c == '"' || c == '\\' || c < ' ')
                 {
-                    char c = s[i];
+                    if (runStart == 0) sb.Append('"');
+                    if (i > runStart) sb.Append(s, runStart, i - runStart);
                     if (c == '"') sb.Append("\\\"");
                     else if (c == '\\') sb.Append("\\\\");
                     else if (c == '\n') sb.Append("\\n");
@@ -167,11 +298,19 @@ namespace Etabli
                     else if (c == '\t') sb.Append("\\t");
                     else if (c == '\b') sb.Append("\\b");
                     else if (c == '\f') sb.Append("\\f");
-                    else if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
-                    else sb.Append(c);
+                    else sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    runStart = i + 1;
                 }
             }
-            sb.Append('"');
+            if (runStart == 0)
+            {
+                sb.Append('"').Append(s).Append('"');
+            }
+            else
+            {
+                if (len > runStart) sb.Append(s, runStart, len - runStart);
+                sb.Append('"');
+            }
         }
     }
 }

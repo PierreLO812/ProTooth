@@ -1080,19 +1080,59 @@ namespace Etabli
             return Sha256Hex(canonical);
         }
 
+        private static readonly char[] AuditHexChars = "0123456789abcdef".ToCharArray();
+
+        private static void ComputeAuditHashChars(AuditEntry e, SHA256 sha, StringBuilder sb,
+            ref char[] charBuf, ref byte[] byteBuf, char[] hexOut)
+        {
+            sb.Length = 0;
+            sb.Append(e.Seq).Append('|')
+              .Append(e.HashPrecedent).Append('|')
+              .Append(e.Id).Append('|')
+              .Append(e.UserId).Append('|')
+              .Append(e.Action).Append('|')
+              .Append(e.Cible).Append('|')
+              .Append(e.EntityId).Append('|')
+              .Append(e.Detail).Append('|')
+              .Append(e.Utc);
+            int len = sb.Length;
+            if (len > charBuf.Length)
+            {
+                charBuf = new char[Math.Max(len, charBuf.Length * 2)];
+                byteBuf = new byte[Encoding.UTF8.GetMaxByteCount(charBuf.Length)];
+            }
+            sb.CopyTo(0, charBuf, 0, len);
+            int byteCount = Encoding.UTF8.GetBytes(charBuf, 0, len, byteBuf, 0);
+            byte[] h = sha.ComputeHash(byteBuf, 0, byteCount);
+            for (int i = 0; i < 32; i++)
+            {
+                byte b = h[i];
+                hexOut[i * 2] = AuditHexChars[b >> 4];
+                hexOut[i * 2 + 1] = AuditHexChars[b & 0xF];
+            }
+        }
+
         // habilite la chaine sur un historique sans empreintes (import).
         public static void ChainAudit(List<AuditEntry> entries)
         {
             List<AuditEntry> list = entries != null ? entries : Data.Audit;
             string prev = "";
             int seq = 0;
-            foreach (AuditEntry e in list)
+            StringBuilder sb = new StringBuilder(256);
+            char[] charBuf = new char[512];
+            byte[] byteBuf = new byte[Encoding.UTF8.GetMaxByteCount(512)];
+            char[] hexOut = new char[64];
+            using (SHA256 sha = SHA256.Create())
             {
-                seq++;
-                e.Seq = seq;
-                e.HashPrecedent = prev;
-                e.Hash = AuditHash(e);
-                prev = e.Hash;
+                foreach (AuditEntry e in list)
+                {
+                    seq++;
+                    e.Seq = seq;
+                    e.HashPrecedent = prev;
+                    ComputeAuditHashChars(e, sha, sb, ref charBuf, ref byteBuf, hexOut);
+                    e.Hash = new string(hexOut);
+                    prev = e.Hash;
+                }
             }
         }
 
@@ -1100,13 +1140,26 @@ namespace Etabli
         {
             brokenAt = -1;
             string prev = "";
-            foreach (AuditEntry e in Data.Audit)
+            StringBuilder sb = new StringBuilder(256);
+            char[] charBuf = new char[512];
+            byte[] byteBuf = new byte[Encoding.UTF8.GetMaxByteCount(512)];
+            char[] hexOut = new char[64];
+            using (SHA256 sha = SHA256.Create())
             {
-                if (!string.IsNullOrEmpty(e.Hash))
+                foreach (AuditEntry e in Data.Audit)
                 {
-                    if (e.HashPrecedent != prev) { brokenAt = e.Seq; return false; }
-                    if (AuditHash(e) != e.Hash) { brokenAt = e.Seq; return false; }
-                    prev = e.Hash;
+                    if (!string.IsNullOrEmpty(e.Hash))
+                    {
+                        if (e.HashPrecedent != prev) { brokenAt = e.Seq; return false; }
+                        ComputeAuditHashChars(e, sha, sb, ref charBuf, ref byteBuf, hexOut);
+                        string actual = e.Hash;
+                        if (actual.Length != 64) { brokenAt = e.Seq; return false; }
+                        for (int i = 0; i < 64; i++)
+                        {
+                            if (actual[i] != hexOut[i]) { brokenAt = e.Seq; return false; }
+                        }
+                        prev = actual;
+                    }
                 }
             }
             return true;
@@ -1141,7 +1194,34 @@ namespace Etabli
 
         public static string Normalize(string s)
         {
-            if (s == null) return "";
+            if (string.IsNullOrEmpty(s)) return "";
+            bool ascii = true;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] >= 128) { ascii = false; break; }
+            }
+            if (ascii)
+            {
+                StringBuilder fast = null;
+                for (int i = 0; i < s.Length; i++)
+                {
+                    char c = s[i];
+                    if (c <= ' ')
+                    {
+                        if (fast == null) { fast = new StringBuilder(s.Length); fast.Append(s, 0, i); }
+                    }
+                    else if (c >= 'A' && c <= 'Z')
+                    {
+                        if (fast == null) { fast = new StringBuilder(s.Length); fast.Append(s, 0, i); }
+                        fast.Append((char)(c + 32));
+                    }
+                    else if (fast != null)
+                    {
+                        fast.Append(c);
+                    }
+                }
+                return fast != null ? fast.ToString() : s;
+            }
             s = s.Normalize(NormalizationForm.FormD);
             StringBuilder sb = new StringBuilder(s.Length);
             foreach (char c in s)
@@ -1152,6 +1232,26 @@ namespace Etabli
                 sb.Append(char.ToLowerInvariant(c));
             }
             return sb.ToString().Normalize(NormalizationForm.FormC);
+        }
+
+        private static void AppendNormalized(StringBuilder dst, string s)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= 128)
+                {
+                    dst.Append(Normalize(s));
+                    return;
+                }
+            }
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c <= ' ') continue;
+                dst.Append((c >= 'A' && c <= 'Z') ? (char)(c + 32) : c);
+            }
         }
 
         // Recherche globale : numero, code patient, nom patient, client, lot,
@@ -1210,17 +1310,18 @@ namespace Etabli
             // une cle normalisee par travail : tous les champs recherchables
             // concatenes (le separateur ne peut pas apparaitre dans une requete)
             idx.WorkKeys = new string[Data.Travaux.Count];
+            StringBuilder key = new StringBuilder(256);
             for (int i = 0; i < Data.Travaux.Count; i++)
             {
                 Travail t = Data.Travaux[i];
-                StringBuilder key = new StringBuilder(128);
-                key.Append(Normalize(t.Numero)).Append(Sep);
-                key.Append(Normalize(t.ExternalRef)).Append(Sep);
+                key.Length = 0;
+                AppendNormalized(key, t.Numero); key.Append(Sep);
+                AppendNormalized(key, t.ExternalRef); key.Append(Sep);
                 Patient p;
                 if (patientsById.TryGetValue(t.PatientId, out p))
                 {
-                    key.Append(Normalize(p.Nom)).Append(Sep);
-                    key.Append(Normalize(p.Code)).Append(Sep);
+                    AppendNormalized(key, p.Nom); key.Append(Sep);
+                    AppendNormalized(key, p.Code); key.Append(Sep);
                 }
                 else key.Append(Sep).Append(Sep);
                 string cn;
@@ -1229,14 +1330,15 @@ namespace Etabli
                 List<LigneTravail> lines;
                 if (linesByWork.TryGetValue(t.Id, out lines))
                 {
-                    foreach (LigneTravail l in lines)
+                    for (int j = 0; j < lines.Count; j++)
                     {
-                        key.Append(Normalize(l.Dents)).Append(Sep);
-                        key.Append(Normalize(l.Designation)).Append(Sep);
+                        LigneTravail l = lines[j];
+                        AppendNormalized(key, l.Dents); key.Append(Sep);
+                        AppendNormalized(key, l.Designation); key.Append(Sep);
                         string pn;
                         if (productNames.TryGetValue(l.ProduitId, out pn)) key.Append(pn);
                         key.Append(Sep);
-                        key.Append(Normalize(l.Materiau)).Append(Sep);
+                        AppendNormalized(key, l.Materiau); key.Append(Sep);
                     }
                 }
                 idx.WorkKeys[i] = key.ToString();
@@ -1246,10 +1348,10 @@ namespace Etabli
             for (int i = 0; i < Data.IndexArchives.Count; i++)
             {
                 IndexTravail ix = Data.IndexArchives[i];
-                StringBuilder key = new StringBuilder(96);
-                key.Append(Normalize(ix.Numero)).Append(Sep);
-                key.Append(Normalize(ix.PatientCode)).Append(Sep);
-                key.Append(Normalize(ClientName(ix.ClientId)));
+                key.Length = 0;
+                AppendNormalized(key, ix.Numero); key.Append(Sep);
+                AppendNormalized(key, ix.PatientCode); key.Append(Sep);
+                AppendNormalized(key, ClientName(ix.ClientId));
                 idx.ArchiveKeys[i] = key.ToString();
             }
             return idx;

@@ -113,11 +113,19 @@ namespace Etabli
             return diff == 0;
         }
 
+        private static readonly char[] HexChars = "0123456789abcdef".ToCharArray();
+
         public static string Hex(byte[] b)
         {
-            StringBuilder sb = new StringBuilder(b.Length * 2);
-            foreach (byte x in b) sb.Append(x.ToString("x2"));
-            return sb.ToString();
+            if (b == null || b.Length == 0) return "";
+            char[] c = new char[b.Length * 2];
+            for (int i = 0; i < b.Length; i++)
+            {
+                byte x = b[i];
+                c[i * 2] = HexChars[x >> 4];
+                c[i * 2 + 1] = HexChars[x & 0xF];
+            }
+            return new string(c);
         }
 
         public static byte[] UnHex(string s)
@@ -161,7 +169,11 @@ namespace Etabli
             DeriveSubkeys(key, out encKey, out macKey);
             byte[] iv = new byte[16];
             using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(iv);
-            byte[] ct;
+            int ctLen = ((plaintext.Length >> 4) + 1) << 4;
+            byte[] boxed = new byte[Overhead + ctLen];
+            Buffer.BlockCopy(Magic, 0, boxed, 0, 3);
+            boxed[3] = 2;
+            Buffer.BlockCopy(iv, 0, boxed, 4, 16);
             try
             {
                 using (var aes = new AesCryptoServiceProvider())
@@ -171,19 +183,25 @@ namespace Etabli
                     aes.Key = encKey;
                     aes.IV = iv;
                     using (ICryptoTransform enc = aes.CreateEncryptor())
-                        ct = enc.TransformFinalBlock(plaintext, 0, plaintext.Length);
+                    {
+                        const int Chunk = 65536;
+                        int srcOff = 0;
+                        int dstOff = 20;
+                        while (plaintext.Length - srcOff > Chunk)
+                        {
+                            dstOff += enc.TransformBlock(plaintext, srcOff, Chunk, boxed, dstOff);
+                            srcOff += Chunk;
+                        }
+                        byte[] tail = enc.TransformFinalBlock(plaintext, srcOff, plaintext.Length - srcOff);
+                        Buffer.BlockCopy(tail, 0, boxed, dstOff, tail.Length);
+                        Array.Clear(tail, 0, tail.Length);
+                    }
                 }
-                byte[] boxed = new byte[Overhead + ct.Length];
-                Buffer.BlockCopy(Magic, 0, boxed, 0, 3);
-                boxed[3] = 2;
-                Buffer.BlockCopy(iv, 0, boxed, 4, 16);
-                Buffer.BlockCopy(ct, 0, boxed, 20, ct.Length);
                 using (HMACSHA256 mac = new HMACSHA256(macKey))
                 {
-                    byte[] h = mac.ComputeHash(boxed, 0, 20 + ct.Length);
-                    Buffer.BlockCopy(h, 0, boxed, 20 + ct.Length, 32);
+                    byte[] h = mac.ComputeHash(boxed, 0, 20 + ctLen);
+                    Buffer.BlockCopy(h, 0, boxed, 20 + ctLen, 32);
                 }
-                Array.Clear(ct, 0, ct.Length);
                 return boxed;
             }
             finally
@@ -212,7 +230,11 @@ namespace Etabli
                 using (HMACSHA256 mac = new HMACSHA256(macKey))
                 {
                     byte[] expected = mac.ComputeHash(boxed, 0, 20 + ctLen);
-                    if (!Pbkdf2.FixedTimeEquals(expected, Sub(boxed, 20 + ctLen, 32))) return false;
+                    if (expected.Length != 32) return false;
+                    int macOff = 20 + ctLen;
+                    int diff = 0;
+                    for (int i = 0; i < 32; i++) diff |= expected[i] ^ boxed[macOff + i];
+                    if (diff != 0) return false;
                 }
                 byte[] iv = Sub(boxed, 4, 16);
                 try
