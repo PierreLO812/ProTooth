@@ -1,6 +1,6 @@
-# Rapport d'assurance qualité — Établi v1.0
+# Rapport d'assurance qualité — Établi v1.0.1
 
-Ce document rend compte des méthodes **et des résultats réels** de la passe de qualité de la v1.0 (§14 du cahier des charges) : sorties de `build.cmd`, nombre d'assertions, et ce qui n'a pas pu être exécuté sur le poste de build.
+Ce document rend compte des méthodes **et des résultats réels** de la passe de qualité de la v1.0.1 (correctifs B1–B5, M1–M11, U1–U14, m1–m11) : sorties de `build.cmd`, nombre d'assertions, fumée UI Automation sans vol de focus et points non vérifiables sur le poste de build. Le journal rouge → vert des nouveaux tests est consigné dans `docs/regression-1.0.1.md`.
 
 ## Modules livrés
 
@@ -24,8 +24,6 @@ Ce document rend compte des méthodes **et des résultats réels** de la passe d
 | M16 — Multi-postes NAS (verrou mono-écrivain) | livré |
 | M17 — Poste d'atelier (`--atelier`, PIN, événements chiffrés) | livré |
 
-Rien n'est reporté : les 17 modules du cahier des charges sont livrés et couverts par la suite de tests. Les limitations connues (éditeur de tournées absent, pas de suppression pour tarifs/paliers/kits/modèles, etc.) sont listées dans `docs/decisions.md` §4.
-
 ## Chaîne de build
 
 - Compilateur : `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (C# 5 strict).
@@ -33,61 +31,70 @@ Rien n'est reporté : les 17 modules du cahier des charges sont livrés et couve
 - Résultat réel de la dernière passe (recopié de la sortie du compilateur, zéro erreur et zéro avertissement) :
 
 ```
-csc.exe @app.rsp
+[1/3] Compilation de Etabli.exe...
 Microsoft (R) Visual C# Compiler version 14.8.10001.0
 for C# 5
 Copyright (C) Microsoft Corporation. All rights reserved.
+[2/3] Compilation de Etabli.Tests.exe...
+Compilation reussie : dist\Etabli.exe et dist\Etabli.Tests.exe
+Sans avertissement (option /warn:4 /warnaserror+).
 ```
 
-- Sorties : `dist\Etabli.exe` (956 928 octets, < 2 Mo, portable, icône 6 tailles, manifeste `dpiAware`/`asInvoker`) et `dist\Etabli.Tests.exe` (même base + suite).
-- 52 fichiers sources + `tests\Tests.cs`, tous UTF-8 **avec BOM**. Un seul module externe ajouté à la passe de tests : `src\FastJsonReader.cs` (lecteur compilé du conteneur, voir `docs/decisions.md` §3.1), référencé dans `app.rsp`, `tests.rsp` et `tests-check.rsp`.
+- Sorties : `dist\Etabli.exe` (`1 009 664` octets, < 2 Mo, portable, icône 6 tailles, manifeste `dpiAware`/`asInvoker`) et `dist\Etabli.Tests.exe` (même base + suite).
+- Sources C# (`src\*.cs` et `tests\*.cs`), toutes en UTF-8 **avec BOM**, référencées de façon identique dans `app.rsp`, `tests.rsp` et `tests-check.rsp`.
 
-## Tests d'acceptation (T01–T54)
+## Tests d'acceptation et de non-régression (T01–T80)
 
-Suite autonome dans `tests\Tests.cs` (4 400 lignes) : mini-framework d'assertions, horloge injectée (`Clock.Now` fixée au 2026-03-10 10:00), aucun `%APPDATA%` réel touché, code de sortie non nul si échec. Exécution réelle de la dernière passe complète :
-
-Sortie réelle de la dernière passe complète, exécutée sur le build officiel `dist\Etabli.Tests.exe` :
+Suite autonome dans `tests\Tests.cs` et `tests\Tests_101_*.cs` : mini-framework d'assertions, horloge injectée (`Clock.Now` fixée au 2026-03-10 10:00), aucun `%APPDATA%` réel touché, code de sortie non nul si échec. Exécution réelle de la dernière passe complète (durée totale : 438 107 ms / ~7,3 min) :
 
 ```
-160439 assertions, 0 échec
+179522 assertions, 0 échec
 ```
 
-avec notamment les mesures de performance T49 (jeu complet : 20 000 travaux, 60 000 lignes, 100 000 entrées d'audit) :
+Mesures de performance T49 (jeu complet : 20 000 travaux, 60 000 lignes, 100 000 entrées d'audit) :
 
 ```
-T49 FastJsonWriter.Serialize : 1134 ms (56349 Kio JSON)
-T49 AesBox.Encrypt           : 463 ms
-T49 Save                     : 1836 ms
-T49 Load                     : 2566 ms
-T49 memoire de travail       : 247 Mo
+T49 FastJsonWriter.Serialize : 708 ms (56349 Kio JSON)
+T49 AesBox.Encrypt           : 676 ms
+T49 Save                     : 2031 ms
+T49 Load                     : 2299 ms
+T49 memoire de travail       : 220 Mo
+T49 Performance              : 9166 ms, echecs: 0
 ```
 
-Tous les seuils du cahier des charges sont tenus : sauvegarde < 2,5 s, ouverture < 3 s, recherche < 100 ms (index en mémoire reconstruit après écriture), mémoire < 400 Mo, `Etabli.exe` < 2 Mo, aucune pile réseau hors le module de licence, aucun fichier hors la liste §3.1 dans le dossier de données, mentions interdites absentes des sources (T13) et de l'interface (T51).
+Tous les seuils du cahier des charges sont tenus : sauvegarde < 2,5 s, ouverture < 3 s, vérification de la chaîne d'audit < 3 s, recherche < 100 ms, mémoire < 400 Mo, `Etabli.exe` < 2 Mo, aucune pile réseau hors mise à jour facultative désactivée par défaut, aucun fichier hors liste dans le dossier de données (T50), mentions interdites absentes des sources et docs (T13) et de l'interface (T51), harnais de layout `T74–T76` vert à 100 % et 150 %, parcours UI en processus `T77–T79` et cohérence de version `T80` verts.
 
-Deux itérations ont été nécessaires : la première passe (156 262 assertions, 22 échecs) a révélé des écarts documentés dans `docs/decisions.md` §3 (5 défauts produit, 17 défauts de test), tous corrigés avant livraison.
+## Fumée graphique UI Automation (`tools/smoke-ui.ps1`) et captures
 
-## Fumées graphiques (réelles, non scriptées)
+Exécutée réellement sur Windows contre `dist\Etabli.exe --root <dossier jetable>` sans aucune frappe clavier/souris synthétique ni vol de focus (`0` changement de fenêtre active pendant les phases de saisie), à l'échelle réelle Windows **144 DPI (150 %)** relevée par `GetDpiForWindow` :
 
-Les scripts `tools\smoke-wizard.ps1` (assistant de premier lancement piloté au clavier, phrase de récupération lue par UI Automation) et `tools\smoke-workflow.ps1` (relance, connexion, fenêtre principale, fermeture propre) sont livrés. Ils n'ont **pas** pu être menés à terme sur le poste de build : le pilotage `SendKeys` de l'assistant a détourné le focus du terminal (frappes émises vers la fenêtre au premier plan) et l'expérience a été interrompue. Ce qui a été vérifié manuellement avant l'arrêt :
+```
+DPI effectif (GetDpiForWindow) : 144 (150 %)
+[OK] Assistant 6 etapes termine
+[OK] Connexion gerant reussie
+[OK] 12 pages parcourues et verifiees (root > 100 px, grilles > 60 px)
+[OK] Client 'Cabinet Fumee UIA' cree
+[OK] Travail cree via saisie rapide (QuickEntryDialog)
+[OK] Fermeture propre session 1 (exit 0)
+[OK] Persistance confirmee apres relance (client + travail presents)
+[OK] Fermeture propre session 2 (exit 0)
+[OK] Fichiers verifies : boot.cfg, data.etdb, key.etk presents ; 0 fichier imprevu ; 0 crash-*.txt
+Mesure focus : changements pendant les phases de saisie = 0
+=== FUMEE UIA REUSSIE en 55,3 s ===
+```
 
-- l'exécutable démarre et affiche l'assistant de premier lancement (fenêtre observée) ;
-- la fenêtre « déjà ouvert » du mutex apparaît correctement en cas de seconde instance ;
-- la configuration `boot.cfg` est créée au premier lancement avec le dossier par défaut.
-
-Le parcours complet de l'assistant (6 étapes, validation de la phrase, connexion) est couvert au niveau domaine par T44, et la construction de tous les écrans par T45 ; les scripts de fumée restent fournis pour être rejoués sur un poste de test dédié.
+50 captures PNG sans focus (`Control.DrawToBitmap` à 100 % et 150 % pour l'assistant 1–6, la connexion, les 12 pages, la fiche travail, l'atelier et la visionneuse 3D simple/comparée) sont archivées dans `docs/qa-screens/` et générées par `Etabli.Tests.exe --shots`.
 
 ## Ce qui n'a pas pu être vérifié sur le poste
 
-- **DPI 150 %** : manifeste `dpiAware` livré, aucun écran haute densité disponible pour le test visuel.
-- **Impression réelle et scanner** : aucun périphérique ; les documents sont produits en PDF (imprimables via un lecteur PDF) et l'import de scan est testé par fichiers.
-- **Compilation du programme d'installation** : `installer\Etabli.iss` (Inno Setup 6) est fourni mais Inno Setup n'est pas installé ; la voie portable est la voie recommandée.
-- **Rotation de sauvegardes sur un vrai NAS** : testée sur disque local (les mécanismes de verrou et de dossier réseau sont identiques).
-- **Visionneuse 3D au-delà du seuil de décimation** (60 000 triangles) : testée sur jeux STL/PLY/OBJ de taille modérée.
-- **Signature de code** (Authenticode) : pas de certificat ; l'étape existe dans `build.cmd` et s'active par variable d'environnement.
+- **Partage réseau SMB réel (NAS multi-postes)** : le verrou `writer.lock` et l'absence de réécriture de `key.etk` sont testés en multi-dossiers / multi-threads locaux (T04, T66, T67), pas entre deux PC distincts sur partage SMB.
+- **Impression réelle et scanner** : aucun périphérique physique ; les documents sont produits en PDF et l'import de scan est testé sur fichiers.
+- **Compilation de l'installeur Inno Setup** : `installer\Etabli.iss` est fourni et vérifié par T80 (version `1.0.1`), mais Inno Setup n'est pas installé sur le poste de build ; la distribution portable zip + exe est produite par la CI.
+- **Signature de code (Authenticode)** : aucun certificat sur le poste (`ET_SIGN_CERT` facultatif).
 
-## Vérifications manuelles conseillées avant mise en production
+## Vérifications manuelles conseillées avant diffusion commerciale
 
-1. Parcourir l'assistant de premier lancement sur un poste Windows 10 et 11 vierges (les scripts de fumée peuvent être rejoués : `powershell -ExecutionPolicy Bypass -File tools\smoke-wizard.ps1` puis `tools\smoke-workflow.ps1`).
-2. Imprimer une fiche de travail et une facture depuis un lecteur PDF.
-3. Connecter le dossier de données à un vrai partage réseau et vérifier le message « lecture seule » sur le second poste.
-4. Redimensionner la fenêtre en DPI 150 % et vérifier le rendu des grilles.
+1. Tester le verrou multi-postes sur un vrai partage réseau SMB entre deux postes Windows distincts.
+2. Imprimer un bon de travail, une déclaration MDR et une facture depuis un lecteur PDF.
+3. Renseigner `LicenseCrypto.PublicKeyXml`, signer l'exécutable et compiler l'installeur `installer\Etabli.iss` si un installeur est diffusé.
+

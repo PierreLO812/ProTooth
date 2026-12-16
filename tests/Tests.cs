@@ -4478,7 +4478,7 @@ namespace Etabli.Tests
         // --------------------------------------------------------------
         private static void RunAll()
         {
-            Console.WriteLine("Suite d'acceptation Etabli v1.0 (spec §10)");
+            Console.WriteLine("Suite d'acceptation Etabli v" + AppInfo.Version + " (spec §10)");
             Console.WriteLine("Depot : " + FindRepo());
             Console.WriteLine("Dossier temporaire : " + _root);
             Run("T01 Chiffrement", T01Chiffrement);
@@ -4561,6 +4561,7 @@ namespace Etabli.Tests
             Run("T77 Parcours UI assistant connexion 12 onglets", T77UiWizardLoginAnd12Tabs);
             Run("T78 Parcours bout en bout UI et Store", T78EndToEndUiWorkflow);
             Run("T79 Aller-retour dentpack deux profils", T79DentpackRoundTripTwoProfiles);
+            Run("T80 Coherence version 1.0.1 et outils", T80ReleaseChecks);
         }
     }
 }

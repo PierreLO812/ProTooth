@@ -1,15 +1,20 @@
-name: Build & tests
+name: Build, tests & release
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -18,9 +23,12 @@ jobs:
         shell: cmd
         run: build.cmd
 
-      - name: Tests d'acceptation (T01-T54)
-        shell: cmd
-        run: dist\Etabli.Tests.exe
+      - name: Tests d'acceptation complets (T01-T80)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path tests-out | Out-Null
+          & .\dist\Etabli.Tests.exe 2>&1 | Tee-Object -FilePath tests-out\tests.log
+          if ($LASTEXITCODE -ne 0) { throw "Etabli.Tests.exe a echoue (code $LASTEXITCODE)" }
 
       - name: Vérification de taille (< 2 Mo)
         shell: pwsh
@@ -29,10 +37,119 @@ jobs:
           if ($size -ge 2MB) { throw "Etabli.exe fait $size octets (>= 2 Mo)" }
           Write-Output "Etabli.exe : $size octets"
 
-      - name: Publication des artefacts
+      - name: Contrôle des API interdites dans tools\*.ps1
+        shell: pwsh
+        run: |
+          $forbidden = @(
+            'SendKeys',
+            'AppActivate',
+            'SetForegroundWindow',
+            'SwitchToThisWindow',
+            'keybd_event',
+            'mouse_event',
+            'SendInput',
+            'SetCursorPos',
+            'Clipboard'
+          )
+          $files = Get-ChildItem -Path tools -Filter *.ps1 -Recurse -File
+          if ($files.Count -eq 0) { throw "Aucun script .ps1 trouve dans tools/" }
+          $hits = @()
+          foreach ($f in $files) {
+            foreach ($tok in $forbidden) {
+              $m = Select-String -Path $f.FullName -Pattern $tok -SimpleMatch
+              if ($m) { $hits += "$($f.Name):$($m[0].LineNumber) -> $tok" }
+            }
+          }
+          if ($hits.Count -gt 0) {
+            throw ("API interdites detectees dans tools/: " + ($hits -join '; '))
+          }
+          Write-Output "OK : 0 API interdite dans $($files.Count) script(s) PowerShell"
+
+      - name: Fumée UI Automation (sans vol de focus)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\smoke-ui.ps1 2>&1 | Tee-Object -FilePath tests-out\smoke-ui.log
+          if ($LASTEXITCODE -ne 0) { throw "tools\smoke-ui.ps1 a echoue (code $LASTEXITCODE)" }
+
+      - name: Captures d'écrans sans focus (100 % et 150 %)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path tests-out\screens | Out-Null
+          & .\dist\Etabli.Tests.exe --shots tests-out\screens 2>&1 | Tee-Object -FilePath tests-out\shots.log
+          if ($LASTEXITCODE -ne 0) { throw "Generation des captures echouee (code $LASTEXITCODE)" }
+          $count = (Get-ChildItem tests-out\screens -Filter *.png).Count
+          if ($count -lt 40) { throw "Nombre de captures insuffisant : $count" }
+          Write-Output "Captures generees : $count PNG"
+
+      - name: Empreinte SHA-256 de Etabli.exe
+        shell: pwsh
+        run: |
+          $exeHash = (Get-FileHash -Path dist\Etabli.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$exeHash  Etabli.exe" | Out-File -FilePath tests-out\SHA256-exe.txt -Encoding ascii
+          Write-Output "SHA256 Etabli.exe : $exeHash"
+
+      - name: Publication des artefacts CI
         uses: actions/upload-artifact@v4
         with:
-          name: etabli-portable
+          name: etabli-ci-artifacts
           path: |
             dist/Etabli.exe
             LICENSE
+            tests-out/screens/*.png
+            tests-out/tests.log
+            tests-out/smoke-ui.log
+            tests-out/shots.log
+            tests-out/SHA256-exe.txt
+
+      - name: Assemblage et publication de la release GitHub (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ver = $tag.TrimStart('v')
+          Write-Output "Publication release $tag (version $ver)"
+
+          $stage = Join-Path $PWD "tests-out\portable-stage"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage "docs") | Out-Null
+          Copy-Item -LiteralPath "dist\Etabli.exe" -Destination $stage
+          Copy-Item -LiteralPath "LICENSE" -Destination $stage
+          Copy-Item -LiteralPath "README.md" -Destination $stage
+          Copy-Item -LiteralPath "docs\guide.md" -Destination (Join-Path $stage "docs")
+          Copy-Item -LiteralPath "docs\installation.md" -Destination (Join-Path $stage "docs")
+          Copy-Item -LiteralPath "docs\raccourcis.md" -Destination (Join-Path $stage "docs")
+
+          $zipName = "Etabli-$ver-portable.zip"
+          $zipPath = Join-Path $PWD ("tests-out\" + $zipName)
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -Force
+
+          $exeHash = (Get-FileHash -Path "dist\Etabli.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sumsPath = Join-Path $PWD "tests-out\SHA256SUMS.txt"
+          @(
+            "$exeHash  Etabli.exe"
+            "$zipHash  $zipName"
+          ) | Out-File -FilePath $sumsPath -Encoding ascii
+          Get-Content $sumsPath
+
+          $lines = Get-Content -LiteralPath "CHANGELOG.md" -Encoding UTF8
+          $capturing = $false
+          $notes = New-Object System.Collections.Generic.List[string]
+          foreach ($line in $lines) {
+            if ($line -match ("^##\s+" + [regex]::Escape($ver) + "\b")) {
+              $capturing = $true
+              $notes.Add($line)
+              continue
+            }
+            if ($capturing -and $line -match "^##\s+") { break }
+            if ($capturing) { $notes.Add($line) }
+          }
+          if ($notes.Count -eq 0) { throw "Section CHANGELOG introuvable pour $ver" }
+          $notesPath = Join-Path $PWD "tests-out\release-notes.md"
+          [System.IO.File]::WriteAllLines($notesPath, $notes.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
+
+          gh release create $tag "dist\Etabli.exe" $zipPath $sumsPath --title ("Établi " + $ver) --notes-file $notesPath
+          if ($LASTEXITCODE -ne 0) { throw "gh release create a echoue (code $LASTEXITCODE)" }

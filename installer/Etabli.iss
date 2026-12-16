@@ -4,16 +4,16 @@
 ; et le dossier de données choisi à l'assistant).
 
 #define MyAppName "Établi"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 #define AppPublisher "PEOSS"
 #define AppExeName "Etabli.exe"
 
 [Setup]
 AppId={{7B4E2C91-6A3F-4E58-9C4B-1D0E5A6F2B77}
 AppName={#MyAppName}
-AppVersion={#MyAppVersion}
-AppVerName={#MyAppName} {#MyAppVersion}
-AppPublisher={#MyAppPublisher}
+AppVersion={#AppVersion}
+AppVerName={#MyAppName} {#AppVersion}
+AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 ; installation par utilisateur : aucun droit administrateur requis
@@ -21,7 +21,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 DisableProgramGroupPage=yes
 OutputDir=Output
-OutputBaseFilename=Etabli-Setup-1.0.0
+OutputBaseFilename=Etabli-Setup-1.0.1
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
