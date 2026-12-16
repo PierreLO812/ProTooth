@@ -21,26 +21,18 @@ namespace Etabli
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
 
-            Panel top = new Panel();
-            top.Dock = DockStyle.Top;
-            top.Height = 52;
-            top.BackColor = Theme.Panel;
-            Controls.Add(top);
-            Label title = Ui.Caption("Aujourd'hui", true, 14f);
-            title.Location = new Point(16, 8);
-            top.Controls.Add(title);
-            Label hint = Ui.Muted("Chaque ligne s'ouvre en un clic. F5 pour rafraîchir.");
-            hint.Location = new Point(16, 30);
-            top.Controls.Add(hint);
+            Label hint;
+            Panel top = Ui.PageHeader("Aujourd'hui", "Chaque ligne s'ouvre en un clic. F5 pour rafraîchir.", out hint);
 
             _grid = new TableLayoutPanel();
-            _grid.Dock = DockStyle.Fill;
+            _grid.Name = "today.grid";
             _grid.ColumnCount = 2;
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             _grid.AutoScroll = true;
             _grid.Padding = new Padding(8);
-            Controls.Add(_grid);
+
+            Ui.Stack(this, _grid, new Control[] { top }, null);
 
             RefreshData();
         }
@@ -61,12 +53,13 @@ namespace Etabli
 
         public void RefreshData()
         {
+            _grid.SuspendLayout();
             _grid.Controls.Clear();
+            _grid.RowStyles.Clear();
             _grid.RowCount = 0;
 
             DateTime now = Clock.Now();
             string today = now.ToString("yyyy-MM-dd");
-            string tomorrow = now.AddDays(1).ToString("yyyy-MM-dd");
 
             List<Section> sections = new List<Section>();
 
@@ -160,14 +153,19 @@ namespace Etabli
             }
             sections.Add(s);
 
-            int row = 0;
+            int rows = (sections.Count + 1) / 2;
+            _grid.RowCount = rows;
+            for (int r = 0; r < rows; r++)
+            {
+                _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            }
             for (int i = 0; i < sections.Count; i++)
             {
-                _grid.RowCount = row + 1;
-                _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                _grid.Controls.Add(MakeCard(sections[i]), (row % 2) * 1, row);
-                row++;
+                int col = i % 2;
+                int row = i / 2;
+                _grid.Controls.Add(MakeCard(sections[i]), col, row);
             }
+            _grid.ResumeLayout(true);
         }
 
         private void AddWork(Section s, Travail t)
@@ -182,40 +180,53 @@ namespace Etabli
         private Control MakeCard(Section s)
         {
             Panel card = Ui.Card();
-            card.Dock = DockStyle.Top;
+            card.Dock = DockStyle.Fill;
             card.Margin = new Padding(6);
-            card.Height = 46 + Math.Min(6, Math.Max(1, s.Items.Count)) * 20;
+            card.Padding = new Padding(12, 10, 12, 10);
+            int cardH = 54 + Math.Min(6, Math.Max(1, s.Items.Count)) * 22;
+            card.Height = cardH;
+            card.MinimumSize = new Size(0, cardH);
 
-            Label title = Ui.Caption(s.Title, true, 10.5f);
+            Label title = new Label();
+            title.Text = s.Title + (s.Items.Count > 0 ? " (" + s.Items.Count + ")" : " (0)");
+            title.AutoSize = false;
+            title.Height = 26;
+            title.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
             title.ForeColor = s.TitleColor;
-            title.Dock = DockStyle.Top;
-            title.Height = 24;
-            title.Text += s.Items.Count > 0 ? " (" + s.Items.Count + ")" : " (0)";
-            card.Controls.Add(title);
+            title.TextAlign = ContentAlignment.MiddleLeft;
 
-            ListBox list = new ListBox();
-            list.Dock = DockStyle.Fill;
-            list.BorderStyle = BorderStyle.None;
-            list.BackColor = Theme.Panel;
-            list.Font = new Font("Segoe UI", 9f);
-            list.IntegralHeight = false;
-            foreach (string item in s.Items) list.Items.Add(item);
-            if (s.Works.Count > 0)
-            {
-                List<Travail> works = s.Works;
-                list.DoubleClick += delegate
-                {
-                    int idx = list.SelectedIndex;
-                    if (idx >= 0 && idx < works.Count && OpenWork != null) OpenWork(works[idx]);
-                };
-            }
-            card.Controls.Add(list);
+            Control content;
             if (s.Items.Count == 0)
             {
-                Label empty = Ui.Muted("Rien à signaler.");
-                empty.Dock = DockStyle.Fill;
-                card.Controls.Add(empty);
+                Label empty = new Label();
+                empty.Text = "Rien à signaler.";
+                empty.AutoSize = false;
+                empty.Font = new Font("Segoe UI", 9f);
+                empty.ForeColor = Theme.Muted;
+                empty.TextAlign = ContentAlignment.MiddleLeft;
+                content = empty;
             }
+            else
+            {
+                ListBox list = new ListBox();
+                list.BorderStyle = BorderStyle.None;
+                list.BackColor = Theme.Panel;
+                list.Font = new Font("Segoe UI", 9f);
+                list.IntegralHeight = false;
+                foreach (string item in s.Items) list.Items.Add(item);
+                if (s.Works.Count > 0)
+                {
+                    List<Travail> works = s.Works;
+                    list.DoubleClick += delegate
+                    {
+                        int idx = list.SelectedIndex;
+                        if (idx >= 0 && idx < works.Count && OpenWork != null) OpenWork(works[idx]);
+                    };
+                }
+                content = list;
+            }
+
+            Ui.Stack(card, content, new Control[] { title }, null);
             return card;
         }
     }

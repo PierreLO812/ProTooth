@@ -73,42 +73,35 @@ namespace Etabli
 
         private void BuildToolbar()
         {
-            Panel bar = new Panel();
+            FlowLayoutPanel bar = Ui.Toolbar();
             bar.Dock = DockStyle.Top;
-            bar.Height = 56;
-            bar.BackColor = Theme.Bg;
+            bar.Padding = new Padding(12, 8, 12, 6);
 
             Label l = Ui.Muted("Rechercher un cabinet :");
-            l.Location = new Point(16, 20);
+            l.Margin = new Padding(0, 7, 6, 4);
             bar.Controls.Add(l);
 
             _search = Ui.Input();
-            _search.Location = new Point(160, 14);
+            _search.Name = "clients.search";
             _search.Width = 210;
+            _search.Margin = new Padding(0, 3, 12, 3);
             _search.TextChanged += delegate { LoadClients(); };
             bar.Controls.Add(_search);
 
             _btnNew = FlatButton.PrimaryBtn("Nouveau cabinet");
-            _btnNew.Location = new Point(390, 12);
-            _btnNew.Width = 135;
+            _btnNew.Name = "clients.new";
             _btnNew.Click += delegate { NewClient(); };
             bar.Controls.Add(_btnNew);
 
             _btnEdit = FlatButton.SecondaryBtn("Modifier");
-            _btnEdit.Location = new Point(535, 12);
-            _btnEdit.Width = 95;
             _btnEdit.Click += delegate { EditSelectedClient(); };
             bar.Controls.Add(_btnEdit);
 
             _btnDup = FlatButton.SecondaryBtn("Dupliquer");
-            _btnDup.Location = new Point(640, 12);
-            _btnDup.Width = 105;
             _btnDup.Click += delegate { DuplicateSelectedClient(); };
             bar.Controls.Add(_btnDup);
 
             _btnOff = FlatButton.DangerBtn("Désactiver");
-            _btnOff.Location = new Point(755, 12);
-            _btnOff.Width = 105;
             _btnOff.Click += delegate { DeactivateSelectedClient(); };
             bar.Controls.Add(_btnOff);
 
@@ -121,9 +114,10 @@ namespace Etabli
             master.Dock = DockStyle.Left;
             master.Width = 420;
             master.BackColor = Theme.Panel;
-            master.Padding = new Padding(0, 16, 0, 16);
+            master.Padding = new Padding(0, 8, 0, 8);
 
             _grid = NewGrid();
+            _grid.Name = "clients.grid";
             AddCol(_grid, "nom", "Cabinet", 46);
             AddCol(_grid, "ville", "Ville", 28);
             AddCol(_grid, "tel", "Téléphone", 26);
@@ -146,7 +140,7 @@ namespace Etabli
             Panel detail = new Panel();
             detail.Dock = DockStyle.Fill;
             detail.BackColor = Theme.Bg;
-            detail.Padding = new Padding(16, 16, 16, 16);
+            detail.Padding = new Padding(12, 8, 12, 12);
 
             TabControl tabs = new TabControl();
             tabs.Dock = DockStyle.Fill;
@@ -155,23 +149,17 @@ namespace Etabli
             tabs.TabPages.Add(BuildWorksTab());
             tabs.TabPages.Add(BuildPrescTab());
             tabs.TabPages.Add(BuildPatientsTab());
-            detail.Controls.Add(tabs);
 
             Panel head = new Panel();
-            head.Dock = DockStyle.Top;
-            head.Height = 72;
             head.BackColor = Theme.Panel;
+            head.Padding = new Padding(12, 8, 12, 8);
+            head.AutoSize = true;
+            head.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             _fTitle = Ui.Caption("", true, 13f);
-            _fTitle.Location = new Point(4, 10);
-            _fTitle.AutoEllipsis = true;
-            _fTitle.AutoSize = false;
-            _fTitle.Size = new Size(640, 26);
-            head.Controls.Add(_fTitle);
             _fSolde = Ui.Caption("", true, 9.5f);
-            _fSolde.Location = new Point(4, 40);
-            head.Controls.Add(_fSolde);
-            detail.Controls.Add(head);
+            Ui.Form(head, _fTitle, _fSolde);
 
+            Ui.Stack(detail, tabs, new Control[] { head }, null);
             Controls.Add(detail);
         }
 
@@ -239,12 +227,10 @@ namespace Etabli
                 Travail t = _workGrid.Rows[e.RowIndex].Tag as Travail;
                 if (t != null && OpenWork != null) OpenWork(t);
             };
-            page.Controls.Add(_workGrid);
 
-            Panel strip = Strip();
+            FlowLayoutPanel strip = Ui.Toolbar();
+            strip.BackColor = Theme.Panel;
             _btnOpenWork = FlatButton.SecondaryBtn("Ouvrir le travail");
-            _btnOpenWork.Location = new Point(12, 8);
-            _btnOpenWork.Width = 160;
             _btnOpenWork.Click += delegate
             {
                 if (_workGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un travail."); return; }
@@ -252,7 +238,7 @@ namespace Etabli
                 if (t != null && OpenWork != null) OpenWork(t);
             };
             strip.Controls.Add(_btnOpenWork);
-            page.Controls.Add(strip);
+            Ui.Stack(page, _workGrid, new Control[] { strip }, null);
             return page;
         }
 
@@ -263,21 +249,17 @@ namespace Etabli
             _prescGrid = NewGrid();
             AddCol(_prescGrid, "nom", "Praticien", 62);
             AddCol(_prescGrid, "rpps", "RPPS", 38);
-            page.Controls.Add(_prescGrid);
 
-            Panel strip = Strip();
+            FlowLayoutPanel strip = Ui.Toolbar();
+            strip.BackColor = Theme.Panel;
             _btnAddPresc = FlatButton.PrimaryBtn("Ajouter un praticien");
-            _btnAddPresc.Location = new Point(12, 8);
-            _btnAddPresc.Width = 175;
             _btnAddPresc.Click += delegate { AddPrescripteur(); };
             strip.Controls.Add(_btnAddPresc);
 
             _btnEditPresc = FlatButton.SecondaryBtn("Modifier");
-            _btnEditPresc.Location = new Point(200, 8);
-            _btnEditPresc.Width = 100;
             _btnEditPresc.Click += delegate { EditSelectedPrescripteur(); };
             strip.Controls.Add(_btnEditPresc);
-            page.Controls.Add(strip);
+            Ui.Stack(page, _prescGrid, new Control[] { strip }, null);
             return page;
         }
 
@@ -291,31 +273,27 @@ namespace Etabli
             AddCol(_patGrid, "nom", "Nom", 26);
             AddCol(_patGrid, "prenom", "Prénom", 26);
             AddCol(_patGrid, "an", "Né(e) en", 20);
-            page.Controls.Add(_patGrid);
 
-            Panel strip = Strip();
+            FlowLayoutPanel strip = Ui.Toolbar();
+            strip.BackColor = Theme.Panel;
             Label l = Ui.Muted("Rechercher :");
-            l.Location = new Point(12, 14);
+            l.Margin = new Padding(0, 7, 6, 4);
             strip.Controls.Add(l);
 
             _patSearch = Ui.Input();
-            _patSearch.Location = new Point(100, 8);
             _patSearch.Width = 170;
+            _patSearch.Margin = new Padding(0, 3, 10, 3);
             _patSearch.TextChanged += delegate { Client c = Store.GetClient(_selectedId); if (c != null) LoadPatients(c); };
             strip.Controls.Add(_patSearch);
 
             _btnAddPat = FlatButton.PrimaryBtn("Nouveau patient");
-            _btnAddPat.Location = new Point(290, 8);
-            _btnAddPat.Width = 145;
             _btnAddPat.Click += delegate { AddPatient(); };
             strip.Controls.Add(_btnAddPat);
 
             _btnEditPat = FlatButton.SecondaryBtn("Modifier");
-            _btnEditPat.Location = new Point(448, 8);
-            _btnEditPat.Width = 100;
             _btnEditPat.Click += delegate { EditSelectedPatient(); };
             strip.Controls.Add(_btnEditPat);
-            page.Controls.Add(strip);
+            Ui.Stack(page, _patGrid, new Control[] { strip }, null);
             return page;
         }
 
@@ -680,7 +658,7 @@ namespace Etabli
                 g.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
                 g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-                _nom = Ui.Input(); _nom.Text = c.Nom;
+                _nom = Ui.Input(); _nom.Name = "client.nom"; _nom.Text = c.Nom;
                 AddRow(g, "Nom du cabinet", _nom);
                 _contact = Ui.Input(); _contact.Text = c.Contact;
                 AddRow(g, "Contact", _contact);
@@ -692,7 +670,7 @@ namespace Etabli
                 AddRow(g, "Adresse de facturation", _adrFac);
                 _cp = Ui.Input(); _cp.Text = c.CodePostal;
                 AddRow(g, "Code postal", _cp);
-                _ville = Ui.Input(); _ville.Text = c.Ville;
+                _ville = Ui.Input(); _ville.Name = "client.ville"; _ville.Text = c.Ville;
                 AddRow(g, "Ville", _ville);
                 _adrLiv = Ui.Input(); _adrLiv.Text = c.AdresseLivraison;
                 AddRow(g, "Adresse de livraison", _adrLiv);
@@ -708,8 +686,10 @@ namespace Etabli
 
                 FlowLayoutRow row = new FlowLayoutRow(this);
                 FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
+                cancel.Name = "client.cancel";
                 cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
                 FlatButton ok = FlatButton.PrimaryBtn("Enregistrer");
+                ok.Name = "client.ok";
                 ok.Click += delegate { if (Apply()) { DialogResult = DialogResult.OK; Close(); } };
                 row.Add(ok);
                 row.Add(cancel);
@@ -889,17 +869,15 @@ namespace Etabli
             f.ShowInTaskbar = false;
             f.MinimizeBox = false;
             f.MaximizeBox = false;
-            f.ClientSize = new Size(440, 172);
+            f.ClientSize = new Size(440, 176);
             f.Font = new Font("Segoe UI", 9.5f);
             f.BackColor = Theme.Panel;
 
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(12, 10, 12, 6);
             TextBox input = Ui.Input();
-            input.Dock = DockStyle.Top;
-            f.Controls.Add(input);
-            Label l = Ui.Muted(label);
-            l.Dock = DockStyle.Top;
-            l.Padding = new Padding(4, 10, 4, 4);
-            f.Controls.Add(l);
+            Ui.Form(body, Ui.Field(label, input));
 
             FlowLayoutRow row = new FlowLayoutRow(f);
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
@@ -913,6 +891,10 @@ namespace Etabli
             };
             row.Add(ok);
             row.Add(cancel);
+            f.Controls.Add(body);
+            body.BringToFront();
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
             if (f.ShowDialog(owner) == DialogResult.OK) return input.Text.Trim();
             return null;
         }
@@ -924,31 +906,8 @@ namespace Etabli
         private static DataGridView NewGrid()
         {
             DataGridView g = new DataGridView();
+            UiGrid.Setup(g);
             g.Dock = DockStyle.Fill;
-            g.BackgroundColor = Theme.Panel;
-            g.BorderStyle = BorderStyle.None;
-            g.Font = new Font("Segoe UI", 9F);
-            g.ForeColor = Theme.Text;
-            g.RowHeadersVisible = false;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.ReadOnly = true;
-            g.MultiSelect = false;
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Muted;
-            g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.Bg;
-            g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            g.ColumnHeadersHeight = 30;
-            g.RowTemplate.Height = 30;
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.GridColor = Theme.Border;
             return g;
         }
 
@@ -956,15 +915,6 @@ namespace Etabli
         {
             g.Columns.Add(name, header);
             g.Columns[name].FillWeight = weight;
-        }
-
-        private static Panel Strip()
-        {
-            Panel p = new Panel();
-            p.Dock = DockStyle.Top;
-            p.Height = 48;
-            p.BackColor = Theme.Panel;
-            return p;
         }
 
         private static Label ValueLabel()

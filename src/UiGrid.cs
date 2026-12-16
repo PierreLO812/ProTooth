@@ -30,6 +30,7 @@ namespace Etabli
             g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.EnableResizing;
             g.DefaultCellStyle.Font = new Font("Segoe UI", 9.5f);
             g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            g.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
             g.ColumnHeadersDefaultCellStyle.BackColor = Theme.PrimaryDark;
             g.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
             g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.PrimaryDark;
@@ -41,10 +42,35 @@ namespace Etabli
             g.DefaultCellStyle.Padding = new Padding(4, 2, 4, 2);
             g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
             g.GridColor = Theme.Border;
+            g.ColumnAdded += delegate(object s, DataGridViewColumnEventArgs e)
+            {
+                ApplyColumnMinWidth(g, e.Column);
+            };
+            g.Layout += delegate { ApplyMinWidths(g); };
+            g.FontChanged += delegate { ApplyMinWidths(g); };
             g.CellFormatting += delegate(object s, DataGridViewCellFormattingEventArgs e)
             {
                 // aucune coupure : retour a la ligne desactive, ellipsis par defaut
             };
+        }
+
+        public static void ApplyMinWidths(DataGridView g)
+        {
+            if (g == null) return;
+            foreach (DataGridViewColumn col in g.Columns)
+            {
+                ApplyColumnMinWidth(g, col);
+            }
+        }
+
+        private static void ApplyColumnMinWidth(DataGridView g, DataGridViewColumn col)
+        {
+            if (col == null) return;
+            Font hf = g.ColumnHeadersDefaultCellStyle.Font ?? g.Font;
+            if (hf == null || string.IsNullOrEmpty(col.HeaderText)) return;
+            Size sz = TextRenderer.MeasureText(col.HeaderText, hf, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
+            int minW = Math.Max(48, sz.Width + 16);
+            if (col.MinimumWidth < minW) col.MinimumWidth = minW;
         }
 
         public static string StatusLabel(string statut)

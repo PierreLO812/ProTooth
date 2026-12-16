@@ -76,19 +76,16 @@ namespace Etabli
 
         private void BuildMaterialsTab(TabPage tab)
         {
-            FlowLayoutPanel scanRow = new FlowLayoutPanel();
-            scanRow.Dock = DockStyle.Top;
-            scanRow.FlowDirection = FlowDirection.LeftToRight;
-            scanRow.WrapContents = false;
-            scanRow.AutoSize = true;
-            scanRow.Padding = new Padding(10, 8, 10, 2);
+            FlowLayoutPanel scanRow = Ui.Toolbar();
+            scanRow.Padding = new Padding(10, 6, 10, 4);
             Label lblScan = Ui.Caption("Scan (GS1 ou n° de lot) :", false, 9.5f);
-            lblScan.Margin = new Padding(0, 8, 6, 0);
+            lblScan.Margin = new Padding(0, 7, 6, 4);
             _scanInput = Ui.Input();
-            _scanInput.Width = 330;
+            _scanInput.Width = 300;
+            _scanInput.Margin = new Padding(0, 3, 10, 3);
             _scanInput.KeyDown += ScanKeyDown;
             Label hint = Ui.Muted("GTIN (01), lot (10), péremption (17) — Entrée pour valider.");
-            hint.Margin = new Padding(10, 9, 0, 0);
+            hint.Margin = new Padding(0, 7, 0, 4);
             scanRow.Controls.Add(lblScan);
             scanRow.Controls.Add(_scanInput);
             scanRow.Controls.Add(hint);
@@ -98,13 +95,13 @@ namespace Etabli
             main.ColumnCount = 2;
             main.RowCount = 1;
             main.Padding = new Padding(10, 4, 10, 8);
-            main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38f));
-            main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62f));
+            main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
+            main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
+            main.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             main.Controls.Add(BuildMaterialsPanel(), 0, 0);
             main.Controls.Add(BuildLotsPanel(), 1, 0);
 
-            tab.Controls.Add(main);       // Fill : ajouté avant la ligne Top
-            tab.Controls.Add(scanRow);    // Top
+            Ui.Stack(tab, main, new Control[] { scanRow }, null);
         }
 
         private Control BuildMaterialsPanel()
@@ -113,6 +110,7 @@ namespace Etabli
             p.Dock = DockStyle.Fill;
             p.ColumnCount = 1;
             p.RowCount = 4;
+            p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             p.Margin = new Padding(0);
 
             Label caption = Cap("Matériaux", true);
@@ -131,6 +129,7 @@ namespace Etabli
             p.Controls.Add(filterRow, 0, 1);
 
             _matGrid = Grid();
+            _matGrid.Name = "materials.grid";
             _matGrid.Columns.Add("c1", "Fabricant");
             _matGrid.Columns.Add("c2", "Référence");
             _matGrid.Columns.Add("c3", "Libellé");
@@ -148,10 +147,9 @@ namespace Etabli
 
             FlowLayoutPanel rowBtns = ButtonsRow();
             _btnMatNew = FlatButton.PrimaryBtn("Nouveau…");
-            _btnMatNew.Height = 28;
+            _btnMatNew.Name = "materials.new";
             _btnMatNew.Click += MatNewClick;
             _btnMatEdit = FlatButton.SecondaryBtn("Modifier…");
-            _btnMatEdit.Height = 28;
             _btnMatEdit.Click += MatEditClick;
             rowBtns.Controls.Add(_btnMatNew);
             rowBtns.Controls.Add(_btnMatEdit);
@@ -170,6 +168,7 @@ namespace Etabli
             p.Dock = DockStyle.Fill;
             p.ColumnCount = 1;
             p.RowCount = 6;
+            p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             p.Margin = new Padding(10, 0, 0, 0);
 
             _lotTitle = Cap("Lots", true);
@@ -198,16 +197,12 @@ namespace Etabli
 
             FlowLayoutPanel rowBtns = ButtonsRow();
             _btnRecv = FlatButton.PrimaryBtn("Réceptionner…");
-            _btnRecv.Height = 28;
             _btnRecv.Click += RecvClick;
             _btnAdjust = FlatButton.SecondaryBtn("Ajuster…");
-            _btnAdjust.Height = 28;
             _btnAdjust.Click += AdjustClick;
             _btnRecall = FlatButton.DangerBtn("Rappeler le lot…");
-            _btnRecall.Height = 28;
             _btnRecall.Click += RecallClick;
             FlatButton labelBtn = FlatButton.SecondaryBtn("Étiquette (PDF)…");
-            labelBtn.Height = 28;
             labelBtn.Click += delegate
             {
                 try
@@ -265,9 +260,7 @@ namespace Etabli
         private void BuildMdrTab(TabPage tab)
         {
             Label head = Ui.Muted("Dossier MDR — aide à la conformité. " + Store.MdrWarning);
-            head.Dock = DockStyle.Top;
             head.Padding = new Padding(10, 6, 10, 4);
-            head.Height = 30;
 
             TableLayoutPanel main = new TableLayoutPanel();
             main.Dock = DockStyle.Fill;
@@ -279,8 +272,7 @@ namespace Etabli
             main.Controls.Add(BuildMdrLeftPanel(), 0, 0);
             main.Controls.Add(BuildMdrRightPanel(), 1, 0);
 
-            tab.Controls.Add(main);   // Fill
-            tab.Controls.Add(head);   // Top
+            Ui.Stack(tab, main, new Control[] { head }, null);
         }
 
         private Control BuildMdrLeftPanel()
@@ -1132,28 +1124,7 @@ namespace Etabli
         private static DataGridView Grid()
         {
             DataGridView g = new DataGridView();
-            g.ReadOnly = true;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.RowHeadersVisible = false;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            g.BackgroundColor = Theme.Panel;
-            g.BorderStyle = BorderStyle.None;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.GridColor = Theme.Border;
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
-            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Theme.Text;
-            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 2, 4, 2);
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
-            g.DefaultCellStyle.WrapMode = DataGridViewTriState.False;
-            g.RowTemplate.Height = 26;
+            UiGrid.Setup(g);
             return g;
         }
 
@@ -1178,11 +1149,12 @@ namespace Etabli
         private static FlowLayoutPanel ButtonsRow()
         {
             FlowLayoutPanel f = new FlowLayoutPanel();
+            f.Dock = DockStyle.Fill;
             f.FlowDirection = FlowDirection.LeftToRight;
-            f.WrapContents = false;
+            f.WrapContents = true;
             f.AutoSize = true;
             f.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            f.Margin = new Padding(0, 6, 0, 4);
+            f.Margin = new Padding(0, 4, 0, 2);
             return f;
         }
 

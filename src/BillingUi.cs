@@ -45,137 +45,35 @@ namespace Etabli
             BackColor = Theme.Bg;
             Font = new Font("Segoe UI", 9.5f);
 
-            // ================= zone principale (factures) =================
-            Panel main = new Panel();
-            main.Dock = DockStyle.Fill;
-            main.Padding = new Padding(12, 8, 0, 12);
-            _grid = NewGrid();
-            _grid.Dock = DockStyle.Fill;
-            _grid.Columns.Add("Numero", "N°");
-            _grid.Columns.Add("Type", "Type");
-            _grid.Columns.Add("Client", "Cabinet");
-            _grid.Columns.Add("Periode", "Période");
-            _grid.Columns.Add("Emission", "Émission");
-            _grid.Columns.Add("Echeance", "Échéance");
-            _grid.Columns.Add("Ht", "Total HT");
-            _grid.Columns.Add("Tva", "TVA");
-            _grid.Columns.Add("Ttc", "Total TTC");
-            _grid.Columns.Add("Paye", "Payé");
-            _grid.Columns.Add("Statut", "Statut");
-            _grid.SelectionChanged += delegate { UpdateTvaLabel(); };
-            main.Controls.Add(_grid);
-            _tvaLabel = Ui.Muted("");
-            _tvaLabel.Dock = DockStyle.Bottom;
-            _tvaLabel.Height = 26;
-            _tvaLabel.Padding = new Padding(0, 6, 0, 0);
-            main.Controls.Add(_tvaLabel);
-            Controls.Add(main);
-
-            // ================= colonne droite =================
-            Panel right = new Panel();
-            right.Dock = DockStyle.Right;
-            right.Width = 372;
-            right.Padding = new Padding(10, 8, 12, 12);
-            TableLayoutPanel rightRows = new TableLayoutPanel();
-            rightRows.Dock = DockStyle.Fill;
-            rightRows.ColumnCount = 1;
-            rightRows.RowCount = 2;
-            rightRows.RowStyles.Add(new RowStyle(SizeType.Percent, 58F));
-            rightRows.RowStyles.Add(new RowStyle(SizeType.Percent, 42F));
-            right.Controls.Add(rightRows);
-
-            // ---- factures en retard ----
-            Panel cardOver = Ui.Card();
-            cardOver.Dock = DockStyle.Fill;
-            cardOver.Padding = new Padding(12, 10, 12, 10);
-            _overdueGrid = NewGrid();
-            _overdueGrid.Dock = DockStyle.Fill;
-            _overdueGrid.Columns.Add("Numero", "N°");
-            _overdueGrid.Columns.Add("Client", "Cabinet");
-            _overdueGrid.Columns.Add("Echeance", "Échéance");
-            _overdueGrid.Columns.Add("Reste", "Reste dû");
-            cardOver.Controls.Add(_overdueGrid);
-            _dueLabel = Ui.Muted("");
-            _dueLabel.Dock = DockStyle.Bottom;
-            _dueLabel.Height = 34;
-            _dueLabel.Padding = new Padding(0, 6, 0, 0);
-            cardOver.Controls.Add(_dueLabel);
-            AddTitle(cardOver, "Factures en retard (relances)");
-            rightRows.Controls.Add(cardOver, 0, 0);
-
-            // ---- règlements récents ----
-            Panel cardReg = Ui.Card();
-            cardReg.Dock = DockStyle.Fill;
-            cardReg.Padding = new Padding(12, 10, 12, 10);
-            _regGrid = NewGrid();
-            _regGrid.Dock = DockStyle.Fill;
-            _regGrid.Columns.Add("Numero", "N°");
-            _regGrid.Columns.Add("Date", "Date");
-            _regGrid.Columns.Add("Montant", "Montant");
-            _regGrid.Columns.Add("Mode", "Mode");
-            _regGrid.Columns.Add("Etat", "État");
-            cardReg.Controls.Add(_regGrid);
-            FlowLayoutPanel regBtns = new FlowLayoutPanel();
-            regBtns.Dock = DockStyle.Bottom;
-            regBtns.Height = 42;
-            regBtns.Padding = new Padding(0, 8, 0, 0);
-            _reverseBtn = FlatButton.SecondaryBtn("Contre-passer le règlement");
-            _reverseBtn.Click += delegate { ReverseSelectedReglement(); };
-            regBtns.Controls.Add(_reverseBtn);
-            cardReg.Controls.Add(regBtns);
-            AddTitle(cardReg, "Derniers règlements");
-            rightRows.Controls.Add(cardReg, 0, 1);
-            Controls.Add(right);
-
-            // ================= barre d'outils (haut) =================
+            // ================= barre d'outils (haut, wrapping) =================
             Panel toolbar = new Panel();
-            toolbar.Dock = DockStyle.Top;
-            toolbar.Height = 88;
-            toolbar.Padding = new Padding(12, 8, 12, 2);
-            FlowLayoutPanel row2 = new FlowLayoutPanel();
-            row2.Dock = DockStyle.Top;
-            row2.Height = 40;
-            row2.WrapContents = false;
-            Label lFrom = MutedWithMargin("Du ");
-            _fromPick = Ui.DatePick();
-            _fromPick.Width = 104;
-            _fromPick.Value = new DateTime(Clock.Now().Year, 1, 1);
-            Label lTo = MutedWithMargin("au ");
-            _toPick = Ui.DatePick();
-            _toPick.Width = 104;
-            _toPick.Value = Clock.Now().Date;
-            _csvBtn = FlatButton.GhostBtn("Ventes CSV");
-            _csvBtn.Click += delegate { ExportSales(); };
-            _fecBtn = FlatButton.GhostBtn("FEC");
-            _fecBtn.Click += delegate { ExportFec(); };
-            _zipBtn = FlatButton.GhostBtn("ZIP des factures du mois");
-            _zipBtn.Click += delegate { ExportZip(); };
-            row2.Controls.Add(lFrom);
-            row2.Controls.Add(_fromPick);
-            row2.Controls.Add(lTo);
-            row2.Controls.Add(_toPick);
-            row2.Controls.Add(_csvBtn);
-            row2.Controls.Add(_fecBtn);
-            row2.Controls.Add(_zipBtn);
-            toolbar.Controls.Add(row2);
-            FlowLayoutPanel row1 = new FlowLayoutPanel();
-            row1.Dock = DockStyle.Top;
-            row1.Height = 40;
-            row1.WrapContents = false;
-            Label lClient = MutedWithMargin("Cabinet : ");
+            toolbar.AutoSize = true;
+            toolbar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            toolbar.BackColor = Theme.Bg;
+            toolbar.Padding = new Padding(12, 6, 12, 2);
+
+            FlowLayoutPanel row1 = Ui.Toolbar();
+            row1.Padding = new Padding(0, 2, 0, 2);
+            Label lClient = MutedWithMargin("Cabinet :");
             _clientCombo = Ui.Combo();
-            _clientCombo.Width = 230;
-            Label lMonth = MutedWithMargin("Mois facturé : ");
+            _clientCombo.Width = 210;
+            _clientCombo.Margin = new Padding(0, 2, 10, 2);
+            Label lMonth = MutedWithMargin("Mois facturé :");
             _monthPick = Ui.DatePick();
             _monthPick.Width = 104;
+            _monthPick.Margin = new Padding(0, 2, 10, 2);
             _monthPick.Value = Clock.Now().Date;
             _draftBtn = FlatButton.PrimaryBtn("Brouillon du mois");
+            _draftBtn.Name = "bill.draft";
             _draftBtn.Click += delegate { DraftMonth(); };
             _issueBtn = FlatButton.SecondaryBtn("Émettre la sélection");
+            _issueBtn.Name = "bill.issue";
             _issueBtn.Click += delegate { IssueSelected(); };
             _creditBtn = FlatButton.SecondaryBtn("Avoir…");
+            _creditBtn.Name = "bill.credit";
             _creditBtn.Click += delegate { CreditNote(); };
             _payBtn = FlatButton.SecondaryBtn("Règlement…");
+            _payBtn.Name = "bill.pay";
             _payBtn.Click += delegate { ShowPaymentDialog(); };
             _printBtn = FlatButton.GhostBtn("Imprimer");
             _printBtn.Click += delegate { PrintInvoice(); };
@@ -191,8 +89,120 @@ namespace Etabli
             row1.Controls.Add(_payBtn);
             row1.Controls.Add(_printBtn);
             row1.Controls.Add(_remindBtn);
-            toolbar.Controls.Add(row1);
-            Controls.Add(toolbar);
+
+            FlowLayoutPanel row2 = Ui.Toolbar();
+            row2.Padding = new Padding(0, 2, 0, 2);
+            Label lFrom = MutedWithMargin("Du :");
+            _fromPick = Ui.DatePick();
+            _fromPick.Width = 104;
+            _fromPick.Margin = new Padding(0, 2, 8, 2);
+            _fromPick.Value = new DateTime(Clock.Now().Year, 1, 1);
+            Label lTo = MutedWithMargin("au :");
+            _toPick = Ui.DatePick();
+            _toPick.Width = 104;
+            _toPick.Margin = new Padding(0, 2, 10, 2);
+            _toPick.Value = Clock.Now().Date;
+            _csvBtn = FlatButton.GhostBtn("Ventes CSV");
+            _csvBtn.Click += delegate { ExportSales(); };
+            _fecBtn = FlatButton.GhostBtn("FEC");
+            _fecBtn.Click += delegate { ExportFec(); };
+            _zipBtn = FlatButton.GhostBtn("ZIP des factures du mois");
+            _zipBtn.Click += delegate { ExportZip(); };
+            row2.Controls.Add(lFrom);
+            row2.Controls.Add(_fromPick);
+            row2.Controls.Add(lTo);
+            row2.Controls.Add(_toPick);
+            row2.Controls.Add(_csvBtn);
+            row2.Controls.Add(_fecBtn);
+            row2.Controls.Add(_zipBtn);
+
+            Ui.Form(toolbar, row1, row2);
+
+            // ================= zone principale + colonne droite =================
+            TableLayoutPanel cols = new TableLayoutPanel();
+            cols.Dock = DockStyle.Fill;
+            cols.ColumnCount = 2;
+            cols.RowCount = 1;
+            cols.Padding = new Padding(12, 4, 12, 12);
+            cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68F));
+            cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32F));
+            cols.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            Panel main = new Panel();
+            main.Dock = DockStyle.Fill;
+            main.Padding = new Padding(0, 0, 8, 0);
+            _grid = NewGrid();
+            _grid.Name = "bill.grid";
+            _grid.Columns.Add("Numero", "N°");
+            _grid.Columns.Add("Type", "Type");
+            _grid.Columns.Add("Client", "Cabinet");
+            _grid.Columns.Add("Periode", "Période");
+            _grid.Columns.Add("Emission", "Émission");
+            _grid.Columns.Add("Echeance", "Échéance");
+            _grid.Columns.Add("Ht", "Total HT");
+            _grid.Columns.Add("Tva", "TVA");
+            _grid.Columns.Add("Ttc", "Total TTC");
+            _grid.Columns.Add("Paye", "Payé");
+            _grid.Columns.Add("Statut", "Statut");
+            _grid.Columns["Numero"].AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
+            _grid.Columns["Numero"].MinimumWidth = 115;
+            _grid.Columns["Client"].FillWeight = 140;
+            _grid.SelectionChanged += delegate { UpdateTvaLabel(); };
+            _tvaLabel = Ui.Muted("");
+            _tvaLabel.Padding = new Padding(0, 6, 0, 0);
+            Ui.Stack(main, _grid, null, new Control[] { _tvaLabel });
+            cols.Controls.Add(main, 0, 0);
+
+            TableLayoutPanel rightRows = new TableLayoutPanel();
+            rightRows.Dock = DockStyle.Fill;
+            rightRows.ColumnCount = 1;
+            rightRows.RowCount = 2;
+            rightRows.Padding = new Padding(6, 0, 0, 0);
+            rightRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            rightRows.RowStyles.Add(new RowStyle(SizeType.Percent, 55F));
+            rightRows.RowStyles.Add(new RowStyle(SizeType.Percent, 45F));
+
+            // ---- factures en retard ----
+            Panel cardOver = Ui.Card();
+            cardOver.Dock = DockStyle.Fill;
+            cardOver.Padding = new Padding(10, 8, 10, 8);
+            Label overTitle = Ui.Caption("Factures en retard (relances)", true, 9.5f);
+            overTitle.Padding = new Padding(0, 0, 0, 6);
+            _overdueGrid = NewGrid();
+            _overdueGrid.Columns.Add("Numero", "N°");
+            _overdueGrid.Columns.Add("Client", "Cabinet");
+            _overdueGrid.Columns.Add("Echeance", "Échéance");
+            _overdueGrid.Columns.Add("Reste", "Reste dû");
+            _overdueGrid.Columns["Numero"].AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
+            _overdueGrid.Columns["Numero"].MinimumWidth = 105;
+            _dueLabel = Ui.Muted("");
+            _dueLabel.Padding = new Padding(0, 6, 0, 0);
+            Ui.Stack(cardOver, _overdueGrid, new Control[] { overTitle }, new Control[] { _dueLabel });
+            rightRows.Controls.Add(cardOver, 0, 0);
+
+            // ---- règlements récents ----
+            Panel cardReg = Ui.Card();
+            cardReg.Dock = DockStyle.Fill;
+            cardReg.Padding = new Padding(10, 8, 10, 8);
+            Label regTitle = Ui.Caption("Derniers règlements", true, 9.5f);
+            regTitle.Padding = new Padding(0, 0, 0, 6);
+            _regGrid = NewGrid();
+            _regGrid.Columns.Add("Numero", "N°");
+            _regGrid.Columns.Add("Date", "Date");
+            _regGrid.Columns.Add("Montant", "Montant");
+            _regGrid.Columns.Add("Mode", "Mode");
+            _regGrid.Columns.Add("Etat", "État");
+            FlowLayoutPanel regBtns = Ui.Toolbar();
+            regBtns.BackColor = Theme.Panel;
+            regBtns.Padding = new Padding(0, 6, 0, 0);
+            _reverseBtn = FlatButton.SecondaryBtn("Contre-passer le règlement");
+            _reverseBtn.Click += delegate { ReverseSelectedReglement(); };
+            regBtns.Controls.Add(_reverseBtn);
+            Ui.Stack(cardReg, _regGrid, new Control[] { regTitle }, new Control[] { regBtns });
+            rightRows.Controls.Add(cardReg, 0, 1);
+            cols.Controls.Add(rightRows, 1, 0);
+
+            Ui.Stack(this, cols, new Control[] { toolbar }, null);
 
             RefreshData();
         }
@@ -659,44 +669,14 @@ namespace Etabli
         private static Label MutedWithMargin(string text)
         {
             Label l = Ui.Muted(text);
-            l.AutoSize = false;
-            l.Height = 28;
-            l.Padding = new Padding(0, 5, 6, 0);
+            l.Margin = new Padding(0, 7, 6, 4);
             return l;
-        }
-
-        private static void AddTitle(Panel card, string title)
-        {
-            Label t = Ui.Caption(title, true, 9.5f);
-            t.Dock = DockStyle.Top;
-            t.Padding = new Padding(0, 0, 0, 8);
-            card.Controls.Add(t);
         }
 
         private static DataGridView NewGrid()
         {
             DataGridView g = new DataGridView();
-            g.ReadOnly = true;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.RowHeadersVisible = false;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            g.BackgroundColor = Theme.Panel;
-            g.BorderStyle = BorderStyle.None;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.GridColor = Theme.Border;
-            g.Font = new Font("Segoe UI", 9f);
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
-            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-            g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            g.ColumnHeadersHeight = 28;
-            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 0, 4, 0);
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
+            UiGrid.Setup(g);
             return g;
         }
 
@@ -749,28 +729,30 @@ namespace Etabli
             f.ShowInTaskbar = false;
             f.MinimizeBox = false;
             f.MaximizeBox = false;
-            f.ClientSize = new Size(430, 168);
+            f.ClientSize = new Size(440, 176);
             f.Font = new Font("Segoe UI", 9.5f);
+            f.BackColor = Theme.Bg;
+
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(12, 10, 12, 6);
             TextBox input = Ui.Input();
-            input.Dock = DockStyle.Top;
             input.Text = initial ?? "";
-            f.Controls.Add(input);
-            Label lbl = Ui.Muted(label);
-            lbl.Dock = DockStyle.Top;
-            lbl.Padding = new Padding(4, 8, 4, 4);
-            f.Controls.Add(lbl);
+            Ui.Form(body, Ui.Field(label, input));
+
             FlowLayoutPanel btns = new FlowLayoutPanel();
             btns.Dock = DockStyle.Bottom;
-            btns.Height = 52;
+            btns.Height = 50;
             btns.Padding = new Padding(10, 8, 10, 8);
             btns.FlowDirection = FlowDirection.RightToLeft;
-            f.Controls.Add(btns);
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
             FlatButton ok = FlatButton.PrimaryBtn("Valider");
             ok.Click += delegate { f.DialogResult = DialogResult.OK; f.Close(); };
             btns.Controls.Add(ok);
             btns.Controls.Add(cancel);
+            Ui.Stack(f, body, null, new Control[] { btns });
+            f.AcceptButton = ok;
             f.CancelButton = cancel;
             if (f.ShowDialog(owner) == DialogResult.OK) return input.Text;
             return null;

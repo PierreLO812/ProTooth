@@ -40,16 +40,22 @@ namespace Etabli
             Font = new Font("Segoe UI", 9.5f);
             KeyPreview = true;
 
-            Label help = Ui.Muted("Exemple : dupont @martin 36 zir A2 +37 +38 pont zir B1 liv=+7j #notes\r\n" +
-                "Cabinet : @texte ou cab=texte - produit : code/alias - dents FDI - teinte - liv=+7j/+7jo/2412/lun - ! urgent - # notes");
-            help.Dock = DockStyle.Top;
-            help.Height = 40;
-            Controls.Add(help);
+            Label help = new Label();
+            help.Text = "Exemple : dupont @martin 36 zir A2 +37 +38 pont zir B1 liv=+7j #notes\r\n" +
+                "Cabinet : @texte ou cab=texte - produit : code/alias - dents FDI - teinte - liv=+7j/+7jo/2412/lun - ! urgent - # notes";
+            help.AutoSize = false;
+            help.Height = 44;
+            help.Padding = new Padding(12, 6, 12, 2);
+            help.Font = new Font("Segoe UI", 9f);
+            help.ForeColor = Theme.Muted;
 
+            Panel inputWrap = new Panel();
+            inputWrap.Height = 44;
+            inputWrap.Padding = new Padding(12, 4, 12, 4);
             _input = new TextBox();
-            _input.Dock = DockStyle.Top;
+            _input.Name = "qe.input";
+            _input.Dock = DockStyle.Fill;
             _input.Font = new Font("Consolas", 14f);
-            _input.Height = 40;
             _input.TextChanged += delegate { Reparse(); };
             _input.KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -57,35 +63,21 @@ namespace Etabli
                 else if (e.KeyCode == Keys.Tab) { Create(true); e.Handled = true; e.SuppressKeyPress = true; }
                 else if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; }
             };
-            Controls.Add(_input);
+            inputWrap.Controls.Add(_input);
 
             Panel preview = new Panel();
-            preview.Dock = DockStyle.Fill;
             preview.BackColor = Theme.Bg;
-            preview.Padding = new Padding(12);
-            Controls.Add(preview);
+            preview.Padding = new Padding(12, 6, 12, 6);
 
-            _issues = new ListBox();
-            _issues.Dock = DockStyle.Bottom;
-            _issues.Height = 64;
-            _issues.BorderStyle = BorderStyle.None;
-            _issues.BackColor = Theme.DangerBg;
-            _issues.ForeColor = Theme.Danger;
-            _issues.Font = new Font("Segoe UI", 9f);
-            preview.Controls.Add(_issues);
-
-            _lines = new ListBox();
-            _lines.Dock = DockStyle.Fill;
-            _lines.BorderStyle = BorderStyle.None;
-            _lines.BackColor = Theme.Panel;
-            _lines.Font = new Font("Segoe UI", 10f);
-            preview.Controls.Add(_lines);
-            Label linesL = Ui.Muted("Lignes :");
-            linesL.Dock = DockStyle.Top;
-            preview.Controls.Add(linesL);
+            _client = new Label();
+            _client.Text = "";
+            _client.AutoSize = false;
+            _client.Height = 22;
+            _client.Font = new Font("Segoe UI", 9f);
+            _client.ForeColor = Theme.Text;
 
             _clientCombo = Ui.Combo();
-            _clientCombo.Dock = DockStyle.Top;
+            _clientCombo.Visible = false;
             _clientCombo.SelectedIndexChanged += delegate
             {
                 if (_result != null && _clientCombo.SelectedIndex >= 0 && _clientCombo.SelectedIndex < _result.ClientCandidates.Count)
@@ -94,40 +86,73 @@ namespace Etabli
                 }
                 Reparse();
             };
-            preview.Controls.Add(_clientCombo);
-            _client = Ui.Muted("");
-            _client.Dock = DockStyle.Top;
-            preview.Controls.Add(_client);
 
-            _patient = Ui.Muted("");
-            _patient.Dock = DockStyle.Top;
-            preview.Controls.Add(_patient);
-            _dates = Ui.Muted("");
-            _dates.Dock = DockStyle.Top;
-            preview.Controls.Add(_dates);
+            _patient = new Label();
+            _patient.Text = "";
+            _patient.AutoSize = false;
+            _patient.Height = 22;
+            _patient.Font = new Font("Segoe UI", 9f);
+            _patient.ForeColor = Theme.Text;
+
+            _dates = new Label();
+            _dates.Text = "";
+            _dates.AutoSize = false;
+            _dates.Height = 22;
+            _dates.Font = new Font("Segoe UI", 9f);
+            _dates.ForeColor = Theme.Muted;
+
+            Label linesL = new Label();
+            linesL.Text = "Lignes :";
+            linesL.AutoSize = false;
+            linesL.Height = 24;
+            linesL.Padding = new Padding(0, 4, 0, 0);
+            linesL.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            linesL.ForeColor = Theme.Muted;
+
+            _lines = new ListBox();
+            _lines.BorderStyle = BorderStyle.None;
+            _lines.BackColor = Theme.Panel;
+            _lines.Font = new Font("Segoe UI", 10f);
+            _lines.IntegralHeight = false;
+
+            _issues = new ListBox();
+            _issues.Height = 68;
+            _issues.BorderStyle = BorderStyle.None;
+            _issues.BackColor = Theme.DangerBg;
+            _issues.ForeColor = Theme.Danger;
+            _issues.Font = new Font("Segoe UI", 9f);
+            _issues.IntegralHeight = false;
+
+            Ui.Stack(preview, _lines,
+                new Control[] { _client, _clientCombo, _patient, _dates, linesL },
+                new Control[] { _issues });
 
             FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Bottom;
-            bar.Height = 48;
+            bar.Height = 52;
             bar.FlowDirection = FlowDirection.RightToLeft;
-            bar.Padding = new Padding(8);
+            bar.Padding = new Padding(12, 8, 12, 8);
             bar.BackColor = Theme.Bg;
-            Controls.Add(bar);
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler (Échap)");
+            cancel.Name = "qe.cancel";
             cancel.Click += delegate { Close(); };
             FlatButton create = FlatButton.PrimaryBtn("Créer (Entrée)");
+            create.Name = "qe.ok";
             create.Click += delegate { Create(false); };
             FlatButton createOpen = FlatButton.SecondaryBtn("Créer et ouvrir (Tab)");
+            createOpen.Name = "qe.createOpen";
             createOpen.Click += delegate { Create(true); };
-            bar.Controls.Add(createOpen);
             bar.Controls.Add(create);
+            bar.Controls.Add(createOpen);
             bar.Controls.Add(cancel);
+
+            Ui.Stack(this, preview, new Control[] { help, inputWrap }, new Control[] { bar });
 
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Escape) Close();
             };
 
+            Reparse();
             ActiveControl = _input;
         }
 
@@ -143,7 +168,8 @@ namespace Etabli
             string clientTxt;
             if (r.ClientTerm.Length == 0) clientTxt = "Cabinet : à préciser (@nom ou cab=nom)";
             else if (r.ClientCandidates.Count == 0) clientTxt = "Cabinet : aucun ne correspond à \"" + r.ClientTerm + "\"";
-            else clientTxt = "Cabinet : " + _picked.Nom + (_picked != null ? " (" + _picked.Ville + ")" : "");
+            else if (_picked != null) clientTxt = "Cabinet : " + _picked.Nom + " (" + _picked.Ville + ")";
+            else clientTxt = "Cabinet : " + r.ClientCandidates.Count + " cabinets correspondent (choisissez ci-dessous)";
             _client.Text = clientTxt;
 
             _clientCombo.Visible = r.ClientCandidates.Count > 1;
@@ -279,33 +305,36 @@ namespace Etabli
             Font = new Font("Segoe UI", 9.5f);
             KeyPreview = true;
 
+            Panel inputWrap = new Panel();
+            inputWrap.Height = 46;
+            inputWrap.Padding = new Padding(10, 8, 10, 4);
             _input = Ui.Input();
-            _input.Font = new Font("Segoe UI", 13f);
-            _input.Dock = DockStyle.Top;
+            _input.Name = "palette.input";
+            _input.Font = new Font("Segoe UI", 12f);
+            _input.Dock = DockStyle.Fill;
             _input.TextChanged += delegate { Filter(); };
-            Controls.Add(_input);
+            inputWrap.Controls.Add(_input);
 
             _list = new ListBox();
-            _list.Dock = DockStyle.Fill;
             _list.BorderStyle = BorderStyle.None;
             _list.BackColor = Theme.Panel;
             _list.Font = new Font("Segoe UI", 10f);
+            _list.IntegralHeight = false;
             _list.DoubleClick += delegate { Execute(); };
-            Controls.Add(_list);
 
             FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Bottom;
-            bar.Height = 44;
+            bar.Height = 52;
             bar.FlowDirection = FlowDirection.RightToLeft;
-            bar.Padding = new Padding(8);
+            bar.Padding = new Padding(10, 8, 10, 8);
             bar.BackColor = Theme.Bg;
-            Controls.Add(bar);
             FlatButton go = FlatButton.PrimaryBtn("Ouvrir (Entrée)");
             go.Click += delegate { Execute(); };
             FlatButton cancel = FlatButton.SecondaryBtn("Fermer (Échap)");
             cancel.Click += delegate { Close(); };
             bar.Controls.Add(go);
             bar.Controls.Add(cancel);
+
+            Ui.Stack(this, _list, new Control[] { inputWrap }, new Control[] { bar });
 
             KeyDown += delegate(object s, KeyEventArgs e)
             {

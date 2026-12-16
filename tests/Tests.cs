@@ -137,9 +137,12 @@ namespace Etabli.Tests
         [STAThread]
         public static int Main(string[] args)
         {
-            foreach (string a in args)
+            for (int ai = 0; ai < args.Length; ai++)
             {
+                string a = args[ai];
                 if (a == "--gen-vector") return GenVectorDoc();
+                if (a == "--shots" && ai + 1 < args.Length) return RunShots(args[ai + 1]);
+                if (a.StartsWith("--shots:", StringComparison.Ordinal)) return RunShots(a.Substring(8));
                 if (a.StartsWith("--only:", StringComparison.Ordinal)) _only = a.Substring(7);
             }
             try { Console.OutputEncoding = Encoding.UTF8; } catch { }
@@ -4552,6 +4555,12 @@ namespace Etabli.Tests
             Run("T72 m2 m3 Travail facture et taches exemple", T72InvoicedWorkAndSampleTasksM2M3);
             Run("T73 m5-m7 Boot et CLI", T73BootAndCliM5M7);
             Run("T73b m6 Journal plantage", T73CrashLogM6);
+            Run("T74 Layout 100 pourcent", T74Layout100);
+            Run("T75 Layout 150 pourcent", T75Layout150);
+            Run("T76 Layout harnais negatif", T76LayoutAuditNegative);
+            Run("T77 Parcours UI assistant connexion 12 onglets", T77UiWizardLoginAnd12Tabs);
+            Run("T78 Parcours bout en bout UI et Store", T78EndToEndUiWorkflow);
+            Run("T79 Aller-retour dentpack deux profils", T79DentpackRoundTripTwoProfiles);
         }
     }
 }

@@ -58,28 +58,7 @@ namespace Etabli
         private static DataGridView Grid()
         {
             DataGridView g = new DataGridView();
-            g.ReadOnly = true;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.RowHeadersVisible = false;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            g.BackgroundColor = Theme.Panel;
-            g.BorderStyle = BorderStyle.None;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.GridColor = Theme.Border;
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
-            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Theme.Text;
-            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 2, 4, 2);
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
-            g.DefaultCellStyle.WrapMode = DataGridViewTriState.False;
-            g.RowTemplate.Height = 26;
+            UiGrid.Setup(g);
             return g;
         }
 
@@ -104,11 +83,12 @@ namespace Etabli
         private static FlowLayoutPanel ButtonsRow()
         {
             FlowLayoutPanel f = new FlowLayoutPanel();
+            f.Dock = DockStyle.Fill;
             f.FlowDirection = FlowDirection.LeftToRight;
-            f.WrapContents = false;
+            f.WrapContents = true;
             f.AutoSize = true;
             f.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            f.Margin = new Padding(0, 6, 0, 4);
+            f.Margin = new Padding(0, 4, 0, 2);
             return f;
         }
 
@@ -128,7 +108,6 @@ namespace Etabli
             kanban.BackColor = Theme.Bg;
             kanban.Padding = new Padding(12, 2, 12, 4);
             Label title = Ui.Muted("Vue Kanban des travaux par statut — double-cliquez un travail pour l'ouvrir.");
-            title.Dock = DockStyle.Top;
             title.Padding = new Padding(0, 4, 0, 4);
             TableLayoutPanel t = new TableLayoutPanel();
             t.Dock = DockStyle.Fill;
@@ -142,11 +121,8 @@ namespace Etabli
                 col.Margin = new Padding(0, 0, 6, 0);
                 col.BackColor = Theme.Bg;
                 Label head = Cap(KanbanLabels[i], true);
-                head.Dock = DockStyle.Top;
-                head.Height = 22;
                 head.Padding = new Padding(4, 0, 0, 2);
                 ListBox list = new ListBox();
-                list.Dock = DockStyle.Fill;
                 list.BorderStyle = BorderStyle.FixedSingle;
                 list.BackColor = Theme.Panel;
                 list.Font = new Font("Segoe UI", 8.5f);
@@ -154,12 +130,10 @@ namespace Etabli
                 list.DoubleClick += KanbanDoubleClick;
                 _kanbanLists[i] = list;
                 _kanbanTitles[i] = head;
-                col.Controls.Add(list);      // Fill
-                col.Controls.Add(head);      // Top (ajouté après)
+                Ui.Stack(col, list, new Control[] { head }, null);
                 t.Controls.Add(col, i, 0);
             }
-            kanban.Controls.Add(t);          // Fill
-            kanban.Controls.Add(title);     // Top
+            Ui.Stack(kanban, t, new Control[] { title }, null);
             return kanban;
         }
 
@@ -647,10 +621,18 @@ namespace Etabli
             combo.SelectedIndex = 0;
 
             Label head = Ui.Muted("Étape : " + ta.Libelle + " — travail " + (t != null ? t.Numero : "?"));
-            Label lblR = Ui.Muted("Résultat du contrôle :");
-            Label lblP = Ui.Muted("Points contrôlés :");
+            Panel body = new Panel();
+            body.Padding = new Padding(16);
+            body.AutoScroll = true;
+            head.AutoSize = true;
+            clb.Height = 140;
+            Ui.Form(body,
+                head,
+                Ui.Field("Résultat du contrôle :", combo),
+                Ui.Field("Points contrôlés :", clb),
+                inc);
 
-            FlowLayoutRow buttons = new FlowLayoutRow(f);
+            FlowLayoutPanel buttons = Ui.ButtonsRow();
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.Close(); };
             FlatButton ok = FlatButton.PrimaryBtn("Valider le contrôle");
@@ -665,16 +647,11 @@ namespace Etabli
                 r.Ok = true;
                 f.Close();
             };
-            buttons.Add(cancel);
-            buttons.Add(ok);
-
-            // empilement (le dernier ajouté se place au-dessus)
-            f.Controls.Add(clb);       // Fill
-            f.Controls.Add(inc);
-            f.Controls.Add(lblP);
-            f.Controls.Add(combo);
-            f.Controls.Add(lblR);
-            f.Controls.Add(head);
+            buttons.Controls.Add(ok);
+            buttons.Controls.Add(cancel);
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            Ui.Stack(f, body, null, new Control[] { buttons });
             f.ShowDialog(this);
             return r;
         }
