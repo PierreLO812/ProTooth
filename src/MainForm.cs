@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Coque principale : barre laterale etroite, onglets par module et par
 // travail (detachables), barre d'etat licence/verrou, raccourcis clavier,
 // palette de commandes, verrouillage de session.
@@ -21,6 +21,26 @@ namespace Etabli
         private List<string> _workTabIds = new List<string>();
         private string _lastClosed;
         private Timer _timer;
+        private Timer _idleTimer;
+        private IdleFilter _idleFilter;
+        private static int _liveTimers;
+        internal static int LiveTimerCount { get { return System.Threading.Thread.VolatileRead(ref _liveTimers); } }
+
+        internal static void RegisterTimer(Timer t)
+        {
+            if (t != null) System.Threading.Interlocked.Increment(ref _liveTimers);
+        }
+
+        internal static void DisposeTimer(ref Timer t)
+        {
+            if (t == null) return;
+            Timer cur = t;
+            t = null;
+            try { cur.Stop(); } catch { }
+            try { cur.Dispose(); } catch { }
+            System.Threading.Interlocked.Decrement(ref _liveTimers);
+        }
+
         private DateTime _lastInput = DateTime.Now;
         private bool _closing;
         private ContextMenuStrip _tabMenu;
@@ -58,14 +78,17 @@ namespace Etabli
             _timer = new Timer();
             _timer.Interval = 30000;
             _timer.Tick += Housekeeping;
+            RegisterTimer(_timer);
             _timer.Start();
 
-            Timer idle = new Timer();
-            idle.Interval = 5000;
-            idle.Tick += delegate { CheckIdle(); };
-            idle.Start();
+            _idleTimer = new Timer();
+            _idleTimer.Interval = 5000;
+            _idleTimer.Tick += delegate { CheckIdle(); };
+            RegisterTimer(_idleTimer);
+            _idleTimer.Start();
 
-            Application.AddMessageFilter(new IdleFilter(delegate { _lastInput = DateTime.Now; }));
+            _idleFilter = new IdleFilter(delegate { _lastInput = DateTime.Now; });
+            Application.AddMessageFilter(_idleFilter);
 
             KeyDown += ShellKeys;
             FormClosing += OnClosingForm;
@@ -595,7 +618,7 @@ namespace Etabli
 
         private void Housekeeping(object sender, EventArgs e)
         {
-            if (_closing) return;
+            if (_closing || IsDisposed || Disposing) return;
             try
             {
                 LicenseState.TouchLastSeen();
@@ -614,6 +637,7 @@ namespace Etabli
                 }
             }
             catch { }
+            if (_closing || IsDisposed || Disposing) return;
             UpdateStatus();
             if (_tabs.SelectedTab != null && _tabs.SelectedTab.Tag is string && (string)_tabs.SelectedTab.Tag == "today")
             {
@@ -623,7 +647,7 @@ namespace Etabli
 
         private void OnAfterRestore()
         {
-            if (_closing || IsDisposed) return;
+            if (_closing || IsDisposed || Disposing) return;
             try
             {
                 foreach (Form f in OwnedForms)
@@ -668,6 +692,7 @@ namespace Etabli
 
         public void LockNow()
         {
+            if (_closing || IsDisposed || Disposing) return;
             _lastInput = DateTime.Now;
             using (LoginForm lockDlg = new LoginForm(true))
             {
@@ -678,7 +703,7 @@ namespace Etabli
 
         private void CheckIdle()
         {
-            if (_closing || Store.CurrentUser == null) return;
+            if (_closing || IsDisposed || Disposing || Store.CurrentUser == null) return;
             int minutes = Store.Data.Settings.SessionLockMinutes;
             if (minutes <= 0) minutes = 15;
             if (DateTime.Now - _lastInput > TimeSpan.FromMinutes(minutes))
@@ -688,15 +713,27 @@ namespace Etabli
                 {
                     lockDlg.ShowDialog(this);
                 }
-                UpdateStatus();
+                if (!_closing && !IsDisposed) UpdateStatus();
             }
+        }
+
+        private void StopRuntimeHooks()
+        {
+            _closing = true;
+            BackupEngine.AfterRestore -= OnAfterRestore;
+            if (_idleFilter != null)
+            {
+                try { Application.RemoveMessageFilter(_idleFilter); } catch { }
+                _idleFilter = null;
+            }
+            DisposeTimer(ref _timer);
+            DisposeTimer(ref _idleTimer);
         }
 
         private void OnClosingForm(object sender, FormClosingEventArgs e)
         {
             if (_closing) return;
-            _closing = true;
-            BackupEngine.AfterRestore -= OnAfterRestore;
+            StopRuntimeHooks();
             try
             {
                 if (Store.CurrentUser != null && !Store.UnreadableContainer)
@@ -707,6 +744,28 @@ namespace Etabli
                 Store.CleanupTempFiles();
             }
             catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                StopRuntimeHooks();
+                if (_tabMenu != null)
+                {
+                    try { _tabMenu.Dispose(); } catch { }
+                    _tabMenu = null;
+                }
+                foreach (KeyValuePair<string, UserControl> kv in _pages)
+                {
+                    if (kv.Value != null && !kv.Value.IsDisposed)
+                    {
+                        try { kv.Value.Dispose(); } catch { }
+                    }
+                }
+                _pages.Clear();
+            }
+            base.Dispose(disposing);
         }
 
         private void RestoreWorkspace()

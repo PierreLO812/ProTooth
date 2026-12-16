@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -570,6 +570,8 @@ namespace Etabli
     public class Toast : TvForm
     {
         private Timer _timer;
+        private Timer _t2;
+        private bool _disposed;
         private string _message;
         private Color _color;
 
@@ -590,13 +592,26 @@ namespace Etabli
             _timer = new Timer();
             _timer.Interval = 20;
             _timer.Tick += FadeIn;
+            MainForm.RegisterTimer(_timer);
             _timer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _disposed = true;
+                MainForm.DisposeTimer(ref _timer);
+                MainForm.DisposeTimer(ref _t2);
+            }
+            base.Dispose(disposing);
         }
 
         private double _op = 0;
         private int _hold = 0;
         private void FadeIn(object sender, EventArgs e)
         {
+            if (_disposed || IsDisposed || Disposing) return;
             if (_hold == 0)
             {
                 _op += 0.12;
@@ -606,19 +621,26 @@ namespace Etabli
             else if (_hold == 1)
             {
                 _hold = 2;
-                Timer t2 = new Timer();
-                t2.Interval = 2600;
-                t2.Tick += delegate
+                _t2 = new Timer();
+                _t2.Interval = 2600;
+                _t2.Tick += delegate
                 {
-                    t2.Stop();
+                    MainForm.DisposeTimer(ref _t2);
                     _hold = 3;
                 };
-                t2.Start();
+                MainForm.RegisterTimer(_t2);
+                _t2.Start();
             }
             else if (_hold == 3)
             {
                 _op -= 0.10;
-                if (_op <= 0) { Close(); return; }
+                if (_op <= 0)
+                {
+                    MainForm.DisposeTimer(ref _timer);
+                    MainForm.DisposeTimer(ref _t2);
+                    Close();
+                    return;
+                }
                 Opacity = _op;
             }
         }
@@ -636,8 +658,11 @@ namespace Etabli
             {
                 g.FillEllipse(b, 14, Height / 2 - 4, 8, 8);
             }
-            TextRenderer.DrawText(g, _message, new Font("Segoe UI", 9.5f), new Rectangle(30, 0, Width - 40, Height),
-                Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+            using (Font f = new Font("Segoe UI", 9.5f))
+            {
+                TextRenderer.DrawText(g, _message, f, new Rectangle(30, 0, Width - 40, Height),
+                    Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+            }
         }
 
         protected override CreateParams CreateParams

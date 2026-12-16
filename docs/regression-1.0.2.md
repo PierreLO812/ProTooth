@@ -95,8 +95,8 @@ Sur la base `v1.0.1` (`2db2e77`), l'exécution répétée et le journal d'évén
 | N1 récupération automatique | `T82` | 4 échecs (`readonly` permanent) | **VERT** (8/8) |
 | N1 sortie de secours par phrase | `T83` | 1 échec (`ResetTrialTracking` absent) | **VERT** (9/9) |
 | N1 anti-recul M5 conservé | `T84` | garde-fou actif | **VERT** (7/7) |
-| N2 arrêt propre minuteurs / filtre / verrou | `T85` | 4 échecs (`Dispose` / compteurs absents) | *en cours* |
-| N2 fermeture processus sans erreur Win32 | `T86` | surveillé 5× `WM_CLOSE` | *en cours* |
+| N2 arrêt propre minuteurs / filtre / verrou | `T85` | 4 échecs (`Dispose` / compteurs absents) | **VERT** (6/6, 0 minuteur vivant) |
+| N2 fermeture processus sans erreur Win32 | `T86` | surveillé 5× `WM_CLOSE` | **VERT** (21/21, 5× `WM_CLOSE` code 0) |
 | N3 cases à cocher 100–200 % | `T87` | 5 échecs (double échelle / troncature) | *en cours* |
 | N3 captures réelles + bordures de champs | `T88` | 1 échec (`CaptureRealBitmap` absent) | *en cours* |
 | N3 audit négatif case géante | `T89` | 1 échec (0 alerte détectée) | *en cours* |
@@ -108,4 +108,4 @@ Sur la base `v1.0.1` (`2db2e77`), l'exécution répétée et le journal d'évén
 | m10 variables inutilisées | `T95` | 2 échecs (`user`, `_labSaved`) | *en cours* |
 | N9 mentions interdites / PNG / commenter | `T13`, `T96` | 2 échecs (`clé privée de signature`) | *en cours* |
 | N10 barre d'état 1 ligne + aide Atelier | `T97` | 6 échecs (libellé long + débordement Atelier) | *en cours* |
-| T67 verrou PID + `startedUtc` | `T98` | 1 échec (`startedUtc` ignoré) | *en cours* |
+| T67 verrou PID + `startedUtc` | `T98` | 1 échec (`startedUtc` ignoré) | **VERT** (3/3 + `T67` 6/6) |

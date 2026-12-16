@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Fichiers : boite de reception des scans (dossier surveille) et panneau
 // des pieces jointes d'un travail (imports chiffres, versionnes, exports
 // CAO en clair avertis, visionneuse 3D).
@@ -64,10 +64,23 @@ namespace Etabli
 
             _timer = new Timer();
             _timer.Interval = 15000;
-            _timer.Tick += delegate { if (Visible) RefreshData(); };
+            _timer.Tick += delegate { if (!_disposed && !IsDisposed && !Disposing && Visible) RefreshData(); };
+            MainForm.RegisterTimer(_timer);
             _timer.Start();
 
             RefreshData();
+        }
+
+        private bool _disposed;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _disposed = true;
+                MainForm.DisposeTimer(ref _timer);
+            }
+            base.Dispose(disposing);
         }
 
         public void RefreshData()

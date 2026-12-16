@@ -250,6 +250,7 @@ namespace Etabli.Tests
                 mf.StartPosition = FormStartPosition.Manual;
                 mf.Location = new Point(-32000, -32000);
                 mf.Show();
+                if (i == 0) mf.NavTo("recep");
                 Application.DoEvents();
                 Toast t = new Toast("Message test " + i, Theme.Primary);
                 t.Show();
@@ -804,15 +805,15 @@ namespace Etabli.Tests
         // --------------------------------------------------------------
         private static void T98T67RobustProcessLock()
         {
-            string dir = Prepare("t98");
+            Prepare("t98");
             NasLock.Release();
             Process cur = Process.GetCurrentProcess();
             string curStart = cur.StartTime.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
 
             // 1) Verrou avec PID courant + meme StartedUtc => vivant => refuse
-            File.WriteAllText(Path.Combine(dir, "lock.json"),
-                "{\"machine\":\"" + Environment.MachineName.Replace("\\", "\\\\") + "\",\"pid\":" + cur.Id +
-                ",\"user\":\"alice\",\"sinceUtc\":\"" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
+            File.WriteAllText(NasLock.LockPath,
+                "{\"machine\":\"" + Environment.MachineName.Replace("\\", "\\\\") + "\",\"user\":\"alice\",\"pid\":" + cur.Id +
+                ",\"token\":\"other-tok-1\",\"heartbeat\":\"" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
                 "\",\"startedUtc\":\"" + curStart + "\"}");
             string r1;
             bool got1 = NasLock.Acquire(out r1);
@@ -821,22 +822,22 @@ namespace Etabli.Tests
             // 2) Verrou avec PID courant mais startedUtc different (-2h : PID reutilise) => reprise
             NasLock.Release();
             string otherStart = cur.StartTime.ToUniversalTime().AddHours(-2).ToString("o", CultureInfo.InvariantCulture);
-            File.WriteAllText(Path.Combine(dir, "lock.json"),
-                "{\"machine\":\"" + Environment.MachineName.Replace("\\", "\\\\") + "\",\"pid\":" + cur.Id +
-                ",\"user\":\"alice\",\"sinceUtc\":\"" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
+            File.WriteAllText(NasLock.LockPath,
+                "{\"machine\":\"" + Environment.MachineName.Replace("\\", "\\\\") + "\",\"user\":\"alice\",\"pid\":" + cur.Id +
+                ",\"token\":\"other-tok-2\",\"heartbeat\":\"" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) +
                 "\",\"startedUtc\":\"" + otherStart + "\"}");
             string r2;
             bool got2 = NasLock.Acquire(out r2);
-            Check(got2, "T98 verrou PID reutilise (startedUtc different) => reprise autorisee");
+            Check(got2, "T98 verrou PID reutilise (startedUtc different) => reprise autorisee (" + r2 + ")");
             NasLock.Release();
 
             // 3) Verrou ancien format 1.0.1 (sans startedUtc) + PID mort => reprise
-            File.WriteAllText(Path.Combine(dir, "lock.json"),
-                "{\"machine\":\"" + Environment.MachineName.Replace("\\", "\\\\") + "\",\"pid\":99999999,\"user\":\"old\",\"sinceUtc\":\"" +
+            File.WriteAllText(NasLock.LockPath,
+                "{\"machine\":\"" + Environment.MachineName.Replace("\\", "\\\\") + "\",\"user\":\"old\",\"pid\":99999999,\"token\":\"old-tok\",\"heartbeat\":\"" +
                 DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + "\"}");
             string r3;
             bool got3 = NasLock.Acquire(out r3);
-            Check(got3, "T98 verrou ancien format PID mort => reprise autorisee");
+            Check(got3, "T98 verrou ancien format PID mort => reprise autorisee (" + r3 + ")");
             NasLock.Release();
         }
 
