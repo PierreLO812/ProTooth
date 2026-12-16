@@ -4684,6 +4684,18 @@ namespace Etabli.Tests
             Run("T96 N9 aucune mention interdite", T96N9NoPrivateKeyMentionOrPersonalPath);
             Run("T97 N10 barre etat et aide Atelier", T97N10StatusBarAndAtelierLayout);
             Run("T98 T67 verrou PID et heure demarrage", T98T67RobustProcessLock);
+            Run("T99 Design system et jetons", T99UiDesignSystem);
+            Run("T100 Contrastes WCAG AA clair et sombre", T100ContrastWcagAA);
+            Run("T101 Boutons variantes et focus", T101ButtonsAndFocus);
+            Run("T102 Barre laterale en-tete onglets", T102SidebarAndHeader);
+            Run("T103 Grilles pastilles zebrage", T103DataGridViewStyling);
+            Run("T104 Champs placeholder erreur focus", T104FieldsAndInlineValidation);
+            Run("T105 Etats vides toasts stepper KPI", T105EmptyStatesToastsStepperKpi);
+            Run("T106 Palette raccourcis accessibilite", T106PaletteShortcutsAccessibility);
+            Run("T107 Coherence primaire ordre boutons", T107ConsistencyPrimaryAndButtonOrder);
+            Run("T108 Audit DPI 100-200 et 5 negatifs", T108AuditAndNegativeChecks);
+            Run("T109 Performance et handles GDI", T109PerfAndGdiHandles);
+            Run("T110 Release 1.0.2 et assets CI", T110Version102AndReleaseAssets);
         }
     }
 }

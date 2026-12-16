@@ -109,3 +109,96 @@ Sur la base `v1.0.1` (`2db2e77`), l'exécution répétée et le journal d'évén
 | N9 mentions interdites / PNG / commenter | `T13`, `T96` | 2 échecs (mention éditeur N9) | **VERT** (68 fichiers + 100 PNG scannés, 0 échec) |
 | N10 barre d'état 1 ligne + aide Atelier | `T97` | 6 échecs (libellé long + débordement Atelier) | **VERT** (libellé ≤ 48 car + `ToolTip`, 0 débordement Atelier 100–200 %) |
 | T67 verrou PID + `startedUtc` | `T98` | 1 échec (`startedUtc` ignoré) | **VERT** (`T98` + `T67` 0 échec) |
+
+---
+
+## Partie B — Refonte UI/UX (v1.0.2 §5)
+
+### Preuves Rouge sur base Partie A (`3129b35` + suite `T99–T110`)
+
+```text
+== T99 Design system et jetons ==
+  ECHEC: T99 Theme supporte les modes clair et sombre
+  ECHEC: T99 Theme.S1 == 4 (attendu [4], eu [-1])
+  ECHEC: T99 Theme.Px(Control, int) existe
+  ECHEC: T99 jeton typographique Theme.DisplayFont present
+  ECHEC: T99 jeton couleur Theme.PanelAlt present
+  ECHEC: T99 TodayPage.cs : 0 new Font(...) en dur (eu 3)
+  ECHEC: T99 WorkForm.cs : 0 new Font(...) en dur (eu 12)
+  ECHEC: T99 CatalogUi.cs : 0 new Font(...) en dur (eu 16)
+  (34 échecs au total sur T99)
+
+== T100 Contrastes WCAG AA clair et sombre ==
+  ECHEC: T100 bascule Theme clair/sombre disponible
+
+== T101 Boutons variantes et focus ==
+  ECHEC: T101 FlatButton.ResolveColors(hover, pressed, enabled) existe
+  ECHEC: T101 FlatButton expose le dessin d'anneau de focus testable
+
+== T102 Barre laterale en-tete onglets ==
+  ECHEC: T102 plus de TabControl en double pour les 12 pages (TabCount=12)
+  ECHEC: T102 nav.today AccessibleName defini
+  ECHEC: T102 Declencheur recherche globale dans l'en-tete
+  ECHEC: T102 Pastille utilisateur dans l'en-tete
+  (15 échecs au total sur T102)
+
+== T103 Grilles pastilles zebrage ==
+  ECHEC: T103 hauteur de ligne dans [32, 36] (eu 22)
+  ECHEC: T103 aucune grille verticale (Single)
+  ECHEC: T103 UiGrid.PillColors existe pour tous les statuts
+  ECHEC: T103 pastille de statut peinte dans la cellule (0 px)
+
+== T104 Champs placeholder erreur focus ==
+  ECHEC: T104 classe UiFieldBox existe
+  ECHEC: T104 Ui.GetPlaceholder(Control) existe
+  ECHEC: T104 Ui.SetFieldError(Control, string) existe
+
+== T105 Etats vides toasts stepper KPI ==
+  ECHEC: T105 EmptyStatePanel existe
+  ECHEC: T105 enum ToastKind (Ok/Info/Warn/Danger) existe
+  ECHEC: T105 MaterialsUi.cs n'utilise plus Ui.Info (remplace par Toast) (attendu [0], eu [4])
+  ECHEC: T105 FirstRunWizard contient wiz.stepper
+  ECHEC: T105 Aujourd'hui affiche les 4 cartes KPI
+  ECHEC: T105 etat vide affiche sur liste des travaux vide
+
+== T106 Palette raccourcis accessibilite ==
+  ECHEC: T106 palette.list presente
+  ECHEC: T106 CommandPalette.GroupHeaders existe
+  ECHEC: T106 MainForm.HandleShortcutForTest existe pour Ctrl+1..9
+  ECHEC: T106 LoginForm tous les controles interactifs ont AccessibleName (TextBox#login.pass('')) (attendu [0], eu [4])
+
+== T107 Coherence primaire ordre boutons ==
+  ECHEC: T107 page.exchange boutons primaires maitrises (3)
+
+== T108 Audit DPI 100-200 et 5 negatifs ==
+  ECHEC: T108 negatif detecte [field-invisible]
+  ECHEC: T108 negatif detecte [out-of-bounds]
+  ECHEC: T108 negatif detecte [contrast-aa]
+
+== T109 Performance et handles GDI ==
+  T109 handles GDI : avant=76, apres=0 (delta=-76) — 0 échec
+
+== T110 Release 1.0.2 et assets CI ==
+  ECHEC: T110 AppInfo.Version == 1.0.2 (attendu [1.0.2], eu [1.0.1])
+  ECHEC: T110 workflow CI execute les tests 3 fois sans continue-on-error
+  ECHEC: T110 CHANGELOG.md contient la section 1.0.2
+  ECHEC: T110 docs/qa-screens/index.md present
+  ECHEC: T110 docs/qa-screens/1.0.2 present
+  ECHEC: T110 docs/qa-screens/avant-apres present
+```
+
+| Thème UI/UX | Test | Rouge avant refonte | Vert après refonte |
+| --- | --- | --- | --- |
+| Design system, jetons, 0 en dur dans 14 pages | `T99` | 34 échecs (`Theme` incomplet + `new Font` en dur) | *À valider* |
+| Contrastes WCAG AA (clair & sombre) | `T100` | 1 échec (mode sombre absent) | *À valider* |
+| Boutons (4 variantes, hover/pressed/focus/disabled) | `T101` | 2 échecs (`ResolveColors` / anneau focus absents) | *À valider* |
+| Barre latérale vectorielle, en-tête, onglets sans doublon | `T102` | 15 échecs (`TabControl` 12 pages en double, `AccessibleName` absents) | *À valider* |
+| Grilles (32–36 px, sans traits verticaux, zébrage, pastilles) | `T103` | 5 échecs (22 px, grille `Single`, pas de pastilles) | *À valider* |
+| Champs (`UiFieldBox`, placeholder, erreur, focus) | `T104` | 3 échecs (`UiFieldBox`, `GetPlaceholder`, `SetFieldError` absents) | *À valider* |
+| États vides, toasts non bloquants, stepper, KPI Aujourd'hui | `T105` | 6 échecs (`EmptyStatePanel`, `ToastKind`, `Ui.Info`×4, `wiz.stepper`, KPI) | *À valider* |
+| Palette groupée (`Ctrl+K`), `Ctrl+1..9`, accessibilité Login | `T106` | 4 échecs (`palette.list`, `GroupHeaders`, `Ctrl+1..9`, `AccessibleName`) | *À valider* |
+| 1–2 actions primaires / écran, `Annuler` à gauche | `T107` | 1 échec (`ExchangePage` = 3 boutons primaires) | *À valider* |
+| Audit 100/125/150/200 % + 5 contrôles négatifs | `T108` | 3 échecs (`[field-invisible]`, `[out-of-bounds]`, `[contrast-aa]`) | *À valider* |
+| Handles GDI / fuite mémoire à la fermeture | `T109` | 0 échec (`delta=-76`) | *À valider* |
+| Version `1.0.2`, CI 3×, changelog, captures QA | `T110` | 6 échecs (`1.0.1`, CI, `CHANGELOG`, `docs/qa-screens`) | *À valider* |
+
