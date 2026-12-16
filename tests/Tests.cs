@@ -4047,9 +4047,7 @@ namespace Etabli.Tests
             }
             MainForm shell = Shell;
             foreach (string n in numeros) shell.OpenWorkByNumero(n);
-            TabControl tc = FindTabControl(shell);
-            Check(tc != null, "T46 TabControl present dans la fenetre principale");
-            Check(tc != null && tc.TabCount >= 5, "T46 cinq onglets de travaux ouverts (eu " + (tc == null ? 0 : tc.TabCount) + ")");
+            Check(shell.WorkTabCount >= 5, "T46 cinq onglets de travaux ouverts (eu " + shell.WorkTabCount + ")");
             // fenetre detachee puis rattachee
             WorkForm wf = new WorkForm(Store.GetTravailByNumero(numeros[0]).Id);
             DetachedWorkForm det = null;
