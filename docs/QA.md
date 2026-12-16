@@ -53,7 +53,7 @@ Suite autonome (`tests\Tests.cs`, `tests\Tests_101_*.cs`, `tests\Tests_102_*.cs`
 ```
 
 Mesures notables de la passe :
-- **T49 Performance** (20 000 travaux, 60 000 lignes, 100 000 entrées d'audit) : `FastJsonWriter.Serialize 903 ms (56349 Kio)`, `AesBox.Encrypt 647 ms`, `Save 1254 ms`, `Load 1896 ms`, `mémoire de travail 265 Mo`, `Total 8398 ms, echecs: 0`.
+- **T49 Performance** (20 000 travaux, 60 000 lignes, 100 000 entrées d'audit) : `FastJsonWriter.Serialize 991 ms (56349 Kio)`, `AesBox.Encrypt 693 ms`, `Save 1394 ms`, `Load 1650 ms`, `mémoire de travail 188 Mo`, `Total 8211 ms, echecs: 0`.
 - **T100 Contrastes WCAG AA** (15 paires en mode clair et 15 paires en mode sombre) : toutes ≥ `4,57:1` (`Text/Bg = 16,77` clair / `16,30` sombre, `Muted/Bg = 7,12` / `6,96`, `Ok/OkBg = 4,57`, `Warn/WarnBg = 6,37`, `Danger/DangerBg = 5,30`).
 - **T109 Handles GDI** (200 changements de page) : `avant=860, apres=860 (delta=0)` (`avant=76, apres=76, delta=0` isolément), `LiveTimerCount == 0`.
 - **T13 étendu** : `70` fichiers sources/docs/outils et `174` fichiers PNG de `docs/qa-screens` scannés, `0` mention interdite et `0` chemin utilisateur personnel.
@@ -77,7 +77,7 @@ DPI MainForm (GetDpiForWindow) : 144 (150 %)
 [OK] Fermeture propre session 2 (exit 0)
 [OK] Fichiers verifies : boot.cfg, data.etdb, key.etk presents ; 0 fichier imprevu ; 0 crash-*.txt
 Mesure focus : changements pendant les phases de saisie = 0
-=== FUMEE UIA REUSSIE en 53,1 s ===
+=== FUMEE UIA REUSSIE en 53,0 s ===
 ```
 
 ## Captures QA et défauts visuels corrigés en relecture (§6.4)
