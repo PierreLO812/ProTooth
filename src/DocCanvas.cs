@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Impression et PDF (spec §8.4) : UNE API de dessin en millimetres
 // (Text, Line, Rect, Image, NewPage) avec DEUX rendus : PdfCanvas (PDF
 // Helvetica WinAnsi, table de largeurs integree, rectangles, JPEG

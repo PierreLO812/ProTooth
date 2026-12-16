@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Fiche travail : statuts, lignes, production, materiaux/lots, dossier
 // MDR, fichiers, livraison, historique. Un travail facture ou archive
 // est en lecture seule (sauf notes).

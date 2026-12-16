@@ -44,7 +44,7 @@ namespace Etabli
                 u.LastFailAt = NowISO();
                 u.FailedCount = Math.Min(u.FailedCount, 20);
                 Audit("auth.fail", "user", u.Id, "Échec de connexion (" + u.FailedCount + ").");
-                Save();
+                if (!UnreadableContainer) { using (SystemWrite("auth.fail")) Save(); }
                 if (u.FailedCount >= 5)
                 {
                     int wait = Auth.ThrottleSeconds(u.FailedCount);
@@ -60,7 +60,7 @@ namespace Etabli
             }
             CurrentUser = u;
             Audit("auth.login", "user", u.Id, "Connexion de " + u.DisplayName + ".");
-            Save();
+            if (!UnreadableContainer) { using (SystemWrite("auth.login")) Save(); }
             return u;
         }
 
@@ -75,9 +75,11 @@ namespace Etabli
 
         // Espace de travail (onglets ouverts, onglet detache) par
         // utilisateur : etat d'interface, pas de donnee metier.
+        // Autorise en lecture seule de licence (M6 : fermeture sans erreur).
         public static void SetWorkspace(string userId, List<string> openTabs, string detached)
         {
-            EnsureWritable("enregistrement de l'espace de travail");
+            if (WritesBlocked || UnreadableContainer)
+                EnsureWritable("enregistrement de l'espace de travail");
             WorkspaceState ws = null;
             foreach (WorkspaceState w in Data.Workspaces)
             {
@@ -91,7 +93,7 @@ namespace Etabli
             }
             ws.OpenTabs = openTabs != null ? new List<string>(openTabs) : new List<string>();
             ws.Detached = detached ?? "";
-            Save();
+            using (SystemWrite("workspace.save")) Save();
         }
 
         public static WorkspaceState GetWorkspace(string userId)

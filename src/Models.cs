@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Modele de donnees persistees. Regles :
 //  - champs publics (compatibles FastJsonWriter / JavaScriptSerializer) ;
 //  - identifiants persistes 100% ASCII, sans accent ni espace ;
@@ -63,6 +63,7 @@ namespace Etabli
         public string CategorieOperationDefaut = "livraison de biens et prestations de services";
         public bool UpdateCheckEnabled = false;     // hors ligne par defaut
         public string TrialStartedAt = "";          // yyyy-MM-dd (essai 14 j)
+        public string TrialLastSeenUtc = "";        // yyyy-MM-dd (M5 : dernier jour vu)
         public string LastDailyBackup = "";
         public string LastWeeklyBackup = "";
         public string LastMonthlyBackup = "";

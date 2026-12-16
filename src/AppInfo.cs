@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Identite du produit : TOUT le texte affiche et tous les noms de fichiers
 // derivent de ces constantes. Le renommage du produit se fait ici (plus
 // l'icone et le manifeste), rien ailleurs.

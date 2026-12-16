@@ -44,6 +44,11 @@ namespace Etabli
         private static Dictionary<string, ArchiveData> _archiveCache =
             new Dictionary<string, ArchiveData>();
 
+        internal static void ClearArchiveCache()
+        {
+            _archiveCache.Clear();
+        }
+
         public static ArchiveData LoadArchive(int year)
         {
             string path = ArchivePath(year);

@@ -71,6 +71,7 @@ namespace Etabli
             FormClosing += OnClosingForm;
             Load += delegate { RestoreWorkspace(); };
             _tabs.SelectedIndexChanged += delegate { ActivateCurrent(); };
+            BackupEngine.AfterRestore += OnAfterRestore;
 
             // onglet Aujourd'hui au demarrage
             _tabs.SelectedIndex = 0;
@@ -579,6 +580,7 @@ namespace Etabli
             if (_closing) return;
             try
             {
+                LicenseState.TouchLastSeen();
                 if (NasLock.IsWriter)
                 {
                     if (!NasLock.EnsureStillWriter())
@@ -599,6 +601,51 @@ namespace Etabli
             {
                 RefreshActive();
             }
+        }
+
+        private void OnAfterRestore()
+        {
+            if (_closing || IsDisposed) return;
+            try
+            {
+                foreach (Form f in OwnedForms)
+                {
+                    if (f is DetachedWorkForm) f.Close();
+                }
+                for (int i = _tabs.TabPages.Count - 1; i >= _nav.Count; i--)
+                {
+                    _tabs.TabPages.RemoveAt(i);
+                }
+                _workTabIds.Clear();
+                _lastClosed = null;
+                LicenseState.Evaluate();
+                foreach (KeyValuePair<string, UserControl> kv in _pages)
+                {
+                    if (kv.Value == null) continue;
+                    try
+                    {
+                        kv.Value.GetType().InvokeMember("RefreshData",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.InvokeMethod,
+                            null, kv.Value, null);
+                    }
+                    catch { }
+                }
+                UpdateStatus();
+                if (Store.CurrentUser == null)
+                {
+                    using (LoginForm login = new LoginForm(false))
+                    {
+                        if (login.ShowDialog(this) != DialogResult.OK || login.Authenticated == null)
+                        {
+                            Close();
+                            return;
+                        }
+                    }
+                    UpdateStatus();
+                }
+                RefreshActive();
+            }
+            catch { }
         }
 
         public void LockNow()
@@ -631,9 +678,10 @@ namespace Etabli
         {
             if (_closing) return;
             _closing = true;
+            BackupEngine.AfterRestore -= OnAfterRestore;
             try
             {
-                if (Store.CurrentUser != null)
+                if (Store.CurrentUser != null && !Store.UnreadableContainer)
                 {
                     Store.SetWorkspace(Store.CurrentUser.Id, _workTabIds, "");
                 }

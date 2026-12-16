@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // tests/Tests.cs — suite d'acceptation autonome (spec §10) : mini-framework
 // d'assertions sans dependance externe, code de sortie non nul en cas
 // d'echec, ligne finale "N assertions, 0 échec".
@@ -217,6 +217,8 @@ namespace Etabli.Tests
             LicenseState.Mode = "trial";
             LicenseState.Current = null;
             LicenseState.DaysLeft = LicenseState.TrialDays;
+            LicenseState.ClockInconsistent = false;
+            LicenseState.Anchors = LicenseState.CreateLocalAnchorsForTest();
             Store.WritesBlocked = false;
             Store.WritesBlockedReason = "";
             Store.UnreadableContainer = false;
@@ -827,6 +829,8 @@ namespace Etabli.Tests
             whitelist.Add("SerializeManifest"); whitelist.Add("BuildDentpack"); whitelist.Add("SafeEntryName");
             whitelist.Add("ReadKnownClientKey"); whitelist.Add("SealDentpack");
             whitelist.Add("ReadTextSmart"); whitelist.Add("ParseMilli"); whitelist.Add("ParseImportCsv");
+            // 1.0.1 : B5, M6, M9 — utilitaires systeme / lecture seule
+            whitelist.Add("SystemWrite"); whitelist.Add("ListRecoveryCandidates"); whitelist.Add("AllReferencedFileKeys");
 
             // concatene les sources Store*.cs
             StringBuilder src = new StringBuilder();
@@ -1091,13 +1095,14 @@ namespace Etabli.Tests
                 testPub = rsa.ToXmlString(false);
                 testPriv = rsa.ToXmlString(true);
             }
+            DateTime now = Clock.Now(); // 1.0.1 : M5 — LicenseState utilise Clock.Now()
             JavaScriptSerializer js = new JavaScriptSerializer();
             LicenseInfo info = new LicenseInfo();
             info.LicenseId = "L-001";
             info.Cabinet = "Laboratoire de Demo";
             info.Plan = "standard";
-            info.Expiry = DateTime.Now.AddDays(120).ToString("yyyy-MM-dd");
-            info.IssuedAt = DateTime.Now.ToString("yyyy-MM-dd");
+            info.Expiry = now.AddDays(120).ToString("yyyy-MM-dd");
+            info.IssuedAt = now.ToString("yyyy-MM-dd");
             string payloadJson = js.Serialize(info);
             string content = LicenseCrypto.Header + "\n" +
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(payloadJson)) + "\n" +
@@ -1140,7 +1145,7 @@ namespace Etabli.Tests
             expired.LicenseId = "L-002";
             expired.Cabinet = "Laboratoire de Demo";
             expired.Plan = "standard";
-            expired.Expiry = DateTime.Now.AddDays(-5).ToString("yyyy-MM-dd");
+            expired.Expiry = now.AddDays(-5).ToString("yyyy-MM-dd");
             string expiredJson = js.Serialize(expired);
             string expiredContent = LicenseCrypto.Header + "\n" +
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(expiredJson)) + "\n" +
@@ -1150,7 +1155,7 @@ namespace Etabli.Tests
             Check(LicenseState.Mode == "grace", "T12 delai de courtoisie apres expiration");
             CheckEq(LicenseState.GraceDays - 5, LicenseState.DaysLeft, "T12 jours de courtoisie restants");
             // expiree depuis 30 jours => Lecture seule definitive
-            expired.Expiry = DateTime.Now.AddDays(-30).ToString("yyyy-MM-dd");
+            expired.Expiry = now.AddDays(-30).ToString("yyyy-MM-dd");
             expiredJson = js.Serialize(expired);
             expiredContent = LicenseCrypto.Header + "\n" +
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(expiredJson)) + "\n" +
@@ -1172,20 +1177,22 @@ namespace Etabli.Tests
             Check(BackupEngine.ListBackups(bk).Count == 1, "T12 sauvegarde reellement ecrite");
             As(_uGerant);
             CheckNoThrow(delegate { Store.SaveUserPassword(_uGerant, "Nouveau-Mdp-2026"); }, "T12 changement de son mot de passe permis");
-            CheckNoThrow(delegate { Store.Save(); }, "T12 Save() sans effet mais sans erreur");
+            // 1.0.1 : M6 — Store.Save() leve ReadOnlyException en lecture seule licence
+            CheckThrows(delegate { Store.Save(); }, "T12 Save() leve ReadOnlyException en lecture seule licence");
             // anti-recul d'horloge : la copie locale protegee (trial.stamp)
             // prime sur une date de debut d'essai truquee dans le conteneur
             LicenseState.ReadOnly = false;
             LicenseState.Mode = "trial";
             File.Delete(LicenseState.LicensePath);
-            DateTime started = DateTime.Now.AddDays(-20);
+            // 1.0.1 : M4 — essai 14j + courtoisie 15j => jour 20 = courtoisie, jour 35 = lecture seule
+            DateTime started = now.AddDays(-35);
             Store.Data.Settings.TrialStartedAt = started.ToString("yyyy-MM-dd");
             byte[] stampPlain = Encoding.UTF8.GetBytes("TRIAL|" + started.ToString("yyyy-MM-dd"));
             byte[] stampBlob = ProtectedData.Protect(stampPlain, Encoding.UTF8.GetBytes("Etabli-Trial"), DataProtectionScope.CurrentUser);
             File.WriteAllBytes(Path.Combine(Boot.RootDir, "trial.stamp"), stampBlob);
             LicenseState.Evaluate(testPub);
-            Check(LicenseState.Mode == "readonly", "T12 essai epuise apres 14 jours");
-            Store.Data.Settings.TrialStartedAt = DateTime.Now.AddDays(-60).ToString("yyyy-MM-dd");
+            Check(LicenseState.Mode == "readonly", "T12 essai + courtoisie epuises apres 30 jours");
+            Store.Data.Settings.TrialStartedAt = now.AddDays(-2).ToString("yyyy-MM-dd");
             LicenseState.Evaluate(testPub);
             Check(LicenseState.Mode == "readonly", "T12 anti-recul : date truquee du conteneur ignoree");
         }
@@ -1202,26 +1209,47 @@ namespace Etabli.Tests
         private static void T13GrepInterdit()
         {
             string repo = FindRepo();
-            string[] needles = new string[] { "keygen", "générateur de licence", "clé privée de licence" };
+            // 1.0.1 : §1.3 / m11 — liste etendue, insensible a la casse et aux accents
+            string[] needles = new string[]
+            {
+                "keygen",
+                "générateur de licence",
+                "génération de licence",
+                "fabrication de clé",
+                "production de licence",
+                "outil de licence",
+                "clé privée de licence"
+            };
             List<string> files = new List<string>();
             files.AddRange(Directory.GetFiles(Path.Combine(repo, "src"), "*.cs"));
             if (Directory.Exists(Path.Combine(repo, "docs")))
                 files.AddRange(Directory.GetFiles(Path.Combine(repo, "docs"), "*.md"));
             if (Directory.Exists(Path.Combine(repo, "installer")))
-                files.AddRange(Directory.GetFiles(Path.Combine(repo, "installer"), "*.iss"));
+                files.AddRange(Directory.GetFiles(Path.Combine(repo, "installer"), "*"));
+            if (Directory.Exists(Path.Combine(repo, "tools")))
+                files.AddRange(Directory.GetFiles(Path.Combine(repo, "tools"), "*"));
+            string readme = Path.Combine(repo, "README.md");
+            if (File.Exists(readme)) files.Add(readme);
+            string changelog = Path.Combine(repo, "CHANGELOG.md");
+            if (File.Exists(changelog)) files.Add(changelog);
             int scanned = 0;
             foreach (string file in files)
             {
+                string fn = Path.GetFileName(file);
+                if (fn.StartsWith("PROMPT_", StringComparison.OrdinalIgnoreCase)) continue;
+                string ext = Path.GetExtension(file).ToLowerInvariant();
+                if (ext == ".png" || ext == ".ico" || ext == ".exe" || ext == ".zip" || ext == ".bin") continue;
                 scanned++;
-                string text = File.ReadAllText(file);
+                string normText = Store.Normalize(File.ReadAllText(file));
                 foreach (string needle in needles)
                 {
-                    Check(!text.ToLowerInvariant().Contains(needle.ToLowerInvariant()),
-                        "T13 " + Path.GetFileName(file) + " contient une mention interdite");
+                    string normNeedle = Store.Normalize(needle);
+                    Check(!normText.Contains(normNeedle),
+                        "T13 " + fn + " contient une mention interdite (" + needle + ")");
                 }
             }
             Check(scanned >= 52, "T13 toutes les sources scannees (" + scanned + " fichiers)");
-            Console.WriteLine("  T13 : " + scanned + " fichiers scannes (mentions d'outils internes : aucune).");
+            Console.WriteLine("  T13 : " + scanned + " fichiers scannes (mentions interdites : aucune).");
         }
 
         // ==============================================================
@@ -4508,13 +4536,22 @@ namespace Etabli.Tests
             Run("T56 B2 Assistant complet", T56WizardCompleteB2);
             Run("T57 B3 Coffre differe", T57VaultDeferredB3);
             Run("T58 B4 PDF octal WinAnsi", T58PdfOctalEncodingB4);
+            Run("T59 B5 Restauration et orphelins", T59BackupRestoreB5);
             Run("T60 M1 Export FEC et ventes", T60ExportFecAndSalesM1);
             Run("T61 M2 m4 Avoirs et arrondis", T61CreditNotesAndRoundingM2M4);
+            Run("T62 M3 Controle acces restauration", T62RestoreAccessM3);
+            Run("T63 M4 m8 Essai courtoisie et pluriels", T63TrialGraceAndPluralM4m8);
+            Run("T64 M5 Anti-recul horloge et ancres", T64ClockRollbackM5);
+            Run("T65 M6 Save ReadOnlyException", T65SaveReadOnlyM6);
             Run("T66 M7 Coffre par poste et crypto", T66VaultStationKeyM7);
+            Run("T67 M8 Verrou atomique et meme machine", T67NasLockM8);
+            Run("T68 M9 Conteneur illisible", T68CorruptContainerM9);
             Run("T69 M10 Declaration MDR et pagination", T69MdrDeclarationWrapM10);
+            Run("T70 M11 Anti-rejeu dentpack refuse", T70DentpackReplayM11);
             Run("T71 m1 Quantite par dent", T71PerToothQuantityM1);
             Run("T72 m2 m3 Travail facture et taches exemple", T72InvoicedWorkAndSampleTasksM2M3);
             Run("T73 m5-m7 Boot et CLI", T73BootAndCliM5M7);
+            Run("T73b m6 Journal plantage", T73CrashLogM6);
         }
     }
 }

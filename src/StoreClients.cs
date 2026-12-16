@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Clients (cabinets), prescripteurs et patients (M2/M4). Jamais de NIR ;
 // patient identifie par un code unique. Desactivation plutot que
 // suppression des qu'un travail existe.

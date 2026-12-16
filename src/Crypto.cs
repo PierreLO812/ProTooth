@@ -1,4 +1,4 @@
-// Crypto : chiffrement au repos, gestion de cle, mots de passe.
+﻿// Crypto : chiffrement au repos, gestion de cle, mots de passe.
 // AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC), PBKDF2-HMAC-SHA256 (310 000 iterations),
 // DPAPI (CurrentUser) pour la cle maitresse + phrase de recuperation admin.
 using System;

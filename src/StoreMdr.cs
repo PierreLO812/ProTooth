@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Dossier MDR (M9) : declaration de conformite (Annexe XIII du reglement
 // (UE) 2017/745) - generation d'un instantane fige, signature par
 // re-authentification, versions successives, fiche de tracabilite,

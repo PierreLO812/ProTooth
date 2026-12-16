@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Travaux : schema dentaire cliquable, editeur de ligne, liste des
 // travaux (recherche instantanee, grille virtualisee pour 20 000 items).
 using System;

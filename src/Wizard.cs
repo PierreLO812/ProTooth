@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Connexion (compteur d'echecs, delai progressif), deverrouillage par
 // phrase de recuperation, assistant de premier lancement (fiche labo,
 // mot de passe maitre avec jauge, phrase de recuperation 12 mots

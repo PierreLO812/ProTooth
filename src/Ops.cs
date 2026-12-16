@@ -26,29 +26,151 @@ namespace Etabli
 
         public static bool Acquire(out string reason)
         {
+            bool ok = AcquireForToken(Token, out reason);
+            if (ok)
+            {
+                IsWriter = true;
+                if (_heartbeat != null) { try { _heartbeat.Dispose(); } catch { } }
+                _heartbeat = new System.Threading.Timer(delegate { try { if (IsWriter) Beat(); } catch { } },
+                    null, 30000, 30000);
+            }
+            return ok;
+        }
+
+        internal static bool HasActiveOtherWriter()
+        {
+            try
+            {
+                if (!File.Exists(LockPath)) return false;
+                LockInfo info = Read();
+                if (info == null) return false;
+                if (info.Token == Token) return false;
+                bool sameMachine = string.Equals(info.Machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+                bool fresh = (DateTime.UtcNow - info.HeartbeatUtc).TotalMinutes < 2;
+                if (!sameMachine) return fresh;
+                return fresh && IsLiveEtabliProcess(info.Pid);
+            }
+            catch { return false; }
+        }
+
+        private static bool IsLiveEtabliProcess(int pid)
+        {
+            if (pid <= 0) return false;
+            try
+            {
+                using (Process p = Process.GetProcessById(pid))
+                {
+                    if (p.HasExited) return false;
+                    try
+                    {
+                        string fn = p.MainModule != null ? p.MainModule.FileName : "";
+                        if (!string.IsNullOrEmpty(fn))
+                        {
+                            string baseName = Path.GetFileName(fn);
+                            return baseName.IndexOf("etabli", StringComparison.OrdinalIgnoreCase) >= 0;
+                        }
+                    }
+                    catch
+                    {
+                        // Acces refuse (autre session Windows avec privileges differents) : considerer vivant par prudence
+                        return true;
+                    }
+                    return true;
+                }
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch { return false; }
+        }
+
+        private static string BuildLockJson(string token)
+        {
+            LockInfo info = new LockInfo();
+            info.Machine = Environment.MachineName;
+            info.User = Store.CurrentUser != null ? Store.CurrentUser.DisplayName : Environment.UserName;
+            info.Pid = Process.GetCurrentProcess().Id;
+            info.Token = token;
+            info.HeartbeatUtc = DateTime.UtcNow;
+            return info.ToJson();
+        }
+
+        private static bool TryCreateExclusive(string token)
+        {
+            try
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(BuildLockJson(token));
+                using (FileStream fs = new FileStream(LockPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    fs.Write(bytes, 0, bytes.Length);
+                    fs.Flush(true);
+                }
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+
+        internal static bool AcquireForToken(string token, out string reason)
+        {
             reason = "";
             try
             {
                 Directory.CreateDirectory(Store.DataDir);
-                if (File.Exists(LockPath))
+                // 1) Tentative atomique CreateNew
+                if (TryCreateExclusive(token))
+                    return true;
+
+                // 2) Fichier deja present : inspecter le proprietaire (petite attente si ecriture en cours)
+                LockInfo info = null;
+                for (int tries = 0; tries < 5 && info == null; tries++)
                 {
-                    LockInfo info = Read();
-                    if (info != null)
+                    info = Read();
+                    if (info == null) System.Threading.Thread.Sleep(25);
+                }
+                if (info != null)
+                {
+                    if (info.Token == token) return true;
+                    bool sameMachine = string.Equals(info.Machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+                    bool fresh = (DateTime.UtcNow - info.HeartbeatUtc).TotalMinutes < 2;
+                    if (!sameMachine && fresh)
                     {
-                        bool sameMachine = info.Machine == Environment.MachineName;
-                        bool fresh = (DateTime.UtcNow - info.HeartbeatUtc).TotalMinutes < 2;
-                        if (!sameMachine && fresh)
-                        {
-                            reason = "poste " + info.Machine + " (utilisateur " + info.User + ") depuis " +
-                                     info.HeartbeatUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
-                            return false;
-                        }
+                        reason = "poste " + info.Machine + " (utilisateur " + info.User + ") depuis " +
+                                 info.HeartbeatUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                        return false;
+                    }
+                    if (sameMachine && IsLiveEtabliProcess(info.Pid))
+                    {
+                        reason = "Établi est déjà ouvert dans une autre session de cette machine (utilisateur " + info.User + ")";
+                        return false;
                     }
                 }
-                Write();
-                IsWriter = true;
-                _heartbeat = new System.Threading.Timer(delegate { try { if (IsWriter) Beat(); } catch { } },
-                    null, 30000, 30000);
+
+                // 3) Verrou perime (> 2 min) ou PID mort : reprise + relecture apres 300 ms
+                try
+                {
+                    byte[] bytes = Encoding.UTF8.GetBytes(BuildLockJson(token));
+                    using (FileStream fs = new FileStream(LockPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        fs.Write(bytes, 0, bytes.Length);
+                        fs.Flush(true);
+                    }
+                }
+                catch (IOException)
+                {
+                    reason = "un autre poste vient de prendre le verrou d'écriture";
+                    return false;
+                }
+                System.Threading.Thread.Sleep(300);
+                LockInfo check = Read();
+                if (check == null || check.Token != token)
+                {
+                    reason = check != null
+                        ? "verrou repris simultanément par " + check.Machine + " (utilisateur " + check.User + ")"
+                        : "verrou repris simultanément par un autre poste";
+                    return false;
+                }
                 return true;
             }
             catch (Exception ex)
@@ -104,7 +226,7 @@ namespace Etabli
         {
             try
             {
-                if (_heartbeat != null) _heartbeat.Dispose();
+                if (_heartbeat != null) { _heartbeat.Dispose(); _heartbeat = null; }
                 if (IsWriter && File.Exists(LockPath)) File.Delete(LockPath);
             }
             catch { }
@@ -113,21 +235,18 @@ namespace Etabli
 
         private static void Write()
         {
-            LockInfo info = new LockInfo();
-            info.Machine = Environment.MachineName;
-            info.User = Store.CurrentUser != null ? Store.CurrentUser.DisplayName : Environment.UserName;
-            info.Pid = Process.GetCurrentProcess().Id;
-            info.Token = Token;
-            info.HeartbeatUtc = DateTime.UtcNow;
-            File.WriteAllText(LockPath, info.ToJson(), Encoding.UTF8);
+            File.WriteAllText(LockPath, BuildLockJson(Token), Encoding.UTF8);
         }
 
         private static LockInfo Read()
         {
             try
             {
-                string json = File.ReadAllText(LockPath, Encoding.UTF8);
-                return LockInfo.FromJson(json);
+                using (FileStream fs = new FileStream(LockPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
+                {
+                    return LockInfo.FromJson(sr.ReadToEnd());
+                }
             }
             catch { return null; }
         }
@@ -147,7 +266,7 @@ namespace Etabli
             sb.Append("{\"machine\":\"").Append(Escape(Machine)).Append("\",\"user\":\"").Append(Escape(User))
               .Append("\",\"pid\":").Append(Pid)
               .Append(",\"token\":\"").Append(Escape(Token)).Append("\"")
-              .Append(",\"heartbeat\":\"").Append(HeartbeatUtc.ToString("o")).Append("\"}");
+              .Append(",\"heartbeat\":\"").Append(HeartbeatUtc.ToString("o", System.Globalization.CultureInfo.InvariantCulture)).Append("\"}");
             return sb.ToString();
         }
 
@@ -162,7 +281,7 @@ namespace Etabli
             info.Pid = p;
             info.Token = Grab(json, "token");
             DateTime h;
-            DateTime.TryParse(Grab(json, "heartbeat"), null, System.Globalization.DateTimeStyles.RoundtripKind, out h);
+            DateTime.TryParse(Grab(json, "heartbeat"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out h);
             if (h.Kind == DateTimeKind.Local) h = h.ToUniversalTime();
             info.HeartbeatUtc = h;
             return info;
@@ -239,8 +358,8 @@ namespace Etabli
         }
     }
 
-    // Journal de plantage : aucune donnee patient, uniquement le contexte
-    // technique (version, OS, exception, pile d'appels).
+    // Journal de plantage (m6) : ne contient pas volontairement de donnees
+    // patient ; relisez-le avant envoi.
     public static class CrashLog
     {
         public static void Install()
@@ -260,25 +379,40 @@ namespace Etabli
 
         public static string LogDir { get { return Path.Combine(Boot.RootDir, "logs"); } }
 
+        private static string SanitizeMessage(string msg)
+        {
+            if (string.IsNullOrEmpty(msg)) return "";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < msg.Length && sb.Length < 300; i++)
+            {
+                char ch = msg[i];
+                if (ch == '\r' || ch == '\n' || ch == '\t') sb.Append(' ');
+                else if (!char.IsControl(ch)) sb.Append(ch);
+            }
+            if (msg.Length > 300) sb.Append("…");
+            return sb.ToString();
+        }
+
         public static string Write(Exception ex)
         {
             try
             {
                 Directory.CreateDirectory(LogDir);
-                string path = Path.Combine(LogDir, "crash-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
+                string path = Path.Combine(LogDir, "crash-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".txt");
+                string pseudoMachine = "poste-" + Store.Sha256Hex(Environment.MachineName ?? "").Substring(0, 12);
                 StringBuilder sb = new StringBuilder();
-                sb.AppendLine("Établi journal technique - aucune donnee patient dans ce fichier");
-                sb.AppendLine("Date        : " + DateTime.Now.ToString("o"));
+                sb.AppendLine("Établi journal technique — le journal ne contient pas volontairement de données patient ; relisez-le avant envoi.");
+                sb.AppendLine("Date        : " + DateTime.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
                 sb.AppendLine("Version     : " + AppVersion.Current);
                 sb.AppendLine("OS          : " + Environment.OSVersion.VersionString);
                 sb.AppendLine("64 bits     : " + Environment.Is64BitProcess);
-                sb.AppendLine("Machine     : " + Environment.MachineName);
+                sb.AppendLine("Machine     : " + pseudoMachine);
                 sb.AppendLine();
                 Exception cur = ex;
                 int depth = 0;
                 while (cur != null && depth < 8)
                 {
-                    sb.AppendLine("[" + depth + "] " + cur.GetType().Name + " : " + cur.Message);
+                    sb.AppendLine("[" + depth + "] " + cur.GetType().Name + " : " + SanitizeMessage(cur.Message));
                     if (cur.StackTrace != null) sb.AppendLine(cur.StackTrace);
                     sb.AppendLine();
                     cur = cur.InnerException;
@@ -299,7 +433,7 @@ namespace Etabli
             {
                 DialogResult r = MessageBox.Show(
                     "Une erreur inattendue est survenue.\n" +
-                    "Un journal technique (sans aucune donnee patient) a ete enregistré.\n\n" +
+                    "Un journal technique a été enregistré (le journal ne contient pas volontairement de données patient ; relisez-le avant envoi).\n\n" +
                     "Souhaitez-vous l'envoyer au support ?",
                     "Établi", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (r == DialogResult.Yes) SendToSupport(null);
@@ -315,7 +449,7 @@ namespace Etabli
             string mail = AppInfo.SupportEmail;
             if (log == null)
             {
-                MessageBox.Show(owner, "Aucun journal de plantage n'est present.",
+                MessageBox.Show(owner, "Aucun journal de plantage n'est présent.",
                     "Établi", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -323,16 +457,16 @@ namespace Etabli
             if (string.IsNullOrEmpty(mail))
             {
                 MessageBox.Show(owner,
-                    "Le chemin du journal technique (sans donnee patient) a ete copie :\n" + log,
+                    "Le chemin du journal technique a été copié (relisez-le avant envoi) :\n" + log,
                     "Établi", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string body = Uri.EscapeDataString(
-                "Bonjour,\n\nÉtabli a rencontre un probleme.\n" +
-                "Le journal technique (sans donnee patient) est attache ou se trouve ici :\n" + log +
-                "\n\nDecrivez ce que vous faisiez :\n");
+                "Bonjour,\n\nÉtabli a rencontré un problème.\n" +
+                "Le journal technique (qui ne contient pas volontairement de données patient — relisez-le avant envoi) se trouve ici :\n" + log +
+                "\n\nDécrivez ce que vous faisiez :\n");
             string subject = Uri.EscapeDataString("Établi " + AppVersion.Current + " - rapport de plantage");
-            string mailto = "mailto:" + mail + "?subject=" + subject + "&body=" + body + "&attach=" + Uri.EscapeDataString(log);
+            string mailto = "mailto:" + mail + "?subject=" + subject + "&body=" + body;
             try
             {
                 Shell.Open(mailto);
@@ -341,7 +475,7 @@ namespace Etabli
             {
                 MessageBox.Show(owner,
                     "Impossible d'ouvrir votre messagerie automatiquement.\n" +
-                    "Le chemin du journal a ete copie :\n" + log,
+                    "Le chemin du journal a été copié :\n" + log,
                     "Établi", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }

@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Facturation (M11) : mensuelle par client, TVA calculee ligne par ligne en
 // centimes avec arrondi half-up au centime, totaux par taux, facture emise
 // immuable (corrections par avoir lie), reglements, relances, exports

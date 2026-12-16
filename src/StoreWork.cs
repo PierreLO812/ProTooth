@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Travaux (M3) : creation, lignes, prix figes, transitions de statut
 // verifiees, refait lie, annulation motivee, retention MDR, saisie rapide.
 using System;

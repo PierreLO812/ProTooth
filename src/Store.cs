@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Persistance chiffree : conteneur AES-256-CBC + HMAC-SHA256 (data.etdb),
 // coffre de cle, fichiers chiffres (files\), audit chaine par empreinte,
 // RBAC au niveau des donnees, verrou mono-ecrivain (writer.lock) pour NAS.
@@ -13,6 +13,20 @@ using System.Web.Script.Serialization;
 
 namespace Etabli
 {
+    public class ReadOnlyException : Exception
+    {
+        public ReadOnlyException(string message) : base(message) { }
+    }
+
+    public class RecoveryCandidate
+    {
+        public string Path = "";
+        public string Kind = "";
+        public DateTime Date = DateTime.MinValue;
+        public long Size = 0;
+        public bool IsContainerFile = false;
+    }
+
     // Racine des donnees persistees (serialisees en JSON puis chiffrees).
     public class AppData
     {
@@ -336,10 +350,10 @@ namespace Etabli
 
         public static void EnsureWritable(string action)
         {
+            if (UnreadableContainer)
+                throw new InvalidOperationException("Conteneur illisible : écriture interdite pour protéger vos données existantes.");
             if (LicenseState.ReadOnly)
-                throw new Exception("Licence expirée : Établi est en mode lecture seule. " +
-                    "Vos données restent accessibles et exportables ; renouvelez votre licence pour écrire " +
-                    "(Paramètres > Licence).");
+                throw new ReadOnlyException("Licence expirée — vos données restent accessibles et exportables ; renouvelez votre licence pour écrire (Paramètres > Licence).");
             if (WritesBlocked)
                 throw new Exception("Dossier de données verrouillé par un autre poste (" + WritesBlockedReason + "). " +
                     "Établi est en lecture seule sur ce poste. Reprenez la main quand l'autre poste ferme Établi.");
@@ -355,7 +369,7 @@ namespace Etabli
                 if (masterKey == null || masterKey.Length != 32 || !File.Exists(dbPath)) return false;
                 byte[] boxed = File.ReadAllBytes(dbPath);
                 byte[] plain;
-                if (!AesBox.TryDecrypt(masterKey, boxed, out plain)) return false;
+                if (!AesBox.TryDecrypt(Vault.MasterKey != null ? masterKey : masterKey, boxed, out plain)) return false;
                 string text = Encoding.UTF8.GetString(plain);
                 AppData d = FastJsonReader.Deserialize<AppData>(text);
                 if (d == null) return false;
@@ -363,6 +377,52 @@ namespace Etabli
                 return true;
             }
             catch { return false; }
+        }
+
+        public static List<RecoveryCandidate> ListRecoveryCandidates()
+        {
+            List<RecoveryCandidate> list = new List<RecoveryCandidate>();
+            if (string.IsNullOrEmpty(DataDir) || !Directory.Exists(DataDir)) return list;
+            string bak = ContainerPath + ".bak";
+            if (File.Exists(bak))
+            {
+                FileInfo fi = new FileInfo(bak);
+                list.Add(new RecoveryCandidate { Path = bak, Kind = "instantané (.bak)", Date = fi.LastWriteTime, Size = fi.Length, IsContainerFile = true });
+            }
+            try
+            {
+                foreach (string c in Directory.GetFiles(DataDir, AppInfo.ContainerFile + ".corrupt-*").OrderByDescending(x => x))
+                {
+                    FileInfo fi = new FileInfo(c);
+                    list.Add(new RecoveryCandidate { Path = c, Kind = "copie endommagée", Date = fi.LastWriteTime, Size = fi.Length, IsContainerFile = true });
+                }
+            }
+            catch { }
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] dirs = new string[] { BackupDir, Data != null && Data.Settings != null ? Data.Settings.BackupFolder : "" };
+            foreach (string bd in dirs)
+            {
+                if (string.IsNullOrEmpty(bd) || !Directory.Exists(bd)) continue;
+                try
+                {
+                    foreach (BackupInfo b in BackupEngine.ListBackups(bd))
+                    {
+                        if (seen.Add(b.Path))
+                        {
+                            list.Add(new RecoveryCandidate
+                            {
+                                Path = b.Path,
+                                Kind = "sauvegarde (" + b.Kind + ")",
+                                Date = b.Date,
+                                Size = b.Size,
+                                IsContainerFile = false
+                            });
+                        }
+                    }
+                }
+                catch { }
+            }
+            return list;
         }
 
         public static void Load()
@@ -380,28 +440,43 @@ namespace Etabli
                     if (LoadContainer(ContainerPath + ".bak"))
                     {
                         Audit("data.recovered", "labo", "", "Fichier de données endommagé : dernière sauvegarde saine restaurée automatiquement.");
-                        Save();
+                        using (SystemWrite("data.recovered")) Save();
                         return;
                     }
                 }
-                string broken = ContainerPath + ".corrupt-" + Clock.Now().ToString("yyyyMMddHHmmss");
-                try { File.Copy(ContainerPath, broken, true); } catch { }
+                // M9 : conteneur illisible (avec ou sans sauvegarde) -> jamais d'ecrasement,
+                // une seule copie .corrupt-<horodatage>
+                UnreadableContainer = true;
+                string broken = "";
+                try
+                {
+                    string[] existing = Directory.GetFiles(DataDir, AppInfo.ContainerFile + ".corrupt-*");
+                    if (existing.Length == 0)
+                    {
+                        broken = ContainerPath + ".corrupt-" + Clock.Now().ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                        File.Copy(ContainerPath, broken, false);
+                    }
+                    else
+                    {
+                        broken = existing[0];
+                    }
+                }
+                catch { }
                 List<BackupInfo> archives = null;
                 try { archives = BackupEngine.ListBackups(BackupDir); } catch { }
                 if (archives != null && archives.Count > 0)
                 {
-                    UnreadableContainer = true;
                     Alert("Le fichier de données chiffré n'a pas pu être lu (fichier endommagé ou clé invalide).\n" +
                         "Une copie de secours a été conservée :\n" + broken +
-                        "\n\nDes archives de sauvegarde chiffrées existent : Établi va vous proposer de restaurer la dernière sauvegarde.\n" +
+                        "\n\nDes archives de sauvegarde chiffrées existent : Établi va vous proposer de restaurer une sauvegarde.\n" +
                         "Aucune donnée existante n'a été écrasée.");
-                    Data = new AppData();
-                    TouchData();
-                    return;
                 }
-                Alert("Le fichier de données chiffré n'a pas pu être lu (fichier endommagé ou clé invalide).\n" +
-                    "Une copie de secours a été conservée :\n" + broken +
-                    "\n\nL'application démarre avec un dossier vide. Utilisez Paramètres > Sauvegardes pour restaurer la dernière sauvegarde.");
+                else
+                {
+                    Alert("Le fichier de données chiffré n'a pas pu être lu (fichier endommagé ou clé invalide).\n" +
+                        "Une copie de secours a été conservée :\n" + broken +
+                        "\n\nAucune donnée existante n'a été écrasée. Restaurez une sauvegarde externe avant de reprendre.");
+                }
                 Data = new AppData();
                 TouchData();
                 return;
@@ -454,10 +529,36 @@ namespace Etabli
 
         internal static bool LastSaveSucceeded;
 
+        [ThreadStatic]
+        private static int _systemWriteDepth;
+
+        private sealed class SystemWriteScope : IDisposable
+        {
+            private bool _disposed;
+            public void Dispose()
+            {
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    if (_systemWriteDepth > 0) _systemWriteDepth--;
+                }
+            }
+        }
+
+        // Autorise une ecriture systeme limitee en mode lecture seule de licence
+        // (M6 : compteurs de connexion, espace de travail, mot de passe personnel,
+        // import/ancres de licence, sauvegardes).
+        public static IDisposable SystemWrite(string reason)
+        {
+            _systemWriteDepth++;
+            return new SystemWriteScope();
+        }
+
         public static void Save()
         {
             LastSaveSucceeded = false;
-            if (UnreadableContainer) return;
+            if (UnreadableContainer)
+                throw new InvalidOperationException("Conteneur illisible : écriture interdite pour protéger vos données existantes.");
             TouchData();
             if (WritesBlocked)
             {
@@ -482,7 +583,8 @@ namespace Etabli
                 }
                 return;
             }
-            if (LicenseState.ReadOnly) return;
+            if (LicenseState.ReadOnly && _systemWriteDepth <= 0)
+                throw new ReadOnlyException("Licence expirée — vos données restent accessibles et exportables");
             if (!Vault.Unlocked) return;
             if (Data != null && Data.Version > ContainerVersion) return;
             string json = FastJsonWriter.Serialize(Data);
@@ -717,19 +819,58 @@ namespace Etabli
             _tempFiles.Clear();
         }
 
+        // Collecte les cles de stockage de toutes les pieces referencees :
+        // conteneur principal U toutes les archives annuelles archive-*.etdb (B5).
+        internal static HashSet<string> AllReferencedFileKeys()
+        {
+            HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Data != null && Data.Fichiers != null)
+            {
+                foreach (FichierRef f in Data.Fichiers)
+                    if (!string.IsNullOrEmpty(f.StorageKey)) used.Add(f.StorageKey);
+            }
+            if (!string.IsNullOrEmpty(DataDir) && Directory.Exists(DataDir) && Vault.Unlocked && Vault.MasterKey != null)
+            {
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                js.MaxJsonLength = int.MaxValue;
+                foreach (string archPath in Directory.GetFiles(DataDir, "archive-*.etdb"))
+                {
+                    try
+                    {
+                        byte[] boxed = File.ReadAllBytes(archPath);
+                        byte[] plain;
+                        if (!AesBox.TryDecrypt(Vault.MasterKey, boxed, out plain)) continue;
+                        ArchiveData ad = js.Deserialize<ArchiveData>(Encoding.UTF8.GetString(plain));
+                        if (ad != null && ad.Fichiers != null)
+                        {
+                            foreach (FichierRef f in ad.Fichiers)
+                                if (!string.IsNullOrEmpty(f.StorageKey)) used.Add(f.StorageKey);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return used;
+        }
+
         // Supprime les blobs de files\ plus references par aucun FichierRef
-        // (relique d'une restauration ou d'un effacement interrompu).
+        // ni par aucune archive annuelle archive-*.etdb, uniquement s'ils
+        // ont plus de 24 h (B5 : filet de securite).
         public static void SweepOrphanFiles()
         {
             try
             {
+                if (UnreadableContainer || !Vault.Unlocked) return;
                 if (!Directory.Exists(FilesDir)) return;
-                HashSet<string> used = new HashSet<string>();
-                foreach (FichierRef f in Data.Fichiers) used.Add(f.StorageKey);
+                HashSet<string> used = AllReferencedFileKeys();
+                DateTime cutoffUtc = DateTime.UtcNow.AddHours(-24);
                 foreach (string path in Directory.GetFiles(FilesDir))
                 {
                     string name = Path.GetFileName(path);
-                    if (!used.Contains(name)) SecureDelete(path);
+                    if (used.Contains(name)) continue;
+                    DateTime mtime = File.GetLastWriteTimeUtc(path);
+                    if (mtime > cutoffUtc) continue;
+                    SecureDelete(path);
                 }
             }
             catch { }
@@ -843,7 +984,14 @@ namespace Etabli
             u.PasswordHash = HashPassword(password);
             u.FailedCount = 0;
             Audit("user.password", "user", u.Id, "Mot de passe changé pour \"" + u.Login + "\".");
-            Save();
+            if (own)
+            {
+                using (SystemWrite("user.own_password")) Save();
+            }
+            else
+            {
+                Save();
+            }
         }
 
         public static void DeactivateUser(User u)

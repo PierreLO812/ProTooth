@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Poste d'atelier (mode --atelier) : fenetre plein ecran minimaliste.
 // Scanner/taper un numero de travail, choisir l'operateur (PIN 4
 // chiffres), Démarrer / Pause / Terminer / Problème. N'ecrit jamais dans

@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Mises en page des documents (M8, M9, M10, M11, M16) : chaque document
 // est UNE fonction jouee sur un DocCanvas (PDF ou impression GDI).
 using System;

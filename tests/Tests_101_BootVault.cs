@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Tests de non-regression v1.0.1 — Domaine B (coffre, assistant, demarrage, crypto).
 using System;
 using System.Collections.Generic;

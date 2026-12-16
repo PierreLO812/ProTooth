@@ -15,7 +15,13 @@ Ce document consigne, pour chaque défaut corrigé dans la v1.0.1, le test de no
 | M2, m4 | T61 | `avoir sur un avoir refuse` ; `avoir 150 EUR refuse` ; `avoir cumule 60 + 41 EUR refuse` ; `statut 'avoirée' (eu [impayee])` ; `facture avoiree absente de OverdueInvoices` ; `(m4) remise 5% sur 110 cts (attendu [104], eu [105])` (`13 assertions, 8 échec`) | `T61 M2 m4 Avoirs et arrondis : 1311 ms, echecs: 0` (`23 assertions, 0 échec`) |
 | m1 | T71 | `'36,37' sur UnitePar=dent -> Quantite = 2 (eu [1])` ; `'36-38 ; 11' -> 4 (eu [1])` ; `'51 52' -> 2 (eu [1])` (`6 assertions, 3 échec`) | `T71 m1 Quantite par dent : 431 ms, echecs: 0` (`6 assertions, 0 échec`) |
 | m2, m3 | T72 | `(m3) GenerateTasks produit > 0 taches sur le catalogue d'exemple (eu 0)` ; `(m2) bouton 'Ajouter une ligne' desactive` ; `(m2) bouton 'Retirer' desactive` (`7 assertions, 3 échec`) | `T72 m2 m3 Travail facture et taches exemple : 968 ms, echecs: 0` (`7 assertions, 0 échec`) |
-
-
-
-
+| B5 | T59 | `memoire == A (attendu [1], eu [2])` ; `apres fermeture` ; `blob archive existe apres Restore + Sweep` ; `orphelin < 24h` ; `archive forgee (files/..\evil.txt)` ; `echec instantane pre-restauration` (`18 assertions, 11 échec`) | `T59 B5 Restauration et orphelins : 1659 ms, echecs: 0` (`19 assertions, 0 échec`) |
+| M3 | T62 | `poste lecteur` ; `octets modifies` ; `secretariat/technicien/lecture` non refusés (`7 assertions, 6 échec`) | `T62 M3 Controle acces restauration : 455 ms, echecs: 0` (`7 assertions, 0 échec`) |
+| M4, m8 | T63 | `14 jour(s) restant(s)` ; absence de courtoisie jours 14–29 (`22 assertions, 15 échec`) | `T63 M4 m8 Essai courtoisie et pluriels : 675 ms, echecs: 0` (`22 assertions, 0 échec`) |
+| M5 | T64 | `jour 18 => readonly` ; `recul horloge` ; `suppression date conteneur seul => trial` ; `Horloge systeme incoherente` (`5 assertions, 4 échec`) | `T64 M5 Anti-recul horloge et ancres : 337 ms, echecs: 0` (`8 assertions, 0 échec`) |
+| M6 | T65 | `Store.Save() direct sans ReadOnlyException` ; `reglage direct + Save()` ; `SetWorkspace` rejeté en lecture seule licence (`12 assertions, 3 échec`) | `T65 M6 Save ReadOnlyException : 9387 ms, echecs: 0` (`12 assertions, 0 échec`) |
+| M8 | T67 | `verrou frais meme machine PID vivant => refus` ; `8 threads concurrents => attendu [1], eu [4]` (`6 assertions, 3 échec`) | `T67 M8 Verrou atomique et meme machine : 1157 ms, echecs: 0` (`6 assertions, 0 échec`) |
+| M9 | T68 | `UnreadableContainer = true meme sans sauvegarde` ; `Save() leve` ; `octets inchanges` ; `apres Restore` (`8 assertions, 5 échec`) | `T68 M9 Conteneur illisible : 496 ms, echecs: 0` (`9 assertions, 0 échec`) |
+| M11 | T70 | `Paquet déjà importé (anti-rejeu)` sur paquet précédemment refusé (`5 assertions, 2 échec`) | `T70 M11 Anti-rejeu dentpack refuse : 2287 ms, echecs: 0` (`5 assertions, 0 échec`) |
+| m6 | T73b | `aucune donnee patient` ; `MachineName` en clair ; `Exception.Message` non tronqué ; `&attach=` dans `mailto:` (`7 assertions, 6 échec`) | `T73b m6 Journal plantage : 161 ms, echecs: 0` (`7 assertions, 0 échec`) |
+| m11 | T13 | `decisions.md` contenait deux expressions interdites (`477 assertions, 2 échec`) | `T13 Mentions interdites (sources) : 265 ms, echecs: 0` (`477 assertions, 0 échec`) |

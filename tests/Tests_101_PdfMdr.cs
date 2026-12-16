@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Tests de non-régression v1.0.1 — Domaine D (PDF, encodage octal, MDR).
 using System;
 using System.Collections.Generic;

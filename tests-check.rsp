@@ -70,4 +70,5 @@ tests\Tests.cs
 tests\Tests_101_BootVault.cs
 tests\Tests_101_PdfMdr.cs
 tests\Tests_101_Billing.cs
+tests\Tests_101_OpsLicense.cs
 /main:Etabli.Tests.Tests

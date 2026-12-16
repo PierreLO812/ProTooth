@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Catalogue, tarifs par client, paliers de remise, kits et modeles d'etapes
 // (M4). Import/export CSV (separateur ;, UTF-8 BOM, decimales a virgule).
 // Les prix sont des listes locales saisies par le laboratoire.

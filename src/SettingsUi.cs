@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Parametres : laboratoire, utilisateurs, sauvegardes, licence, journal
 // d'audit, RGPD, archives, import de reprise, a propos.
 using System;
@@ -421,17 +421,20 @@ namespace Etabli
                 catch (Exception ex) { Ui.NotifyError(ex.Message); }
                 RefreshData();
             };
-            FlatButton restore = FlatButton.SecondaryBtn("Restaurer la sélection…");
-            restore.Click += delegate { RestoreSelected(); };
+            _restoreBtn = FlatButton.SecondaryBtn("Restaurer la sélection…");
+            _restoreBtn.Click += delegate { RestoreSelected(); };
             bar.Controls.Add(create);
-            bar.Controls.Add(restore);
+            bar.Controls.Add(_restoreBtn);
 
-            Label hint = Ui.Muted("Rotation 7 quotidennes / 4 hebdo / 12 mensuelles. Les sauvegardes sont chiffrées (conteneur + fichiers + archives).");
+            Label hint = Ui.Muted("Rotation 7 quotidiennes / 4 hebdo / 12 mensuelles. Les sauvegardes sont chiffrées (conteneur + fichiers + archives).");
             hint.Dock = DockStyle.Bottom;
             hint.Height = 24;
             hint.Padding = new Padding(8, 4, 0, 0);
             tp.Controls.Add(hint);
         }
+
+        private FlatButton _restoreBtn;
+        private ToolTip _restoreTip = new ToolTip();
 
         private string BackupFolder()
         {
@@ -442,6 +445,8 @@ namespace Etabli
 
         private void RestoreSelected()
         {
+            string why;
+            if (!BackupEngine.CanRestore(out why)) { Ui.NotifyError(why); return; }
             if (_backupsGrid.CurrentRow == null) { Ui.NotifyError("Sélectionnez une sauvegarde."); return; }
             BackupInfo b = _backupList[_backupsGrid.CurrentRow.Index];
             if (!Ui.ConfirmTyped(this, "Restaurer la sauvegarde ?",
@@ -450,12 +455,13 @@ namespace Etabli
             try
             {
                 BackupEngine.Restore(b.Path);
-                Ui.Notify("Restauration terminée. Redémarrez Établi pour recharger les données.");
+                Ui.Notify("Restauration terminée : les données ont été rechargées.");
             }
             catch (Exception ex)
             {
                 Ui.NotifyError(ex.Message);
             }
+            RefreshData();
         }
 
         // ---------------- licence ----------------
@@ -919,6 +925,8 @@ namespace Etabli
             FlatButton export = FlatButton.PrimaryBtn("Exporter le fichier de jumelage…");
             export.Click += delegate
             {
+                try { Store.EnsureCan("settings.write"); }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
                 string p1 = WorkForm.PromptText(this, "Jumelage", "Phrase de protection du fichier (8 caractères minimum) :");
                 if (p1 == null || p1.Trim().Length < 8) { Ui.NotifyError("Phrase trop courte."); return; }
                 string p2 = WorkForm.PromptText(this, "Jumelage", "Confirmez la phrase :");
@@ -1054,6 +1062,13 @@ namespace Etabli
                 }
             }
             catch { }
+            if (_restoreBtn != null)
+            {
+                string whyRestore;
+                bool canRestore = BackupEngine.CanRestore(out whyRestore);
+                _restoreBtn.Enabled = canRestore;
+                _restoreTip.SetToolTip(_restoreBtn, canRestore ? "Restaurer la sauvegarde sélectionnée" : whyRestore);
+            }
 
             foreach (Control c in _tabs.TabPages)
             {
