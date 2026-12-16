@@ -24,7 +24,7 @@ using System.Windows.Forms;
 
 namespace Etabli.Tests
 {
-    public static class Tests
+    public static partial class Tests
     {
         // --------------------------------------------------------------
         // Mini-framework
@@ -137,9 +137,12 @@ namespace Etabli.Tests
         [STAThread]
         public static int Main(string[] args)
         {
-            foreach (string a in args)
+            for (int ai = 0; ai < args.Length; ai++)
             {
+                string a = args[ai];
                 if (a == "--gen-vector") return GenVectorDoc();
+                if (a == "--shots" && ai + 1 < args.Length) return RunShots(args[ai + 1]);
+                if (a.StartsWith("--shots:", StringComparison.Ordinal)) return RunShots(a.Substring(8));
                 if (a.StartsWith("--only:", StringComparison.Ordinal)) _only = a.Substring(7);
             }
             try { Console.OutputEncoding = Encoding.UTF8; } catch { }
@@ -186,7 +189,7 @@ namespace Etabli.Tests
             string dir = Environment.CurrentDirectory;
             for (int i = 0; i < 8; i++)
             {
-                if (File.Exists(Path.Combine(dir, "PROMPT_V1.md")) && Directory.Exists(Path.Combine(dir, "src"))) return dir;
+                if ((File.Exists(Path.Combine(dir, "build.cmd")) || File.Exists(Path.Combine(dir, "PROMPT_V1.md"))) && Directory.Exists(Path.Combine(dir, "src"))) return dir;
                 DirectoryInfo parent = Directory.GetParent(dir);
                 if (parent == null) break;
                 dir = parent.FullName;
@@ -217,6 +220,8 @@ namespace Etabli.Tests
             LicenseState.Mode = "trial";
             LicenseState.Current = null;
             LicenseState.DaysLeft = LicenseState.TrialDays;
+            LicenseState.ClockInconsistent = false;
+            LicenseState.Anchors = LicenseState.CreateLocalAnchorsForTest();
             Store.WritesBlocked = false;
             Store.WritesBlockedReason = "";
             Store.UnreadableContainer = false;
@@ -369,7 +374,9 @@ namespace Etabli.Tests
         // --------------------------------------------------------------
         private static string ExtractPdfText(byte[] pdf)
         {
-            string all = Encoding.GetEncoding(1252).GetString(pdf);
+            // 1.0.1 : B4 — decodage octal WinAnsi (cp1252) correct pour 128..255
+            Encoding cp1252 = Encoding.GetEncoding(1252);
+            string all = cp1252.GetString(pdf);
             StringBuilder sb = new StringBuilder();
             int i = 0;
             while (i < all.Length)
@@ -377,9 +384,9 @@ namespace Etabli.Tests
                 int open = all.IndexOf('(', i);
                 if (open < 0) break;
                 // marche AVANT depuis la parenthese ouvrante : les parentheses
-                // internes sont echappees \( \) et les octets >= 128 codent \ddd
+                // internes sont echappees \( \) et les octets >= 128 codent \ddd octal
                 int j = open + 1;
-                StringBuilder tok = new StringBuilder();
+                List<byte> tokBytes = new List<byte>();
                 bool closed = false;
                 while (j < all.Length)
                 {
@@ -399,22 +406,23 @@ namespace Etabli.Tests
                                 k++;
                             }
                             j++;
-                            tok.Append((char)oct);
+                            tokBytes.Add((byte)(oct & 0xFF));
                             continue;
                         }
-                        tok.Append(n);
+                        tokBytes.Add((byte)(n & 0xFF));
                         j += 2;
                         continue;
                     }
                     if (ch == ')') { closed = true; j++; break; }
-                    tok.Append(ch);
+                    byte[] rawCh = cp1252.GetBytes(new char[] { ch });
+                    foreach (byte rb in rawCh) tokBytes.Add(rb);
                     j++;
                 }
                 if (!closed) break;
                 // seuls les jetons de texte ") Tj" comptent (titre, dictionnaires ignores)
                 if (j + 3 <= all.Length && all[j] == ' ' && all[j + 1] == 'T' && all[j + 2] == 'j')
                 {
-                    sb.Append(tok.ToString()).Append('\n');
+                    sb.Append(cp1252.GetString(tokBytes.ToArray())).Append('\n');
                 }
                 i = j;
             }
@@ -502,6 +510,9 @@ namespace Etabli.Tests
             int dpapiLen = BitConverter.ToInt32(key, 22);
             for (int i = 0; i < dpapiLen; i++) key[26 + i] ^= 0xA5;
             File.WriteAllBytes(Path.Combine(dir, AppInfo.KeyFile), key);
+            // 1.0.1 : M7 — supprimer aussi le blob DPAPI local du poste pour simuler un autre poste
+            string sp = Vault.StationDpapiPath(dir);
+            if (File.Exists(sp)) File.Delete(sp);
             Vault.MasterKey = null;
             Vault.Unlocked = false;
             Check(!Vault.UnlockWithDpapi(dir), "T02 DPAPI absent/illisible => echec");
@@ -712,9 +723,10 @@ namespace Etabli.Tests
             CheckThrowsMsg(delegate { Store.Login("gerant", Pw); }, "incorrect", "T08 login avec l'ancien refuse");
             Check(Store.Login("gerant", "Nouveau-Mdp-2026") != null, "T08 login avec le nouveau");
             // robustesse minimale exige
-            Check(Store.PasswordIssue("court1") != null, "T08 mot de passe trop court refuse");
-            Check(Store.PasswordIssue("toutenminuscules1") != null, "T08 melange de casse exige");
-            Check(Store.PasswordIssue("Bon-Mot-De-Passe-2026") == null, "T08 mot de passe robuste accepte");
+            // 1.0.1 : B1 — PasswordIssue renvoie "" quand valide (jamais null)
+            Check(Store.PasswordIssue("court1").Length > 0, "T08 mot de passe trop court refuse");
+            Check(Store.PasswordIssue("toutenminuscules1").Length > 0, "T08 melange de casse exige");
+            Check(Store.PasswordIssue("Bon-Mot-De-Passe-2026").Length == 0, "T08 mot de passe robuste accepte");
         }
 
         private static void T09Fichiers()
@@ -779,17 +791,19 @@ namespace Etabli.Tests
             whitelist.Add("EnsureWritable"); whitelist.Add("NowISO"); whitelist.Add("NewId");
             whitelist.Add("HashPassword"); whitelist.Add("CheckPassword"); whitelist.Add("FindUser"); whitelist.Add("Users");
             whitelist.Add("IsValidRole"); whitelist.Add("PasswordIssue"); whitelist.Add("Normalize");
-            whitelist.Add("SearchWorks"); whitelist.Add("ClientName"); whitelist.Add("ProductName");
+            whitelist.Add("SearchWorks"); whitelist.Add("ClientName"); whitelist.Add("ClientCode"); whitelist.Add("ProductName");
             whitelist.Add("GetTravail"); whitelist.Add("GetTravailByNumero"); whitelist.Add("GetPatient");
             whitelist.Add("GetClient"); whitelist.Add("GetProduit"); whitelist.Add("GetLot"); whitelist.Add("GetMateriau");
             whitelist.Add("LinesFor"); whitelist.Add("TasksFor"); whitelist.Add("LotUsesFor"); whitelist.Add("FilesFor");
             whitelist.Add("GetTravailByExternalRef"); whitelist.Add("FilePath"); whitelist.Add("MaterializeFile");
             whitelist.Add("FileRetentionExpired"); whitelist.Add("Sha256Hex");
             whitelist.Add("WorkCanTransition"); whitelist.Add("PriceFor"); whitelist.Add("DefaultDueDate");
+            whitelist.Add("ParseToothCount");
             whitelist.Add("RetentionYears"); whitelist.Add("RetentionUntil"); whitelist.Add("WorkRetentionExpired");
             whitelist.Add("CanUndo"); whitelist.Add("UndoDescription");
             whitelist.Add("LateWorks"); whitelist.Add("DueWorks"); whitelist.Add("UnplannedWorks");
             whitelist.Add("IncompleteMdrWorks"); whitelist.Add("HasSurMesure");
+            whitelist.Add("NextClientCode");
             whitelist.Add("DuplicateClient"); whitelist.Add("SearchClients"); whitelist.Add("PrescripteursFor");
             whitelist.Add("NextPatientCode"); whitelist.Add("MatchPatient"); whitelist.Add("SearchPatients");
             whitelist.Add("WorksFor"); whitelist.Add("BonsFor"); whitelist.Add("ClientBalance");
@@ -808,15 +822,18 @@ namespace Etabli.Tests
             whitelist.Add("BonsForTournee"); whitelist.Add("UndeliveredBons"); whitelist.Add("UnbilledBons");
             whitelist.Add("TvaOfLine"); whitelist.Add("LineTotalHt"); whitelist.Add("TvaLabel");
             whitelist.Add("RegimeMention"); whitelist.Add("ComputeInvoiceTotals"); whitelist.Add("InvoiceLegalMentions");
-            whitelist.Add("AssertInvoiceMutable"); whitelist.Add("InvoicePaidCents"); whitelist.Add("InvoicePayStatus");
-            whitelist.Add("OverdueInvoices"); whitelist.Add("ClientTotalDue"); whitelist.Add("ExportSalesCsv");
-            whitelist.Add("ExportFec");
+            whitelist.Add("AssertInvoiceMutable"); whitelist.Add("InvoicePaidCents"); whitelist.Add("InvoiceCreditedCents");
+            whitelist.Add("InvoiceBalanceCents"); whitelist.Add("InvoicePayStatus");
+            whitelist.Add("OverdueInvoices"); whitelist.Add("ClientOverdue"); whitelist.Add("ClientTotalDue");
+            whitelist.Add("ExportSalesCsv"); whitelist.Add("ExportFec");
             whitelist.Add("ArchivePath"); whitelist.Add("LoadArchive"); whitelist.Add("ArchiveOf");
             whitelist.Add("KeyFingerprint"); whitelist.Add("FormatFingerprint"); whitelist.Add("IdentityPrivateKey");
             whitelist.Add("ExportDentkey"); whitelist.Add("SignManifest"); whitelist.Add("VerifyManifest");
             whitelist.Add("SerializeManifest"); whitelist.Add("BuildDentpack"); whitelist.Add("SafeEntryName");
             whitelist.Add("ReadKnownClientKey"); whitelist.Add("SealDentpack");
             whitelist.Add("ReadTextSmart"); whitelist.Add("ParseMilli"); whitelist.Add("ParseImportCsv");
+            // 1.0.1 : B5, M6, M9 — utilitaires systeme / lecture seule
+            whitelist.Add("SystemWrite"); whitelist.Add("ListRecoveryCandidates"); whitelist.Add("AllReferencedFileKeys");
 
             // concatene les sources Store*.cs
             StringBuilder src = new StringBuilder();
@@ -1057,6 +1074,7 @@ namespace Etabli.Tests
             CheckThrowsMsg(delegate { Store.GenerateDeclaration(t.Id, ""); }, "ne permet pas", "T11 secretaire refuse mdr.generate");
             CheckThrowsMsg(delegate { Store.RecallLot(lot.Id, "motif test"); }, "ne permet pas", "T11 secretaire refuse lots.recall");
             CheckThrowsMsg(delegate { Store.RunAnnualArchive(2026, true); }, "ne permet pas", "T11 secretaire refuse archive.run");
+            CheckThrowsMsg(delegate { Store.CreateCreditNote("any", new List<FactureLigne>(), "motif"); }, "ne permet pas", "T11 secretaire refuse billing.credit (gerant seul)");
             // gerant : tout
             As(_uGerant);
             CheckNoThrow(delegate { Store.SignDeclaration(dec, Store.CurrentUser); }, "T11 gerant signe la declaration");
@@ -1080,13 +1098,14 @@ namespace Etabli.Tests
                 testPub = rsa.ToXmlString(false);
                 testPriv = rsa.ToXmlString(true);
             }
+            DateTime now = Clock.Now(); // 1.0.1 : M5 — LicenseState utilise Clock.Now()
             JavaScriptSerializer js = new JavaScriptSerializer();
             LicenseInfo info = new LicenseInfo();
             info.LicenseId = "L-001";
             info.Cabinet = "Laboratoire de Demo";
             info.Plan = "standard";
-            info.Expiry = DateTime.Now.AddDays(120).ToString("yyyy-MM-dd");
-            info.IssuedAt = DateTime.Now.ToString("yyyy-MM-dd");
+            info.Expiry = now.AddDays(120).ToString("yyyy-MM-dd");
+            info.IssuedAt = now.ToString("yyyy-MM-dd");
             string payloadJson = js.Serialize(info);
             string content = LicenseCrypto.Header + "\n" +
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(payloadJson)) + "\n" +
@@ -1129,7 +1148,7 @@ namespace Etabli.Tests
             expired.LicenseId = "L-002";
             expired.Cabinet = "Laboratoire de Demo";
             expired.Plan = "standard";
-            expired.Expiry = DateTime.Now.AddDays(-5).ToString("yyyy-MM-dd");
+            expired.Expiry = now.AddDays(-5).ToString("yyyy-MM-dd");
             string expiredJson = js.Serialize(expired);
             string expiredContent = LicenseCrypto.Header + "\n" +
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(expiredJson)) + "\n" +
@@ -1139,7 +1158,7 @@ namespace Etabli.Tests
             Check(LicenseState.Mode == "grace", "T12 delai de courtoisie apres expiration");
             CheckEq(LicenseState.GraceDays - 5, LicenseState.DaysLeft, "T12 jours de courtoisie restants");
             // expiree depuis 30 jours => Lecture seule definitive
-            expired.Expiry = DateTime.Now.AddDays(-30).ToString("yyyy-MM-dd");
+            expired.Expiry = now.AddDays(-30).ToString("yyyy-MM-dd");
             expiredJson = js.Serialize(expired);
             expiredContent = LicenseCrypto.Header + "\n" +
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(expiredJson)) + "\n" +
@@ -1161,20 +1180,22 @@ namespace Etabli.Tests
             Check(BackupEngine.ListBackups(bk).Count == 1, "T12 sauvegarde reellement ecrite");
             As(_uGerant);
             CheckNoThrow(delegate { Store.SaveUserPassword(_uGerant, "Nouveau-Mdp-2026"); }, "T12 changement de son mot de passe permis");
-            CheckNoThrow(delegate { Store.Save(); }, "T12 Save() sans effet mais sans erreur");
+            // 1.0.1 : M6 — Store.Save() leve ReadOnlyException en lecture seule licence
+            CheckThrows(delegate { Store.Save(); }, "T12 Save() leve ReadOnlyException en lecture seule licence");
             // anti-recul d'horloge : la copie locale protegee (trial.stamp)
             // prime sur une date de debut d'essai truquee dans le conteneur
             LicenseState.ReadOnly = false;
             LicenseState.Mode = "trial";
             File.Delete(LicenseState.LicensePath);
-            DateTime started = DateTime.Now.AddDays(-20);
+            // 1.0.1 : M4 — essai 14j + courtoisie 15j => jour 20 = courtoisie, jour 35 = lecture seule
+            DateTime started = now.AddDays(-35);
             Store.Data.Settings.TrialStartedAt = started.ToString("yyyy-MM-dd");
             byte[] stampPlain = Encoding.UTF8.GetBytes("TRIAL|" + started.ToString("yyyy-MM-dd"));
             byte[] stampBlob = ProtectedData.Protect(stampPlain, Encoding.UTF8.GetBytes("Etabli-Trial"), DataProtectionScope.CurrentUser);
             File.WriteAllBytes(Path.Combine(Boot.RootDir, "trial.stamp"), stampBlob);
             LicenseState.Evaluate(testPub);
-            Check(LicenseState.Mode == "readonly", "T12 essai epuise apres 14 jours");
-            Store.Data.Settings.TrialStartedAt = DateTime.Now.AddDays(-60).ToString("yyyy-MM-dd");
+            Check(LicenseState.Mode == "readonly", "T12 essai + courtoisie epuises apres 30 jours");
+            Store.Data.Settings.TrialStartedAt = now.AddDays(-2).ToString("yyyy-MM-dd");
             LicenseState.Evaluate(testPub);
             Check(LicenseState.Mode == "readonly", "T12 anti-recul : date truquee du conteneur ignoree");
         }
@@ -1191,26 +1212,47 @@ namespace Etabli.Tests
         private static void T13GrepInterdit()
         {
             string repo = FindRepo();
-            string[] needles = new string[] { "keygen", "générateur de licence", "clé privée de licence" };
+            // 1.0.1 : §1.3 / m11 — liste etendue, insensible a la casse et aux accents
+            string[] needles = new string[]
+            {
+                "keygen",
+                "générateur de licence",
+                "génération de licence",
+                "fabrication de clé",
+                "production de licence",
+                "outil de licence",
+                "clé privée de licence"
+            };
             List<string> files = new List<string>();
             files.AddRange(Directory.GetFiles(Path.Combine(repo, "src"), "*.cs"));
             if (Directory.Exists(Path.Combine(repo, "docs")))
                 files.AddRange(Directory.GetFiles(Path.Combine(repo, "docs"), "*.md"));
             if (Directory.Exists(Path.Combine(repo, "installer")))
-                files.AddRange(Directory.GetFiles(Path.Combine(repo, "installer"), "*.iss"));
+                files.AddRange(Directory.GetFiles(Path.Combine(repo, "installer"), "*"));
+            if (Directory.Exists(Path.Combine(repo, "tools")))
+                files.AddRange(Directory.GetFiles(Path.Combine(repo, "tools"), "*"));
+            string readme = Path.Combine(repo, "README.md");
+            if (File.Exists(readme)) files.Add(readme);
+            string changelog = Path.Combine(repo, "CHANGELOG.md");
+            if (File.Exists(changelog)) files.Add(changelog);
             int scanned = 0;
             foreach (string file in files)
             {
+                string fn = Path.GetFileName(file);
+                if (fn.StartsWith("PROMPT_", StringComparison.OrdinalIgnoreCase)) continue;
+                string ext = Path.GetExtension(file).ToLowerInvariant();
+                if (ext == ".png" || ext == ".ico" || ext == ".exe" || ext == ".zip" || ext == ".bin") continue;
                 scanned++;
-                string text = File.ReadAllText(file);
+                string normText = Store.Normalize(File.ReadAllText(file));
                 foreach (string needle in needles)
                 {
-                    Check(!text.ToLowerInvariant().Contains(needle.ToLowerInvariant()),
-                        "T13 " + Path.GetFileName(file) + " contient une mention interdite");
+                    string normNeedle = Store.Normalize(needle);
+                    Check(!normText.Contains(normNeedle),
+                        "T13 " + fn + " contient une mention interdite (" + needle + ")");
                 }
             }
             Check(scanned >= 52, "T13 toutes les sources scannees (" + scanned + " fichiers)");
-            Console.WriteLine("  T13 : " + scanned + " fichiers scannes (mentions d'outils internes : aucune).");
+            Console.WriteLine("  T13 : " + scanned + " fichiers scannes (mentions interdites : aucune).");
         }
 
         // ==============================================================
@@ -2419,7 +2461,7 @@ namespace Etabli.Tests
             CheckEq("BL-2026-00001", bl.Numero, "T33 numerotation BL");
             CheckEq(2, bl.Lignes.Count, "T33 regroupement des travaux prets");
             CheckEq(9000L, bl.Lignes[0].PrixHtCents, "T33 prix figes au BL (ligne 1)");
-            CheckEq(9000L, bl.Lignes[1].PrixHtCents, "T33 prix figes au BL (ligne 2)");
+            CheckEq(18000L, bl.Lignes[1].PrixHtCents, "T33 prix figes au BL (ligne 2)"); // 1.0.1 : m1
             // mode tournee + feuille de route
             Tournee tr = new Tournee();
             tr.Nom = "Tournee du jeudi";
@@ -4436,7 +4478,7 @@ namespace Etabli.Tests
         // --------------------------------------------------------------
         private static void RunAll()
         {
-            Console.WriteLine("Suite d'acceptation Etabli v1.0 (spec §10)");
+            Console.WriteLine("Suite d'acceptation Etabli v" + AppInfo.Version + " (spec §10)");
             Console.WriteLine("Depot : " + FindRepo());
             Console.WriteLine("Dossier temporaire : " + _root);
             Run("T01 Chiffrement", T01Chiffrement);
@@ -4493,6 +4535,33 @@ namespace Etabli.Tests
             Run("T52 Bout en bout", T52BoutEnBout);
             Run("T53 RGPD", T53Rgpd);
             Run("T54 Import CSV", T54ImportCsv);
+            Run("T55 B1 PasswordIssue", T55PasswordIssueB1);
+            Run("T56 B2 Assistant complet", T56WizardCompleteB2);
+            Run("T57 B3 Coffre differe", T57VaultDeferredB3);
+            Run("T58 B4 PDF octal WinAnsi", T58PdfOctalEncodingB4);
+            Run("T59 B5 Restauration et orphelins", T59BackupRestoreB5);
+            Run("T60 M1 Export FEC et ventes", T60ExportFecAndSalesM1);
+            Run("T61 M2 m4 Avoirs et arrondis", T61CreditNotesAndRoundingM2M4);
+            Run("T62 M3 Controle acces restauration", T62RestoreAccessM3);
+            Run("T63 M4 m8 Essai courtoisie et pluriels", T63TrialGraceAndPluralM4m8);
+            Run("T64 M5 Anti-recul horloge et ancres", T64ClockRollbackM5);
+            Run("T65 M6 Save ReadOnlyException", T65SaveReadOnlyM6);
+            Run("T66 M7 Coffre par poste et crypto", T66VaultStationKeyM7);
+            Run("T67 M8 Verrou atomique et meme machine", T67NasLockM8);
+            Run("T68 M9 Conteneur illisible", T68CorruptContainerM9);
+            Run("T69 M10 Declaration MDR et pagination", T69MdrDeclarationWrapM10);
+            Run("T70 M11 Anti-rejeu dentpack refuse", T70DentpackReplayM11);
+            Run("T71 m1 Quantite par dent", T71PerToothQuantityM1);
+            Run("T72 m2 m3 Travail facture et taches exemple", T72InvoicedWorkAndSampleTasksM2M3);
+            Run("T73 m5-m7 Boot et CLI", T73BootAndCliM5M7);
+            Run("T73b m6 Journal plantage", T73CrashLogM6);
+            Run("T74 Layout 100 pourcent", T74Layout100);
+            Run("T75 Layout 150 pourcent", T75Layout150);
+            Run("T76 Layout harnais negatif", T76LayoutAuditNegative);
+            Run("T77 Parcours UI assistant connexion 12 onglets", T77UiWizardLoginAnd12Tabs);
+            Run("T78 Parcours bout en bout UI et Store", T78EndToEndUiWorkflow);
+            Run("T79 Aller-retour dentpack deux profils", T79DentpackRoundTripTwoProfiles);
+            Run("T80 Coherence version 1.0.1 et outils", T80ReleaseChecks);
         }
     }
 }

@@ -25,22 +25,14 @@ namespace Etabli
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
 
-            Panel top = new Panel();
-            top.Dock = DockStyle.Top;
-            top.Height = 52;
-            top.BackColor = Theme.Panel;
-            Controls.Add(top);
-            Label title = Ui.Caption("Paramètres", true, 14f);
-            title.Location = new Point(16, 8);
-            top.Controls.Add(title);
-            _labSaved = Ui.Muted("");
-            _labSaved.Location = new Point(200, 12);
-            top.Controls.Add(_labSaved);
+            Label settingsSub;
+            Panel top = Ui.PageHeader("Paramètres", "", out settingsSub);
+            _labSaved = settingsSub;
 
             _tabs = new TabControl();
+            _tabs.Name = "settings.tabs";
             _tabs.Dock = DockStyle.Fill;
             _tabs.Font = new Font("Segoe UI", 9.5f);
-            Controls.Add(_tabs);
 
             BuildLabTab();
             BuildUsersTab();
@@ -52,6 +44,8 @@ namespace Etabli
             BuildImportTab();
             BuildAtelierTab();
             BuildAboutTab();
+
+            Ui.Stack(this, _tabs, new Control[] { top }, null);
 
             RefreshData();
         }
@@ -65,52 +59,51 @@ namespace Etabli
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.AutoScroll = true;
-            body.Padding = new Padding(20);
-            tp.Controls.Add(body);
+            body.Padding = new Padding(20, 14, 20, 14);
 
             FlowLayoutPanel saveBar = new FlowLayoutPanel();
             saveBar.Dock = DockStyle.Bottom;
-            saveBar.Height = 48;
+            saveBar.Height = 50;
+            saveBar.Padding = new Padding(12, 8, 12, 8);
             saveBar.FlowDirection = FlowDirection.RightToLeft;
             saveBar.BackColor = Theme.Bg;
-            tp.Controls.Add(saveBar);
             FlatButton save = FlatButton.PrimaryBtn("Enregistrer");
             save.Click += delegate { SaveLab(); };
             saveBar.Controls.Add(save);
+            Ui.Stack(tp, body, null, new Control[] { saveBar });
 
-            AddLabField(body, "Raison sociale", "RaisonSociale");
-            AddLabField(body, "Forme juridique", "FormeJuridique");
-            AddLabField(body, "Capital (si société)", "Capital");
-            AddLabField(body, "SIRET", "Siret");
-            AddLabField(body, "Adresse", "Adresse");
-            AddLabField(body, "Code postal", "CodePostal");
-            AddLabField(body, "Ville", "Ville");
-            AddLabField(body, "Téléphone", "Telephone");
-            AddLabField(body, "Email", "Email");
-            AddLabField(body, "N° d'activité ANSM (simple rappel affiché sur la déclaration)", "NumeroAnsm");
-            AddLabField(body, "Date de déclaration ANSM (yyyy-mm-dd)", "DateDeclarationAnsm");
-            AddLabField(body, "Responsable MDR (identifiant utilisateur)", "ResponsableMdr");
-            AddLabField(body, "Dossier de réception des scans (inbox)", "DossierInbox");
-            AddLabField(body, "Régime TVA par défaut (exonere_261_4_1|normal|franchise_293b)", "RegimeTvaDefaut");
-            AddLabField(body, "Texte des pénalités de retard", "TextePenalitesRetard");
-            AddLabField(body, "Indemnité de recouvrement (€)", "IndemniteEur");
-            AddLabField(body, "Escompte (texte)", "EscompteTexte");
-            AddLabField(body, "Catégorie d'opération par défaut", "CategorieOperationDefaut");
-            AddLabField(body, "Conservation par défaut (années, 10 ou 15 si implantable)", "ConservationAnsDefaut");
-            AddLabField(body, "Confidentialité patient : code | nom", "ConfidentialitePatient");
-            AddLabField(body, "Délai de paiement par défaut (jours)", "JoursPaiementDefaut");
-            AddLabField(body, "Verrouillage de session après (minutes, 0 = jamais)", "SessionLockMinutes");
-            AddLabField(body, "Archivage des travaux livrés depuis (mois)", "ArchiveApresMois");
-            AddLabField(body, "Dossier des sauvegardes (vide = dossier données/backups)", "BackupFolder");
-            AddLabField(body, "Fichiers inbox après import : deplacer | supprimer", "InboxMoveMode");
+            List<Control> rows = new List<Control>();
+            rows.Add(MakeLabField("Raison sociale", "RaisonSociale"));
+            rows.Add(MakeLabField("Forme juridique", "FormeJuridique"));
+            rows.Add(MakeLabField("Capital (si société)", "Capital"));
+            rows.Add(MakeLabField("SIRET", "Siret"));
+            rows.Add(MakeLabField("Adresse", "Adresse"));
+            rows.Add(MakeLabField("Code postal", "CodePostal"));
+            rows.Add(MakeLabField("Ville", "Ville"));
+            rows.Add(MakeLabField("Téléphone", "Telephone"));
+            rows.Add(MakeLabField("Email", "Email"));
+            rows.Add(MakeLabField("N° d'activité ANSM (simple rappel affiché sur la déclaration)", "NumeroAnsm"));
+            rows.Add(MakeLabField("Date de déclaration ANSM (yyyy-mm-dd)", "DateDeclarationAnsm"));
+            rows.Add(MakeLabField("Responsable MDR (identifiant utilisateur)", "ResponsableMdr"));
+            rows.Add(MakeLabField("Dossier de réception des scans (inbox)", "DossierInbox"));
+            rows.Add(MakeLabField("Régime TVA par défaut (exonere_261_4_1|normal|franchise_293b)", "RegimeTvaDefaut"));
+            rows.Add(MakeLabField("Texte des pénalités de retard", "TextePenalitesRetard"));
+            rows.Add(MakeLabField("Indemnité de recouvrement (€)", "IndemniteEur"));
+            rows.Add(MakeLabField("Escompte (texte)", "EscompteTexte"));
+            rows.Add(MakeLabField("Catégorie d'opération par défaut", "CategorieOperationDefaut"));
+            rows.Add(MakeLabField("Conservation par défaut (années, 10 ou 15 si implantable)", "ConservationAnsDefaut"));
+            rows.Add(MakeLabField("Confidentialité patient : code | nom", "ConfidentialitePatient"));
+            rows.Add(MakeLabField("Délai de paiement par défaut (jours)", "JoursPaiementDefaut"));
+            rows.Add(MakeLabField("Verrouillage de session après (minutes, 0 = jamais)", "SessionLockMinutes"));
+            rows.Add(MakeLabField("Archivage des travaux livrés depuis (mois)", "ArchiveApresMois"));
+            rows.Add(MakeLabField("Dossier des sauvegardes (vide = dossier données/backups)", "BackupFolder"));
+            rows.Add(MakeLabField("Fichiers inbox après import : deplacer | supprimer", "InboxMoveMode"));
 
             Label sitesTitle = Ui.Caption("Sites de fabrication (alimentent la déclaration de conformité)", true, 10f);
-            sitesTitle.Dock = DockStyle.Top;
-            sitesTitle.Padding = new Padding(0, 16, 0, 4);
-            body.Controls.Add(sitesTitle);
+            sitesTitle.Padding = new Padding(0, 12, 0, 4);
+            rows.Add(sitesTitle);
             _sitesGrid = new DataGridView();
             UiGrid.Setup(_sitesGrid);
-            _sitesGrid.Dock = DockStyle.Top;
             _sitesGrid.Height = 140;
             _sitesGrid.Columns.Add("n", "Nom");
             _sitesGrid.Columns.Add("a", "Adresse");
@@ -119,17 +112,16 @@ namespace Etabli
             _sitesGrid.AllowUserToDeleteRows = true;
             _sitesGrid.ReadOnly = false;
             _sitesGrid.Columns[2].ReadOnly = false;
-            body.Controls.Add(_sitesGrid);
+            rows.Add(_sitesGrid);
+
+            Ui.Form(body, rows.ToArray());
         }
 
-        private void AddLabField(Panel body, string label, string key)
+        private Panel MakeLabField(string label, string key)
         {
             TextBox box = Ui.Input();
             _lab[key] = box;
-            Panel p = Ui.Field(label, box);
-            p.Dock = DockStyle.Top;
-            p.Height = 64;
-            body.Controls.Add(p);
+            return Ui.Field(label, box);
         }
 
         private void SaveLab()
@@ -205,23 +197,14 @@ namespace Etabli
             _tabs.TabPages.Add(tp);
             _usersGrid = new DataGridView();
             UiGrid.Setup(_usersGrid);
-            _usersGrid.Dock = DockStyle.Fill;
             _usersGrid.Columns.Add("l", "Identifiant");
             _usersGrid.Columns.Add("n", "Nom affiché");
             _usersGrid.Columns.Add("r", "Rôle");
             _usersGrid.Columns.Add("i", "Initiales");
             _usersGrid.Columns.Add("a", "Actif");
-            tp.Controls.Add(_usersGrid);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(8);
-            bar.BackColor = Theme.Bg;
-            tp.Controls.Add(bar);
-            _usersGrid.BringToFront();
-
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(8, 6, 8, 6);
             FlatButton add = FlatButton.PrimaryBtn("Nouvel utilisateur…");
             add.Click += delegate { AddUser(); };
             FlatButton pass = FlatButton.SecondaryBtn("Changer le mot de passe…");
@@ -234,52 +217,79 @@ namespace Etabli
             bar.Controls.Add(pass);
             bar.Controls.Add(deact);
             bar.Controls.Add(mypass);
+            Ui.Stack(tp, _usersGrid, new Control[] { bar }, null);
         }
 
         private void AddUser()
+        {
+            using (Form f = BuildAddUserDialog())
+            {
+                f.ShowDialog(this);
+            }
+            RefreshData();
+        }
+
+        internal Form BuildAddUserDialog()
         {
             Form f = new TvForm();
             f.Text = "Nouvel utilisateur";
             f.FormBorderStyle = FormBorderStyle.FixedDialog;
             f.StartPosition = FormStartPosition.CenterParent;
             f.ShowInTaskbar = false;
-            f.ClientSize = new Size(460, 380);
+            f.MinimizeBox = false;
+            f.MaximizeBox = false;
+            f.BackColor = Theme.Bg;
+            f.ClientSize = new Size(480, 480);
+
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.AutoScroll = true;
+            body.Padding = new Padding(16, 12, 16, 8);
+
             TextBox login = Ui.Input();
-            TextField(f, "Identifiant :", login);
+            login.Name = "settings.user.login";
             TextBox name = Ui.Input();
-            TextField(f, "Nom affiché :", name);
+            name.Name = "settings.user.name";
             ComboBox role = Ui.Combo();
+            role.Name = "settings.user.role";
             role.Items.Add("technicien");
             role.Items.Add("secretariat");
             role.Items.Add("lecture");
             role.Items.Add("gerant");
             role.SelectedIndex = 0;
-            TextField(f, "Rôle :", role);
             TextBox initials = Ui.Input();
-            TextField(f, "Initiales :", initials);
+            initials.Name = "settings.user.initials";
             TextBox p1 = Ui.Input();
+            p1.Name = "settings.user.pass1";
             p1.UseSystemPasswordChar = true;
-            TextField(f, "Mot de passe :", p1);
             TextBox p2 = Ui.Input();
+            p2.Name = "settings.user.pass2";
             p2.UseSystemPasswordChar = true;
-            TextField(f, "Confirmation :", p2);
             Label strength = Ui.Muted("");
-            strength.Dock = DockStyle.Top;
-            strength.Height = 24;
-            f.Controls.Add(strength);
+            strength.Name = "settings.user.strength";
             p1.TextChanged += delegate
             {
                 string issue = Store.PasswordIssue(p1.Text);
-                strength.Text = issue.Length == 0 ? "Robustesse suffisante." : issue;
+                strength.Text = issue.Length == 0 ? "Robustesse : suffisante." : issue;
                 strength.ForeColor = issue.Length == 0 ? Theme.Ok : Theme.Danger;
             };
+            Ui.Form(body,
+                Ui.Field("Identifiant :", login),
+                Ui.Field("Nom affiché :", name),
+                Ui.Field("Rôle :", role),
+                Ui.Field("Initiales :", initials),
+                Ui.Field("Mot de passe :", p1),
+                Ui.Field("Confirmation :", p2),
+                strength);
+
             FlowLayoutPanel row = new FlowLayoutPanel();
             row.Dock = DockStyle.Bottom;
-            row.Height = 46;
+            row.Height = 50;
             row.FlowDirection = FlowDirection.RightToLeft;
-            row.Padding = new Padding(8);
-            f.Controls.Add(row);
+            row.Padding = new Padding(10, 8, 10, 8);
+            row.BackColor = Theme.Bg;
             FlatButton ok = FlatButton.PrimaryBtn("Créer");
+            ok.Name = "settings.user.ok";
             ok.Click += delegate
             {
                 try
@@ -293,21 +303,14 @@ namespace Etabli
                 catch (Exception ex) { Ui.NotifyError(ex.Message); }
             };
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
+            cancel.Name = "settings.user.cancel";
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
             row.Controls.Add(ok);
             row.Controls.Add(cancel);
-            f.ShowDialog(this);
-            RefreshData();
-        }
-
-        private static void TextField(Form f, string label, Control c)
-        {
-            Label l = Ui.Muted(label);
-            l.Dock = DockStyle.Top;
-            l.Padding = new Padding(8, 6, 8, 2);
-            f.Controls.Add(l);
-            c.Dock = DockStyle.Top;
-            f.Controls.Add(c);
+            Ui.Stack(f, body, null, new Control[] { row });
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            return f;
         }
 
         private void ChangePassword()
@@ -376,24 +379,16 @@ namespace Etabli
             TabPage tp = new TabPage("Sauvegardes");
             _tabs.TabPages.Add(tp);
             _backupsGrid = new DataGridView();
+            _backupsGrid.Name = "settings.backups.grid";
             UiGrid.Setup(_backupsGrid);
-            _backupsGrid.Dock = DockStyle.Fill;
             _backupsGrid.Columns.Add("n", "Fichier");
             _backupsGrid.Columns.Add("k", "Type");
             _backupsGrid.Columns.Add("d", "Date");
             _backupsGrid.Columns.Add("s", "Taille");
-            tp.Controls.Add(_backupsGrid);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.Padding = new Padding(8);
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.BackColor = Theme.Bg;
-            tp.Controls.Add(bar);
-            _backupsGrid.BringToFront();
-
+            FlowLayoutPanel bar = Ui.Toolbar();
             FlatButton create = FlatButton.PrimaryBtn("Sauvegarder maintenant");
+            create.Name = "settings.backup.now";
             create.Click += delegate
             {
                 try
@@ -404,17 +399,20 @@ namespace Etabli
                 catch (Exception ex) { Ui.NotifyError(ex.Message); }
                 RefreshData();
             };
-            FlatButton restore = FlatButton.SecondaryBtn("Restaurer la sélection…");
-            restore.Click += delegate { RestoreSelected(); };
+            _restoreBtn = FlatButton.SecondaryBtn("Restaurer la sélection…");
+            _restoreBtn.Name = "settings.backup.restore";
+            _restoreBtn.Click += delegate { RestoreSelected(); };
             bar.Controls.Add(create);
-            bar.Controls.Add(restore);
+            bar.Controls.Add(_restoreBtn);
 
-            Label hint = Ui.Muted("Rotation 7 quotidennes / 4 hebdo / 12 mensuelles. Les sauvegardes sont chiffrées (conteneur + fichiers + archives).");
-            hint.Dock = DockStyle.Bottom;
-            hint.Height = 24;
-            hint.Padding = new Padding(8, 4, 0, 0);
-            tp.Controls.Add(hint);
+            Label hint = Ui.Muted("Rotation 7 quotidiennes / 4 hebdo / 12 mensuelles. Les sauvegardes sont chiffrées (conteneur + fichiers + archives).");
+            hint.AutoSize = true;
+            hint.Padding = new Padding(8, 4, 8, 6);
+            Ui.Stack(tp, _backupsGrid, new Control[] { bar }, new Control[] { hint });
         }
+
+        private FlatButton _restoreBtn;
+        private ToolTip _restoreTip = new ToolTip();
 
         private string BackupFolder()
         {
@@ -425,6 +423,8 @@ namespace Etabli
 
         private void RestoreSelected()
         {
+            string why;
+            if (!BackupEngine.CanRestore(out why)) { Ui.NotifyError(why); return; }
             if (_backupsGrid.CurrentRow == null) { Ui.NotifyError("Sélectionnez une sauvegarde."); return; }
             BackupInfo b = _backupList[_backupsGrid.CurrentRow.Index];
             if (!Ui.ConfirmTyped(this, "Restaurer la sauvegarde ?",
@@ -433,12 +433,13 @@ namespace Etabli
             try
             {
                 BackupEngine.Restore(b.Path);
-                Ui.Notify("Restauration terminée. Redémarrez Établi pour recharger les données.");
+                Ui.Notify("Restauration terminée : les données ont été rechargées.");
             }
             catch (Exception ex)
             {
                 Ui.NotifyError(ex.Message);
             }
+            RefreshData();
         }
 
         // ---------------- licence ----------------
@@ -454,34 +455,25 @@ namespace Etabli
             tp.Controls.Add(body);
 
             Label status = Ui.Caption("", true, 12f);
-            status.Dock = DockStyle.Top;
-            status.Height = 60;
+            status.AutoSize = true;
             status.Name = "licStatus";
-            body.Controls.Add(status);
 
             Label price = Ui.Muted("Tarif : " + AppInfo.PriceText + ". Essai complet 14 jours sans carte bancaire. " +
                 "Après l'essai et la période de courtoisie, le logiciel passe en lecture seule : vos données et vos exports restent toujours accessibles.");
-            price.Dock = DockStyle.Top;
-            price.Height = 60;
-            body.Controls.Add(price);
+            price.AutoSize = true;
 
             Label installLbl = Ui.Muted("Collez ici le contenu du fichier de licence fourni par l'éditeur :");
-            installLbl.Dock = DockStyle.Top;
-            installLbl.Padding = new Padding(0, 12, 0, 4);
-            body.Controls.Add(installLbl);
+            installLbl.AutoSize = true;
+            installLbl.Padding = new Padding(0, 8, 0, 2);
+
             TextBox lic = new TextBox();
+            lic.Name = "settings.license.input";
             lic.Multiline = true;
-            lic.Dock = DockStyle.Top;
             lic.Height = 120;
             lic.Font = new Font("Consolas", 9.5f);
-            body.Controls.Add(lic);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(0, 8, 0, 0);
-            body.Controls.Add(bar);
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(0, 6, 0, 0);
             FlatButton fromFile = FlatButton.SecondaryBtn("Ouvrir un fichier de licence…");
             fromFile.Click += delegate
             {
@@ -514,6 +506,8 @@ namespace Etabli
             bar.Controls.Add(install);
             bar.Controls.Add(fromFile);
             bar.Controls.Add(buy);
+
+            Ui.Form(body, status, price, installLbl, lic, bar);
         }
 
         // ---------------- audit ----------------
@@ -523,29 +517,21 @@ namespace Etabli
             TabPage tp = new TabPage("Journal d'audit");
             _tabs.TabPages.Add(tp);
             _auditGrid = new DataGridView();
+            _auditGrid.Name = "settings.audit.grid";
             UiGrid.Setup(_auditGrid);
-            _auditGrid.Dock = DockStyle.Fill;
             _auditGrid.Columns.Add("d", "Date");
             _auditGrid.Columns.Add("u", "Utilisateur");
             _auditGrid.Columns.Add("a", "Action");
             _auditGrid.Columns.Add("c", "Cible");
             _auditGrid.Columns.Add("x", "Détail");
             _auditGrid.Columns.Add("h", "Hash");
-            tp.Controls.Add(_auditGrid);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.Padding = new Padding(8);
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.BackColor = Theme.Bg;
-            tp.Controls.Add(bar);
-            _auditGrid.BringToFront();
-
+            FlowLayoutPanel bar = Ui.Toolbar();
             Label l = Ui.Muted("Filtre :");
-            l.Height = 28; l.Width = 48; l.TextAlign = ContentAlignment.MiddleRight;
+            l.AutoSize = true;
+            l.Margin = new Padding(0, 8, 4, 0);
             _auditFilter = Ui.Input();
-            _auditFilter.Width = 260;
+            _auditFilter.Width = 240;
             _auditFilter.TextChanged += delegate { FillAudit(); };
             FlatButton verify = FlatButton.SecondaryBtn("Vérifier la chaîne");
             verify.Click += delegate
@@ -560,6 +546,8 @@ namespace Etabli
             bar.Controls.Add(_auditFilter);
             bar.Controls.Add(verify);
             bar.Controls.Add(export);
+
+            Ui.Stack(tp, _auditGrid, new Control[] { bar }, null);
         }
 
         private void FillAudit()
@@ -615,24 +603,13 @@ namespace Etabli
                 "durée de conservation MDR d'un de ses travaux n'est pas écoulée (l'obligation légale prime). " +
                 "Ce logiciel n'héberge aucune donnée de santé à distance : tout reste sur vos postes et sauvegardes. " +
                 "À valider avec votre conseil juridique ou votre fédération (UNPPD).");
-            intro.Dock = DockStyle.Top;
-            intro.Height = 90;
-            body.Controls.Add(intro);
+            intro.AutoSize = true;
 
-            Label pl = Ui.Muted("Code ou nom du patient :");
-            pl.Dock = DockStyle.Top;
-            pl.Padding = new Padding(0, 12, 0, 4);
-            body.Controls.Add(pl);
             TextBox patient = Ui.Input();
-            patient.Dock = DockStyle.Top;
-            body.Controls.Add(patient);
+            patient.Name = "settings.rgpd.patient";
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(0, 8, 0, 0);
-            body.Controls.Add(bar);
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(0, 6, 0, 0);
             FlatButton export = FlatButton.PrimaryBtn("Exporter le dossier du patient (CSV + pièces déchiffrées)…");
             export.Click += delegate { ExportPatientDossier(patient.Text.Trim()); };
             FlatButton anonym = FlatButton.DangerBtn("Anonymiser le patient…");
@@ -640,8 +617,9 @@ namespace Etabli
             bar.Controls.Add(export);
             bar.Controls.Add(anonym);
 
+            FlowLayoutPanel purgeBar = Ui.Toolbar();
+            purgeBar.Padding = new Padding(0, 8, 0, 0);
             FlatButton purge = FlatButton.SecondaryBtn("Purger les données MDR arrivées à échéance…");
-            purge.Dock = DockStyle.Top;
             purge.Click += delegate
             {
                 if (!Ui.ConfirmTyped(this, "Purger les données expirées ?",
@@ -654,7 +632,9 @@ namespace Etabli
                 }
                 catch (Exception ex) { Ui.NotifyError(ex.Message); }
             };
-            body.Controls.Add(purge);
+            purgeBar.Controls.Add(purge);
+
+            Ui.Form(body, intro, Ui.Field("Code ou nom du patient :", patient), bar, purgeBar);
         }
 
         private void ExportPatientDossier(string term)
@@ -713,31 +693,20 @@ namespace Etabli
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(24);
+            body.AutoScroll = true;
             tp.Controls.Add(body);
 
             Label intro = Ui.Muted("Clôture annuelle : les travaux livrés depuis plus de " + Store.Data.Settings.ArchiveApresMois +
                 " mois et facturés sont déplacés vers archive-AAAA.etdb (chiffré, lecture seule). " +
                 "Ils restent consultables et imprimables, la recherche et les rappels de lots les couvrent toujours. " +
                 "Opération atomique : en cas d'interruption rien ne change.");
-            intro.Dock = DockStyle.Top;
-            intro.Height = 80;
-            body.Controls.Add(intro);
+            intro.AutoSize = true;
 
-            Label yl = Ui.Muted("Année à archiver (les travaux livrés cette année-là) :");
-            yl.Dock = DockStyle.Top;
-            yl.Padding = new Padding(0, 12, 0, 4);
-            body.Controls.Add(yl);
             TextBox year = Ui.Input();
             year.Text = (Clock.Now().Year - 1).ToString();
-            year.Dock = DockStyle.Top;
-            body.Controls.Add(year);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(0, 8, 0, 0);
-            body.Controls.Add(bar);
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(0, 6, 0, 0);
             FlatButton dry = FlatButton.SecondaryBtn("Simuler (rien n'écrit)");
             dry.Click += delegate
             {
@@ -763,6 +732,8 @@ namespace Etabli
             };
             bar.Controls.Add(dry);
             bar.Controls.Add(run);
+
+            Ui.Form(body, intro, Ui.Field("Année à archiver (les travaux livrés cette année-là) :", year), bar);
         }
 
         // ---------------- import de reprise ----------------
@@ -774,13 +745,12 @@ namespace Etabli
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(20);
+            body.AutoScroll = true;
             tp.Controls.Add(body);
 
             Label intro = Ui.Muted("Import CSV (séparateur ; ou ,, UTF-8 ou ANSI, décimales à la virgule). " +
                 "Aperçu sans écriture d'abord : aucune ligne en erreur, sinon rien n'est importé (tout-ou-rien).");
-            intro.Dock = DockStyle.Top;
-            intro.Height = 50;
-            body.Controls.Add(intro);
+            intro.AutoSize = true;
 
             ComboBox kind = Ui.Combo();
             kind.Items.Add("clients");
@@ -789,11 +759,13 @@ namespace Etabli
             kind.Items.Add("materiaux");
             kind.Items.Add("lots");
             kind.SelectedIndex = 0;
-            kind.Dock = DockStyle.Top;
-            body.Controls.Add(kind);
 
+            Label chosenLbl = Ui.Muted("Aucun fichier sélectionné.");
+            chosenLbl.AutoSize = true;
+
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(0, 6, 0, 0);
             FlatButton pick = FlatButton.SecondaryBtn("Choisir un fichier CSV…");
-            pick.Dock = DockStyle.Top;
             TextBox preview = new TextBox();
             pick.Click += delegate
             {
@@ -805,14 +777,13 @@ namespace Etabli
                     {
                         preview.Tag = Store.ReadTextSmart(d.FileName);
                         preview.Text = d.FileName;
+                        chosenLbl.Text = "Fichier : " + Path.GetFileName(d.FileName);
                     }
                     catch (Exception ex) { Ui.NotifyError(ex.Message); }
                 }
             };
-            body.Controls.Add(pick);
 
             FlatButton run = FlatButton.PrimaryBtn("Aperçu / Importer…");
-            run.Dock = DockStyle.Top;
             run.Click += delegate
             {
                 string text = preview.Tag as string;
@@ -832,7 +803,10 @@ namespace Etabli
                 }
                 catch (Exception ex) { Ui.NotifyError(ex.Message); }
             };
-            body.Controls.Add(run);
+            bar.Controls.Add(pick);
+            bar.Controls.Add(run);
+
+            Ui.Form(body, intro, Ui.Field("Type de données à importer :", kind), chosenLbl, bar);
         }
 
         // ---------------- pointage atelier ----------------
@@ -850,26 +824,19 @@ namespace Etabli
             Label intro = Ui.Muted("Pointage atelier (postes légers) : chaque technicien reçoit un PIN à 4 chiffres. " +
                 "Le fichier de jumelage atelier.etpair est importé une fois sur le poste d'atelier (Etabli.exe --atelier). " +
                 "Les pointages sont validés puis appliqués ici toutes les 30 s.");
-            intro.Dock = DockStyle.Top;
-            intro.Height = 70;
-            body.Controls.Add(intro);
+            intro.AutoSize = true;
 
             _atelierGrid = new DataGridView();
+            _atelierGrid.Name = "settings.atelier.grid";
             UiGrid.Setup(_atelierGrid);
-            _atelierGrid.Dock = DockStyle.Top;
             _atelierGrid.Height = 180;
             _atelierGrid.Columns.Add("u", "Utilisateur");
             _atelierGrid.Columns.Add("i", "Initiales");
             _atelierGrid.Columns.Add("p", "PIN défini");
             _atelierGrid.Columns.Add("a", "Actif");
-            body.Controls.Add(_atelierGrid);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(0, 8, 0, 0);
-            body.Controls.Add(bar);
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(0, 6, 0, 0);
             FlatButton setPin = FlatButton.SecondaryBtn("Définir le PIN du technicien sélectionné…");
             setPin.Click += delegate
             {
@@ -902,6 +869,8 @@ namespace Etabli
             FlatButton export = FlatButton.PrimaryBtn("Exporter le fichier de jumelage…");
             export.Click += delegate
             {
+                try { Store.EnsureCan("settings.write"); }
+                catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
                 string p1 = WorkForm.PromptText(this, "Jumelage", "Phrase de protection du fichier (8 caractères minimum) :");
                 if (p1 == null || p1.Trim().Length < 8) { Ui.NotifyError("Phrase trop courte."); return; }
                 string p2 = WorkForm.PromptText(this, "Jumelage", "Confirmez la phrase :");
@@ -925,6 +894,8 @@ namespace Etabli
             bar.Controls.Add(setPin);
             bar.Controls.Add(revoke);
             bar.Controls.Add(export);
+
+            Ui.Form(body, intro, _atelierGrid, bar);
         }
 
         private DataGridView _atelierGrid;
@@ -945,12 +916,11 @@ namespace Etabli
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(24);
+            body.AutoScroll = true;
             tp.Controls.Add(body);
 
             Label name = Ui.Caption(AppInfo.ProductName + " " + AppInfo.Version, true, 15f);
-            name.Dock = DockStyle.Top;
-            name.Height = 40;
-            body.Controls.Add(name);
+            name.AutoSize = true;
 
             Label agpl = Ui.Muted("Logiciel libre sous licence AGPL-3.0 (voir le fichier LICENSE). " +
                 "Le code source complet est disponible selon les termes de cette licence.\r\n" +
@@ -959,13 +929,12 @@ namespace Etabli
                 "aide à la conformité MDR (déclaration de conformité Annexe XIII), livraisons, facturation, échange signé avec les cabinets.\r\n\r\n" +
                 "Ce logiciel ne traite aucune donnée de sécurité sociale et ne fournit aucune fonction d'analyse médicale. " +
                 "Les mentions légales et la liste exacte de ce qu'il ne fait pas figurent dans la documentation (docs/).");
-            agpl.Dock = DockStyle.Top;
-            agpl.Height = 160;
+            agpl.AutoSize = true;
             agpl.ForeColor = Theme.Text;
-            body.Controls.Add(agpl);
 
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(0, 6, 0, 0);
             FlatButton logBtn = FlatButton.SecondaryBtn("Ouvrir le journal des plantages");
-            logBtn.Dock = DockStyle.Top;
             logBtn.Click += delegate
             {
                 try
@@ -976,7 +945,9 @@ namespace Etabli
                 }
                 catch (Exception ex) { Ui.NotifyError(ex.Message); }
             };
-            body.Controls.Add(logBtn);
+            bar.Controls.Add(logBtn);
+
+            Ui.Form(body, name, agpl, bar);
         }
 
         // ---------------- rafraichissement ----------------
@@ -1037,25 +1008,20 @@ namespace Etabli
                 }
             }
             catch { }
-
-            foreach (Control c in _tabs.TabPages)
+            if (_restoreBtn != null)
             {
-                TabPage tp = (TabPage)c;
-                if (tp.Text == "Licence")
-                {
-                    foreach (Control cc in tp.Controls)
-                    {
-                        foreach (Control c3 in cc.Controls)
-                        {
-                            if (c3.Name == "licStatus")
-                            {
-                                Label l = (Label)c3;
-                                l.Text = "Licence : " + LicenseState.StatusText();
-                                l.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
-                            }
-                        }
-                    }
-                }
+                string whyRestore;
+                bool canRestore = BackupEngine.CanRestore(out whyRestore);
+                _restoreBtn.Enabled = canRestore;
+                _restoreTip.SetToolTip(_restoreBtn, canRestore ? "Restaurer la sauvegarde sélectionnée" : whyRestore);
+            }
+
+            Control[] found = _tabs.Controls.Find("licStatus", true);
+            if (found.Length > 0 && found[0] is Label)
+            {
+                Label l = (Label)found[0];
+                l.Text = "Licence : " + LicenseState.StatusText();
+                l.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
             }
 
             _atelierUsers = new List<User>();

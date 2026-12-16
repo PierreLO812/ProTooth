@@ -21,6 +21,8 @@ namespace Etabli
         private DataGridView _grid;
         private DataGridView _linesGrid;
         private TextBox _scan;
+        private ComboBox _filterCombo;
+        private Label _countLabel;
         private ComboBox _clientCombo;
         private CheckedListBox _readyList;
         private Label _selLabel;
@@ -48,50 +50,64 @@ namespace Etabli
             BackColor = Theme.Bg;
             Font = new Font("Segoe UI", 9.5f);
 
-            // ---- barre de scan (n° de travail ou n° de BL) ----
-            Panel top = new Panel();
-            top.Dock = DockStyle.Top;
-            top.Height = 46;
-            top.Padding = new Padding(12, 10, 12, 4);
-            _scan = Ui.Input();
-            _scan.Dock = DockStyle.Fill;
-            _scan.KeyDown += ScanKey;
-            top.Controls.Add(_scan);
+            // ---- barre de scan + filtre BL (U11) ----
+            FlowLayoutPanel top = Ui.Toolbar();
+            top.Padding = new Padding(12, 8, 12, 6);
             Label scanLbl = Ui.Muted("Scan / n° :");
-            scanLbl.Dock = DockStyle.Left;
-            scanLbl.Width = 96;
-            scanLbl.Padding = new Padding(0, 6, 8, 0);
+            scanLbl.Margin = new Padding(0, 7, 6, 4);
+            _scan = Ui.Input();
+            _scan.Name = "delivery.scan";
+            _scan.Width = 220;
+            _scan.Margin = new Padding(0, 3, 14, 3);
+            _scan.KeyDown += ScanKey;
+            Label filterLbl = Ui.Muted("Afficher :");
+            filterLbl.Margin = new Padding(0, 7, 6, 4);
+            _filterCombo = Ui.Combo();
+            _filterCombo.Name = "delivery.filter";
+            _filterCombo.Width = 140;
+            _filterCombo.Margin = new Padding(0, 3, 12, 3);
+            _filterCombo.Items.Add("Tous");
+            _filterCombo.Items.Add("À livrer");
+            _filterCombo.Items.Add("Livrés");
+            _filterCombo.SelectedIndex = 0;
+            _filterCombo.SelectedIndexChanged += delegate { RefreshData(); };
+            _countLabel = Ui.Muted("");
+            _countLabel.Name = "delivery.count";
+            _countLabel.Margin = new Padding(0, 7, 0, 4);
             top.Controls.Add(scanLbl);
+            top.Controls.Add(_scan);
+            top.Controls.Add(filterLbl);
+            top.Controls.Add(_filterCombo);
+            top.Controls.Add(_countLabel);
 
             // ---- deux colonnes ----
             TableLayoutPanel cols = new TableLayoutPanel();
             cols.Dock = DockStyle.Fill;
             cols.ColumnCount = 2;
             cols.RowCount = 1;
-            cols.Padding = new Padding(12, 8, 12, 12);
+            cols.Padding = new Padding(12, 6, 12, 12);
             cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
             cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
-            Controls.Add(cols);
 
-            // ================= colonne gauche : BL à livrer =================
+            // ================= colonne gauche : BL =================
             Panel left = new Panel();
             left.Dock = DockStyle.Fill;
             left.Padding = new Padding(0, 0, 8, 0);
             cols.Controls.Add(left, 0, 0);
 
             _grid = NewGrid();
+            _grid.Name = "delivery.grid";
             _grid.Columns.Add("Numero", "N° BL");
             _grid.Columns.Add("Client", "Cabinet");
             _grid.Columns.Add("Date", "Date");
             _grid.Columns.Add("Mode", "Mode");
+            _grid.Columns.Add("Statut", "Statut");
             _grid.Columns.Add("Count", "Travaux");
             _grid.Columns.Add("Total", "Total HT");
-            _grid.Dock = DockStyle.Fill;
+            _grid.Columns["Numero"].MinimumWidth = 105;
             _grid.SelectionChanged += delegate { OnBonSelected(); };
-            left.Controls.Add(_grid);
 
             Panel linesCard = Ui.Card();
-            linesCard.Dock = DockStyle.Bottom;
             linesCard.Height = 180;
             linesCard.Padding = new Padding(8, 8, 8, 8);
             _linesGrid = NewGrid();
@@ -100,52 +116,66 @@ namespace Etabli
             _linesGrid.Columns.Add("Libelle", "Désignation");
             _linesGrid.Columns.Add("Prix", "Prix HT");
             linesCard.Controls.Add(_linesGrid);
-            left.Controls.Add(linesCard);
+            Ui.Stack(left, _grid, null, new Control[] { linesCard });
 
-            // ================= colonne droite : actions =================
+            // ================= colonne droite : actions (scrollable) =================
+            Panel rightScroll = new Panel();
+            rightScroll.Dock = DockStyle.Fill;
+            rightScroll.AutoScroll = true;
+            rightScroll.Padding = new Padding(8, 0, 4, 0);
+            cols.Controls.Add(rightScroll, 1, 0);
+
             TableLayoutPanel right = new TableLayoutPanel();
-            right.Dock = DockStyle.Fill;
+            right.Dock = DockStyle.Top;
+            right.AutoSize = true;
+            right.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             right.ColumnCount = 1;
-            right.RowCount = 3;
-            right.Padding = new Padding(8, 0, 0, 0);
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 42F));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 36F));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 22F));
-            cols.Controls.Add(right, 1, 0);
+            right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
             // ---- carte : nouveau bon de livraison ----
             Panel cardCreate = Ui.Card();
-            cardCreate.Dock = DockStyle.Fill;
+            cardCreate.Dock = DockStyle.Top;
+            cardCreate.AutoSize = true;
+            cardCreate.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             cardCreate.Padding = new Padding(12, 10, 12, 10);
+            cardCreate.Margin = new Padding(0, 0, 0, 10);
+            Label tCreate = Ui.Caption("Nouveau bon de livraison", true, 9.5f);
+            _clientCombo = Ui.Combo();
+            _clientCombo.SelectedIndexChanged += delegate { RefreshReadyList(); };
             _readyList = new CheckedListBox();
-            _readyList.Dock = DockStyle.Fill;
+            _readyList.Height = 96;
             _readyList.CheckOnClick = true;
             _readyList.BorderStyle = BorderStyle.FixedSingle;
             _readyList.Font = new Font("Segoe UI", 9f);
             _createBtn = FlatButton.PrimaryBtn("Créer le BL");
-            _createBtn.Dock = DockStyle.Bottom;
-            _createBtn.Height = 30;
+            _createBtn.Name = "delivery.create";
             _createBtn.Click += delegate { CreateBon(); };
-            _clientCombo = Ui.Combo();
-            _clientCombo.Dock = DockStyle.Top;
-            _clientCombo.SelectedIndexChanged += delegate { RefreshReadyList(); };
-            cardCreate.Controls.Add(_readyList);
-            cardCreate.Controls.Add(_createBtn);
-            Panel clientField = Ui.Field("Cabinet (travaux prêts à livrer) :", _clientCombo);
-            clientField.Dock = DockStyle.Top;
-            cardCreate.Controls.Add(clientField);
-            AddTitle(cardCreate, "Nouveau bon de livraison");
+            FlowLayoutPanel createBtns = Ui.Toolbar();
+            createBtns.BackColor = Theme.Panel;
+            createBtns.Padding = new Padding(0, 4, 0, 0);
+            createBtns.Controls.Add(_createBtn);
+            Ui.Form(cardCreate,
+                tCreate,
+                Ui.Field("Cabinet (travaux prêts à livrer) :", _clientCombo),
+                _readyList,
+                createBtns);
+            right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.Controls.Add(cardCreate, 0, 0);
 
             // ---- carte : livraison du BL sélectionné ----
             Panel cardMode = Ui.Card();
-            cardMode.Dock = DockStyle.Fill;
+            cardMode.Dock = DockStyle.Top;
+            cardMode.AutoSize = true;
+            cardMode.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             cardMode.Padding = new Padding(12, 10, 12, 10);
+            cardMode.Margin = new Padding(0, 0, 0, 10);
+            Label tMode = Ui.Caption("Livraison du bon sélectionné", true, 9.5f);
+            _selLabel = Ui.Muted("Aucun bon sélectionné.");
             TableLayoutPanel fields = new TableLayoutPanel();
-            fields.Dock = DockStyle.Fill;
+            fields.AutoSize = true;
+            fields.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             fields.ColumnCount = 2;
             fields.RowCount = 3;
-            fields.AutoScroll = false;
             for (int i = 0; i < 3; i++) fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -153,73 +183,73 @@ namespace Etabli
             foreach (string m in ModeLabels) _modeCombo.Items.Add(m);
             if (_modeCombo.Items.Count > 0) _modeCombo.SelectedIndex = 0;
             _tourneeCombo = Ui.Combo();
-            fields.Controls.Add(Ui.Field("Mode :", _modeCombo), 0, 0);
-            fields.Controls.Add(Ui.Field("Tournée :", _tourneeCombo), 1, 0);
+            Panel fMode = Ui.Field("Mode :", _modeCombo); fMode.Margin = new Padding(0, 0, 6, 4);
+            Panel fTour = Ui.Field("Tournée :", _tourneeCombo); fTour.Margin = new Padding(6, 0, 0, 4);
+            fields.Controls.Add(fMode, 0, 0);
+            fields.Controls.Add(fTour, 1, 0);
             _transporteur = Ui.Input();
             _suivi = Ui.Input();
-            fields.Controls.Add(Ui.Field("Transporteur :", _transporteur), 0, 1);
-            fields.Controls.Add(Ui.Field("N° de suivi :", _suivi), 1, 1);
+            Panel fTrans = Ui.Field("Transporteur :", _transporteur); fTrans.Margin = new Padding(0, 0, 6, 4);
+            Panel fSuivi = Ui.Field("N° de suivi :", _suivi); fSuivi.Margin = new Padding(6, 0, 0, 4);
+            fields.Controls.Add(fTrans, 0, 1);
+            fields.Controls.Add(fSuivi, 1, 1);
             _remisA = Ui.Input();
-            fields.Controls.Add(Ui.Field("Remis à :", _remisA), 0, 2);
-            cardMode.Controls.Add(fields);
+            Panel fRemis = Ui.Field("Remis à :", _remisA); fRemis.Margin = new Padding(0, 0, 6, 4);
+            fields.Controls.Add(fRemis, 0, 2);
 
-            FlowLayoutPanel modeBtns = new FlowLayoutPanel();
-            modeBtns.Dock = DockStyle.Bottom;
-            modeBtns.Height = 44;
-            modeBtns.Padding = new Padding(0, 8, 0, 0);
+            FlowLayoutPanel modeBtns = Ui.Toolbar();
+            modeBtns.BackColor = Theme.Panel;
+            modeBtns.Padding = new Padding(0, 4, 0, 0);
             _applyBtn = FlatButton.SecondaryBtn("Appliquer le mode");
             _applyBtn.Click += delegate { ApplyMode(); };
             _deliverBtn = FlatButton.PrimaryBtn("Livrer");
+            _deliverBtn.Name = "delivery.deliver";
             _deliverBtn.Click += delegate { Deliver(); };
             _printBtn = FlatButton.GhostBtn("Imprimer le BL");
             _printBtn.Click += delegate { PrintBon(); };
             modeBtns.Controls.Add(_applyBtn);
             modeBtns.Controls.Add(_deliverBtn);
             modeBtns.Controls.Add(_printBtn);
-            cardMode.Controls.Add(modeBtns);
-            _selLabel = Ui.Muted("Aucun bon sélectionné.");
-            _selLabel.Dock = DockStyle.Top;
-            _selLabel.Padding = new Padding(0, 0, 0, 4);
-            cardMode.Controls.Add(_selLabel);
-            AddTitle(cardMode, "Livraison du bon sélectionné");
+            Ui.Form(cardMode, tMode, _selLabel, fields, modeBtns);
+            right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.Controls.Add(cardMode, 0, 1);
 
             // ---- carte : tournée du jour ----
             Panel cardTour = Ui.Card();
-            cardTour.Dock = DockStyle.Fill;
+            cardTour.Dock = DockStyle.Top;
+            cardTour.AutoSize = true;
+            cardTour.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             cardTour.Padding = new Padding(12, 10, 12, 10);
-            _tourInfo = Ui.Muted("");
-            _tourInfo.Dock = DockStyle.Fill;
-            _tourInfo.Padding = new Padding(0, 6, 0, 0);
-            cardTour.Controls.Add(_tourInfo);
-            FlowLayoutPanel tourBtns = new FlowLayoutPanel();
-            tourBtns.Dock = DockStyle.Bottom;
-            tourBtns.Height = 40;
-            tourBtns.Padding = new Padding(0, 8, 0, 0);
-            _routeBtn = FlatButton.SecondaryBtn("Feuille de route (PDF)");
-            _routeBtn.Click += delegate { PrintRoute(); };
-            tourBtns.Controls.Add(_routeBtn);
-            cardTour.Controls.Add(tourBtns);
+            Label tTour = Ui.Caption("Tournée du jour", true, 9.5f);
             TableLayoutPanel tourFields = new TableLayoutPanel();
-            tourFields.Dock = DockStyle.Top;
+            tourFields.AutoSize = true;
+            tourFields.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             tourFields.ColumnCount = 2;
             tourFields.RowCount = 1;
+            tourFields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             tourFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
             tourFields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
             _tourCombo = Ui.Combo();
             _tourDate = Ui.DatePick();
             _tourDate.ValueChanged += delegate { RefreshTourInfo(); };
-            tourFields.Controls.Add(Ui.Field("Tournée :", _tourCombo), 0, 0);
-            tourFields.Controls.Add(Ui.Field("Jour :", _tourDate), 1, 0);
-            cardTour.Controls.Add(tourFields);
+            Panel ft1 = Ui.Field("Tournée :", _tourCombo); ft1.Margin = new Padding(0, 0, 6, 4);
+            Panel ft2 = Ui.Field("Jour :", _tourDate); ft2.Margin = new Padding(6, 0, 0, 4);
+            tourFields.Controls.Add(ft1, 0, 0);
+            tourFields.Controls.Add(ft2, 1, 0);
             _tourCombo.SelectedIndexChanged += delegate { RefreshTourInfo(); };
-            AddTitle(cardTour, "Tournée du jour");
+            _tourInfo = Ui.Muted("");
+            FlowLayoutPanel tourBtns = Ui.Toolbar();
+            tourBtns.BackColor = Theme.Panel;
+            tourBtns.Padding = new Padding(0, 4, 0, 0);
+            _routeBtn = FlatButton.SecondaryBtn("Feuille de route (PDF)");
+            _routeBtn.Click += delegate { PrintRoute(); };
+            tourBtns.Controls.Add(_routeBtn);
+            Ui.Form(cardTour, tTour, tourFields, _tourInfo, tourBtns);
+            right.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             right.Controls.Add(cardTour, 0, 2);
 
-            // Fill d'abord (le docking s'applique en ordre inverse d'ajout),
-            // puis la barre de scan au-dessus.
-            Controls.Add(cols);
-            Controls.Add(top);
+            rightScroll.Controls.Add(right);
+            Ui.Stack(this, cols, new Control[] { top }, null);
 
             RefreshData();
         }
@@ -228,14 +258,23 @@ namespace Etabli
         public void RefreshData()
         {
             _grid.Rows.Clear();
-            foreach (BonLivraison bl in Store.UndeliveredBons())
+            int mode = _filterCombo != null ? _filterCombo.SelectedIndex : 0;
+            int totalBons = 0, pendingBons = 0, deliveredBons = 0;
+            foreach (BonLivraison bl in Store.Data.Bons
+                .OrderByDescending(x => x.Date).ThenByDescending(x => x.Numero))
             {
+                totalBons++;
+                if (bl.Livre) deliveredBons++; else pendingBons++;
+                if (mode == 1 && bl.Livre) continue;
+                if (mode == 2 && !bl.Livre) continue;
                 long total = 0;
                 foreach (BonLigne l in bl.Lignes) total += l.PrixHtCents;
                 int i = _grid.Rows.Add(bl.Numero, Store.ClientName(bl.ClientId), FmtDate(bl.Date),
-                    ModeLabel(bl.Mode), bl.Lignes.Count, Eur(total));
+                    ModeLabel(bl.Mode), bl.Livre ? "Livré" : "À livrer", bl.Lignes.Count, Eur(total));
                 _grid.Rows[i].Tag = bl;
             }
+            if (_countLabel != null)
+                _countLabel.Text = totalBons + " bon(s) — " + pendingBons + " à livrer, " + deliveredBons + " livré(s)";
             if (_grid.Rows.Count > 0) _grid.Rows[0].Selected = true;
             else { _sel = null; OnBonSelected(); }
             FillClientCombo();
@@ -244,8 +283,8 @@ namespace Etabli
             RefreshTourInfo();
             bool can = Store.Can("delivery.write");
             _createBtn.Enabled = can;
-            _applyBtn.Enabled = can;
-            _deliverBtn.Enabled = can;
+            _applyBtn.Enabled = can && (_sel == null || !_sel.Livre);
+            _deliverBtn.Enabled = can && _sel != null && !_sel.Livre;
         }
 
         // ---------------- sélection ----------------
@@ -264,7 +303,7 @@ namespace Etabli
             long total = 0;
             foreach (BonLigne l in _sel.Lignes) total += l.PrixHtCents;
             _selLabel.Text = _sel.Numero + " — " + Store.ClientName(_sel.ClientId) + " — " +
-                _sel.Lignes.Count + " travail(s) — " + Eur(total);
+                (_sel.Livre ? "Livré" : "À livrer") + " — " + _sel.Lignes.Count + " travail(s) — " + Eur(total);
             _linesGrid.Rows.Clear();
             foreach (BonLigne l in _sel.Lignes)
             {
@@ -277,6 +316,9 @@ namespace Etabli
             _suivi.Text = _sel.NumeroSuivi;
             _remisA.Text = _sel.RemisA;
             SelectComboByVal(_tourneeCombo, _sel.TourneeId);
+            bool can = Store.Can("delivery.write");
+            if (_applyBtn != null) _applyBtn.Enabled = can && !_sel.Livre;
+            if (_deliverBtn != null) _deliverBtn.Enabled = can && !_sel.Livre;
         }
 
         // ---------------- création d'un BL ----------------
@@ -511,14 +553,6 @@ namespace Etabli
 
         // ---------------- aides locales ----------------
 
-        private static void AddTitle(Panel card, string title)
-        {
-            Label t = Ui.Caption(title, true, 9.5f);
-            t.Dock = DockStyle.Top;
-            t.Padding = new Padding(0, 0, 0, 8);
-            card.Controls.Add(t);
-        }
-
         private static void SelectComboByVal(ComboBox combo, string val)
         {
             foreach (object o in combo.Items)
@@ -531,27 +565,7 @@ namespace Etabli
         private static DataGridView NewGrid()
         {
             DataGridView g = new DataGridView();
-            g.ReadOnly = true;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.RowHeadersVisible = false;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            g.BackgroundColor = Theme.Panel;
-            g.BorderStyle = BorderStyle.None;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.GridColor = Theme.Border;
-            g.Font = new Font("Segoe UI", 9f);
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
-            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-            g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            g.ColumnHeadersHeight = 28;
-            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 0, 4, 0);
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
+            UiGrid.Setup(g);
             return g;
         }
 
@@ -611,28 +625,30 @@ namespace Etabli
             f.ShowInTaskbar = false;
             f.MinimizeBox = false;
             f.MaximizeBox = false;
-            f.ClientSize = new Size(430, 168);
+            f.ClientSize = new Size(440, 176);
             f.Font = new Font("Segoe UI", 9.5f);
+            f.BackColor = Theme.Bg;
+
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(12, 10, 12, 6);
             TextBox input = Ui.Input();
-            input.Dock = DockStyle.Top;
             input.Text = initial ?? "";
-            f.Controls.Add(input);
-            Label lbl = Ui.Muted(label);
-            lbl.Dock = DockStyle.Top;
-            lbl.Padding = new Padding(4, 8, 4, 4);
-            f.Controls.Add(lbl);
+            Ui.Form(body, Ui.Field(label, input));
+
             FlowLayoutPanel btns = new FlowLayoutPanel();
             btns.Dock = DockStyle.Bottom;
-            btns.Height = 52;
+            btns.Height = 50;
             btns.Padding = new Padding(10, 8, 10, 8);
             btns.FlowDirection = FlowDirection.RightToLeft;
-            f.Controls.Add(btns);
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
             FlatButton ok = FlatButton.PrimaryBtn("Valider");
             ok.Click += delegate { f.DialogResult = DialogResult.OK; f.Close(); };
             btns.Controls.Add(ok);
             btns.Controls.Add(cancel);
+            Ui.Stack(f, body, null, new Control[] { btns });
+            f.AcceptButton = ok;
             f.CancelButton = cancel;
             if (f.ShowDialog(owner) == DialogResult.OK) return input.Text;
             return null;

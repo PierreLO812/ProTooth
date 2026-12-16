@@ -12,6 +12,33 @@ namespace Etabli
     {
         // ---------------- clients ----------------
 
+        // Prochain code comptable auxiliaire client C00001... (stable, FEC CompAuxNum).
+        public static string NextClientCode()
+        {
+            int max = 0;
+            foreach (Client cl in Data.Clients)
+            {
+                if (cl.Code != null && cl.Code.Length > 1 && cl.Code[0] == 'C')
+                {
+                    int n;
+                    if (int.TryParse(cl.Code.Substring(1), System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out n) && n > max)
+                        max = n;
+                }
+            }
+            return "C" + (max + 1).ToString("00000", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        // Attribue un code C00001... aux clients charges depuis v1.0.0 qui n'en avaient pas.
+        internal static void EnsureClientCodes()
+        {
+            if (Data == null || Data.Clients == null) return;
+            foreach (Client cl in Data.Clients)
+            {
+                if (string.IsNullOrEmpty(cl.Code)) cl.Code = NextClientCode();
+            }
+        }
+
         public static Client SaveClient(Client c)
         {
             EnsureCan("clients.write");
@@ -23,6 +50,7 @@ namespace Etabli
                 if (DuplicateClient(c) != null)
                     throw new Exception("Un cabinet au nom proche existe déjà (voir doublons).");
                 c.Id = NewId();
+                if (string.IsNullOrEmpty(c.Code)) c.Code = NextClientCode();
                 c.CreatedAt = NowISO();
                 Data.Clients.Add(c);
                 Audit("client.create", "client", c.Id, "Cabinet \"" + c.Nom + "\" créé.");
@@ -31,6 +59,7 @@ namespace Etabli
             {
                 Client old = GetClient(c.Id);
                 if (old == null) throw new Exception("Client inconnu.");
+                if (string.IsNullOrEmpty(c.Code)) c.Code = !string.IsNullOrEmpty(old.Code) ? old.Code : NextClientCode();
                 Audit("client.edit", "client", c.Id, "Cabinet \"" + c.Nom + "\" modifié.");
             }
             Save();

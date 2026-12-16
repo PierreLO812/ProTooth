@@ -60,7 +60,7 @@ namespace Etabli
             left.ColumnCount = 1;
             left.RowCount = 2;
             left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            left.RowStyles.Add(new RowStyle(SizeType.Absolute, 168F));
+            left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             left.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             left.Padding = new Padding(0, 0, 8, 0);
             cols.Controls.Add(left, 0, 0);
@@ -68,22 +68,17 @@ namespace Etabli
             // ---- carte identité ----
             Panel cardId = Ui.Card();
             cardId.Dock = DockStyle.Fill;
+            cardId.AutoSize = true;
+            cardId.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             cardId.Padding = new Padding(12, 10, 12, 10);
-            _idFp = Ui.Caption("", true, 9.5f);
-            _idFp.Dock = DockStyle.Top;
-            _idFp.AutoSize = false;
-            _idFp.Height = 42;
-            _idFp.ForeColor = Theme.PrimaryDark;
-            cardId.Controls.Add(_idFp);
+            cardId.Margin = new Padding(0, 0, 0, 10);
+            Label tId = Ui.Caption("Mon identité d'échange", true, 9.5f);
             _idInfo = Ui.Muted("");
-            _idInfo.Dock = DockStyle.Top;
-            _idInfo.AutoSize = false;
-            _idInfo.Height = 42;
-            cardId.Controls.Add(_idInfo);
-            FlowLayoutPanel idBtns = new FlowLayoutPanel();
-            idBtns.Dock = DockStyle.Bottom;
-            idBtns.Height = 42;
-            idBtns.Padding = new Padding(0, 8, 0, 0);
+            _idFp = Ui.Caption("", true, 9.5f);
+            _idFp.ForeColor = Theme.PrimaryDark;
+            FlowLayoutPanel idBtns = Ui.Toolbar();
+            idBtns.BackColor = Theme.Panel;
+            idBtns.Padding = new Padding(0, 4, 0, 0);
             _genBtn = FlatButton.PrimaryBtn("Générer l'identité");
             _genBtn.Click += delegate { GenerateIdentity(); };
             _exportKeyBtn = FlatButton.SecondaryBtn("Exporter la clé (.dentkey)");
@@ -93,24 +88,23 @@ namespace Etabli
             idBtns.Controls.Add(_genBtn);
             idBtns.Controls.Add(_exportKeyBtn);
             idBtns.Controls.Add(_regenBtn);
-            cardId.Controls.Add(idBtns);
-            AddTitle(cardId, "Mon identité d'échange");
+            Ui.Form(cardId, tId, _idInfo, _idFp, idBtns);
             left.Controls.Add(cardId, 0, 0);
 
             // ---- carte journal des échanges ----
             Panel cardHist = Ui.Card();
             cardHist.Dock = DockStyle.Fill;
             cardHist.Padding = new Padding(12, 10, 12, 10);
+            Label tHist = Ui.Caption("Journal des échanges", true, 9.5f);
+            tHist.Padding = new Padding(0, 0, 0, 6);
             _histGrid = NewGrid();
-            _histGrid.Dock = DockStyle.Fill;
             _histGrid.Columns.Add("Date", "Date");
             _histGrid.Columns.Add("Sens", "Sens");
             _histGrid.Columns.Add("Kind", "Type");
             _histGrid.Columns.Add("Resultat", "Résultat");
             _histGrid.Columns.Add("Fp", "Empreinte");
             _histGrid.Columns.Add("Travail", "Travail");
-            cardHist.Controls.Add(_histGrid);
-            AddTitle(cardHist, "Journal des échanges");
+            Ui.Stack(cardHist, _histGrid, new Control[] { tHist }, null);
             left.Controls.Add(cardHist, 0, 1);
 
             // ---- colonne droite : export / import ----
@@ -119,8 +113,8 @@ namespace Etabli
             right.ColumnCount = 1;
             right.RowCount = 2;
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 56F));
-            right.RowStyles.Add(new RowStyle(SizeType.Percent, 44F));
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 54F));
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 46F));
             right.Padding = new Padding(8, 0, 0, 0);
             cols.Controls.Add(right, 1, 0);
 
@@ -128,6 +122,9 @@ namespace Etabli
             Panel cardSend = Ui.Card();
             cardSend.Dock = DockStyle.Fill;
             cardSend.Padding = new Padding(12, 10, 12, 10);
+            cardSend.Margin = new Padding(0, 0, 0, 10);
+            Label tSend = Ui.Caption("Envoyer au cabinet", true, 9.5f);
+            tSend.Padding = new Padding(0, 0, 0, 6);
             TableLayoutPanel sendFields = new TableLayoutPanel();
             sendFields.Dock = DockStyle.Fill;
             sendFields.ColumnCount = 2;
@@ -138,20 +135,21 @@ namespace Etabli
             sendFields.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _workNum = Ui.Input();
             _workNum.TextChanged += delegate { ValidateWork(); };
-            sendFields.Controls.Add(Ui.Field("N° de travail :", _workNum), 0, 0);
+            Panel fWork = Ui.Field("N° de travail :", _workNum); fWork.Margin = new Padding(0, 0, 6, 4);
+            sendFields.Controls.Add(fWork, 0, 0);
             _clientCombo = Ui.Combo();
-            sendFields.Controls.Add(Ui.Field("Cabinet (clé de confiance) :", _clientCombo), 1, 0);
+            Panel fCli = Ui.Field("Cabinet (clé de confiance) :", _clientCombo); fCli.Margin = new Padding(6, 0, 0, 4);
+            sendFields.Controls.Add(fCli, 1, 0);
             _workInfo = Ui.Muted("");
             _workInfo.Dock = DockStyle.Fill;
             _workInfo.AutoSize = false;
             _workInfo.TextAlign = ContentAlignment.TopLeft;
             sendFields.SetColumnSpan(_workInfo, 2);
             sendFields.Controls.Add(_workInfo, 0, 1);
-            cardSend.Controls.Add(sendFields);
-            FlowLayoutPanel sendBtns = new FlowLayoutPanel();
-            sendBtns.Dock = DockStyle.Bottom;
-            sendBtns.Height = 44;
-            sendBtns.Padding = new Padding(0, 8, 0, 0);
+
+            FlowLayoutPanel sendBtns = Ui.Toolbar();
+            sendBtns.BackColor = Theme.Panel;
+            sendBtns.Padding = new Padding(0, 6, 0, 0);
             _conformBtn = FlatButton.PrimaryBtn("Paquet conformité");
             _conformBtn.Click += delegate { ExportConformity(); };
             _statusBtn = FlatButton.SecondaryBtn("Paquet statut");
@@ -161,14 +159,15 @@ namespace Etabli
             sendBtns.Controls.Add(_conformBtn);
             sendBtns.Controls.Add(_statusBtn);
             sendBtns.Controls.Add(_keyBtn);
-            cardSend.Controls.Add(sendBtns);
-            AddTitle(cardSend, "Envoyer au cabinet");
+            Ui.Stack(cardSend, sendFields, new Control[] { tSend }, new Control[] { sendBtns });
             right.Controls.Add(cardSend, 0, 0);
 
             // ---- carte import ----
             Panel cardImp = Ui.Card();
             cardImp.Dock = DockStyle.Fill;
             cardImp.Padding = new Padding(12, 10, 12, 10);
+            Label tImp = Ui.Caption("Importer un paquet reçu", true, 9.5f);
+            tImp.Padding = new Padding(0, 0, 0, 6);
             Label impInfo = Ui.Muted(
                 "Import d'un bon de travail signé reçu d'un cabinet (.dentpack).\r\n" +
                 "Vérifications : signature RSA, empreinte SHA-256 de chaque fichier, " +
@@ -179,16 +178,13 @@ namespace Etabli
             impInfo.Dock = DockStyle.Fill;
             impInfo.AutoSize = false;
             impInfo.TextAlign = ContentAlignment.TopLeft;
-            cardImp.Controls.Add(impInfo);
-            FlowLayoutPanel impBtns = new FlowLayoutPanel();
-            impBtns.Dock = DockStyle.Bottom;
-            impBtns.Height = 44;
-            impBtns.Padding = new Padding(0, 8, 0, 0);
+            FlowLayoutPanel impBtns = Ui.Toolbar();
+            impBtns.BackColor = Theme.Panel;
+            impBtns.Padding = new Padding(0, 6, 0, 0);
             _importBtn = FlatButton.PrimaryBtn("Importer un paquet (.dentpack)…");
             _importBtn.Click += delegate { ImportPackage(); };
             impBtns.Controls.Add(_importBtn);
-            cardImp.Controls.Add(impBtns);
-            AddTitle(cardImp, "Importer un paquet reçu");
+            Ui.Stack(cardImp, impInfo, new Control[] { tImp }, new Control[] { impBtns });
             right.Controls.Add(cardImp, 0, 1);
 
             RefreshData();
@@ -664,38 +660,10 @@ namespace Etabli
             return r;
         }
 
-        private static void AddTitle(Panel card, string title)
-        {
-            Label t = Ui.Caption(title, true, 9.5f);
-            t.Dock = DockStyle.Top;
-            t.Padding = new Padding(0, 0, 0, 8);
-            card.Controls.Add(t);
-        }
-
         private static DataGridView NewGrid()
         {
             DataGridView g = new DataGridView();
-            g.ReadOnly = true;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.RowHeadersVisible = false;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            g.BackgroundColor = Theme.Panel;
-            g.BorderStyle = BorderStyle.None;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.GridColor = Theme.Border;
-            g.Font = new Font("Segoe UI", 9f);
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
-            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-            g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            g.ColumnHeadersHeight = 28;
-            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 0, 4, 0);
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
+            UiGrid.Setup(g);
             return g;
         }
 

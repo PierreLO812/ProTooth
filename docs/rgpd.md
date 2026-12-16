@@ -63,7 +63,17 @@ Le logiciel distingue deux mécanismes :
 
 L'échange de bons de travail et de déclarations se fait par fichiers **signés**, éventuellement **scellés** (chiffrés pour le destinataire), sans serveur ni compte. Le nom du patient ne voyage scellé que si la clé publique du cabinet a été enregistrée après vérification téléphonique de l'empreinte. Le choix du canal de transmission (e-mail, clé USB, dossier partagé) et sa sécurité vous incombent.
 
-## 9. Ce que le logiciel ne fait pas
+## 9. Journal de plantage local
+
+En cas d'erreur inattendue, Établi écrit un fichier texte horodaté dans le sous-dossier local `logs\crash-AAAAMMJJ-HHMMSS.txt` (consultable depuis *Paramètres › À propos*). Pour limiter les risques de fuite involontaire :
+
+- le nom de la machine est **pseudonymisé** par empreinte courte (8 caractères hexadécimaux) ;
+- le message d'exception est tronqué à **300 caractères** ;
+- le lien d'assistance n'attache **aucun** fichier automatiquement (pas de paramètre `&attach=`).
+
+**Le journal ne contient pas volontairement de données patient ; relisez-le avant envoi.** Comme le logiciel est hors ligne, aucun rapport n'est transmis sans votre action manuelle.
+
+## 10. Ce que le logiciel ne fait pas
 
 Le logiciel n'héberge aucune donnée à distance et n'agit pas comme sous-traitant de traitement ; les domaines hors périmètre (sécurité sociale, dossier médical partagé, etc.) sont listés dans le `README.md`.
 

@@ -39,78 +39,14 @@ namespace Etabli
             BackColor = Theme.Bg;
             Font = new Font("Segoe UI", 9.5f);
 
-            // ================= zone de contenu (3 colonnes) =================
-            TableLayoutPanel content = new TableLayoutPanel();
-            content.Dock = DockStyle.Fill;
-            content.ColumnCount = 3;
-            content.RowCount = 1;
-            content.Padding = new Padding(12, 8, 12, 12);
-            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38F));
-            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34F));
-            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
-            Controls.Add(content);
-
-            // ---- travaux par mois ----
-            Panel cardWorks = Ui.Card();
-            cardWorks.Dock = DockStyle.Fill;
-            cardWorks.Padding = new Padding(12, 10, 12, 10);
-            _worksGrid = NewGrid();
-            _worksGrid.Dock = DockStyle.Fill;
-            _worksGrid.Columns.Add("Mois", "Mois");
-            _worksGrid.Columns.Add("Recus", "Reçus");
-            _worksGrid.Columns.Add("Actifs", "Actifs");
-            _worksGrid.Columns.Add("Prets", "Prêts");
-            _worksGrid.Columns.Add("Livres", "Livrés");
-            _worksGrid.Columns.Add("Retards", "En retard");
-            cardWorks.Controls.Add(_worksGrid);
-            AddTitle(cardWorks, "Travaux par mois et statut");
-            content.Controls.Add(cardWorks, 0, 0);
-
-            // ---- top cabinets ----
-            Panel cardClients = Ui.Card();
-            cardClients.Dock = DockStyle.Fill;
-            cardClients.Padding = new Padding(12, 10, 12, 10);
-            _clientsGrid = NewGrid();
-            _clientsGrid.Dock = DockStyle.Fill;
-            _clientsGrid.Columns.Add("Client", "Cabinet");
-            _clientsGrid.Columns.Add("Factures", "Factures");
-            _clientsGrid.Columns.Add("Ca", "CA HT");
-            cardClients.Controls.Add(_clientsGrid);
-            AddTitle(cardClients, "Top cabinets par chiffre d'affaires");
-            content.Controls.Add(cardClients, 1, 0);
-
-            // ---- indicateurs et charge ----
-            Panel cardInd = Ui.Card();
-            cardInd.Dock = DockStyle.Fill;
-            cardInd.Padding = new Padding(12, 10, 12, 10);
-            _indicators = Ui.Muted("");
-            _indicators.Dock = DockStyle.Fill;
-            _indicators.TextAlign = ContentAlignment.TopLeft;
-            cardInd.Controls.Add(_indicators);
-            AddTitle(cardInd, "Indicateurs et charge à venir");
-            content.Controls.Add(cardInd, 2, 0);
-
-            // ================= graphique (CA par mois) =================
-            _chart = new Panel();
-            _chart.Dock = DockStyle.Top;
-            _chart.Height = 240;
-            _chart.BackColor = Theme.Panel;
-            _chart.Padding = new Padding(12, 4, 12, 4);
-            _chart.Paint += DrawChart;
-            Controls.Add(_chart);
-
-            // ================= barre de période (haut) =================
-            Panel toolbar = new Panel();
-            toolbar.Dock = DockStyle.Top;
-            toolbar.Height = 44;
-            toolbar.Padding = new Padding(12, 8, 12, 0);
-            FlowLayoutPanel row = new FlowLayoutPanel();
-            row.Dock = DockStyle.Fill;
-            row.WrapContents = false;
+            // ================= barre de période (haut, wrapping) =================
+            FlowLayoutPanel toolbar = Ui.Toolbar();
+            toolbar.Padding = new Padding(12, 6, 12, 4);
             Label l1 = Ui.Muted("Période :");
-            l1.Padding = new Padding(0, 6, 6, 0);
+            l1.Margin = new Padding(0, 7, 6, 4);
             _periodCombo = Ui.Combo();
             _periodCombo.Width = 150;
+            _periodCombo.Margin = new Padding(0, 3, 14, 3);
             _periodCombo.Items.Add("Ce mois");
             _periodCombo.Items.Add("Ce trimestre");
             _periodCombo.Items.Add("Cette année");
@@ -118,14 +54,16 @@ namespace Etabli
             _periodCombo.SelectedIndex = 3;
             _periodCombo.SelectedIndexChanged += delegate { RefreshData(); };
             Label l2 = Ui.Muted("Rapport qualité :");
-            l2.Padding = new Padding(24, 6, 6, 0);
+            l2.Margin = new Padding(6, 7, 6, 4);
             _yearCombo = Ui.Combo();
             _yearCombo.Width = 80;
+            _yearCombo.Margin = new Padding(0, 3, 6, 3);
             int y = Clock.Now().Year;
             for (int i = 0; i < 6; i++) _yearCombo.Items.Add(y - i);
             _yearCombo.SelectedIndex = 0;
             _quarterCombo = Ui.Combo();
             _quarterCombo.Width = 60;
+            _quarterCombo.Margin = new Padding(0, 3, 10, 3);
             _quarterCombo.Items.Add("T1");
             _quarterCombo.Items.Add("T2");
             _quarterCombo.Items.Add("T3");
@@ -133,14 +71,73 @@ namespace Etabli
             _quarterCombo.SelectedIndex = (Clock.Now().Month - 1) / 3;
             FlatButton exportBtn = FlatButton.SecondaryBtn("Exporter le rapport (PDF)");
             exportBtn.Click += delegate { ExportQuarterReport(); };
-            row.Controls.Add(l1);
-            row.Controls.Add(_periodCombo);
-            row.Controls.Add(l2);
-            row.Controls.Add(_yearCombo);
-            row.Controls.Add(_quarterCombo);
-            row.Controls.Add(exportBtn);
-            toolbar.Controls.Add(row);
-            Controls.Add(toolbar);
+            toolbar.Controls.Add(l1);
+            toolbar.Controls.Add(_periodCombo);
+            toolbar.Controls.Add(l2);
+            toolbar.Controls.Add(_yearCombo);
+            toolbar.Controls.Add(_quarterCombo);
+            toolbar.Controls.Add(exportBtn);
+
+            // ================= graphique (CA par mois) =================
+            _chart = new Panel();
+            _chart.Height = 230;
+            _chart.BackColor = Theme.Panel;
+            _chart.Padding = new Padding(12, 4, 12, 4);
+            _chart.Paint += DrawChart;
+
+            // ================= zone de contenu (3 colonnes) =================
+            TableLayoutPanel content = new TableLayoutPanel();
+            content.Dock = DockStyle.Fill;
+            content.ColumnCount = 3;
+            content.RowCount = 1;
+            content.Padding = new Padding(12, 8, 12, 12);
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32F));
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26F));
+
+            // ---- travaux par mois ----
+            Panel cardWorks = Ui.Card();
+            cardWorks.Dock = DockStyle.Fill;
+            cardWorks.Padding = new Padding(10, 8, 10, 8);
+            Label tWorks = Ui.Caption("Travaux par mois et statut", true, 9.5f);
+            tWorks.Padding = new Padding(0, 0, 0, 6);
+            _worksGrid = NewGrid();
+            _worksGrid.Columns.Add("Mois", "Mois");
+            _worksGrid.Columns.Add("Recus", "Reçus");
+            _worksGrid.Columns.Add("Actifs", "Actifs");
+            _worksGrid.Columns.Add("Prets", "Prêts");
+            _worksGrid.Columns.Add("Livres", "Livrés");
+            _worksGrid.Columns.Add("Retards", "En retard");
+            Ui.Stack(cardWorks, _worksGrid, new Control[] { tWorks }, null);
+            content.Controls.Add(cardWorks, 0, 0);
+
+            // ---- top cabinets ----
+            Panel cardClients = Ui.Card();
+            cardClients.Dock = DockStyle.Fill;
+            cardClients.Padding = new Padding(10, 8, 10, 8);
+            Label tCli = Ui.Caption("Top cabinets par chiffre d'affaires", true, 9.5f);
+            tCli.Padding = new Padding(0, 0, 0, 6);
+            _clientsGrid = NewGrid();
+            _clientsGrid.Columns.Add("Client", "Cabinet");
+            _clientsGrid.Columns.Add("Factures", "Factures");
+            _clientsGrid.Columns.Add("Ca", "CA HT");
+            Ui.Stack(cardClients, _clientsGrid, new Control[] { tCli }, null);
+            content.Controls.Add(cardClients, 1, 0);
+
+            // ---- indicateurs et charge ----
+            Panel cardInd = Ui.Card();
+            cardInd.Dock = DockStyle.Fill;
+            cardInd.Padding = new Padding(10, 8, 10, 8);
+            Label tInd = Ui.Caption("Indicateurs et charge à venir", true, 9.5f);
+            tInd.Padding = new Padding(0, 0, 0, 6);
+            _indicators = Ui.Muted("");
+            _indicators.Dock = DockStyle.Fill;
+            _indicators.AutoSize = false;
+            _indicators.TextAlign = ContentAlignment.TopLeft;
+            Ui.Stack(cardInd, _indicators, new Control[] { tInd }, null);
+            content.Controls.Add(cardInd, 2, 0);
+
+            Ui.Stack(this, content, new Control[] { toolbar, _chart }, null);
 
             RefreshData();
         }
@@ -386,38 +383,10 @@ namespace Etabli
 
         // ---------------- aides ----------------
 
-        private static void AddTitle(Panel card, string title)
-        {
-            Label t = Ui.Caption(title, true, 9.5f);
-            t.Dock = DockStyle.Top;
-            t.Padding = new Padding(0, 0, 0, 8);
-            card.Controls.Add(t);
-        }
-
         private static DataGridView NewGrid()
         {
             DataGridView g = new DataGridView();
-            g.ReadOnly = true;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.RowHeadersVisible = false;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            g.BackgroundColor = Theme.Panel;
-            g.BorderStyle = BorderStyle.None;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.GridColor = Theme.Border;
-            g.Font = new Font("Segoe UI", 9f);
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
-            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-            g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            g.ColumnHeadersHeight = 28;
-            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 0, 4, 0);
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
+            UiGrid.Setup(g);
             return g;
         }
 

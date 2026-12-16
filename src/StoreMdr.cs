@@ -143,7 +143,20 @@ namespace Etabli
             snap.PraticienRpps = pr != null ? pr.Rpps : "";
             Client c = GetClient(t.ClientId);
             snap.Etablissement = c != null ? (c.Nom + ", " + c.Ville) : "";
-            snap.Caracteristiques = t.Instructions;
+            // pre-remplissage des caracteristiques prescrites depuis les lignes et instructions (M10)
+            List<string> caracs = new List<string>();
+            foreach (LigneTravail l in LinesFor(t.Id))
+            {
+                List<string> parts = new List<string>();
+                if (!string.IsNullOrEmpty(l.Designation)) parts.Add(l.Designation);
+                if (!string.IsNullOrEmpty(l.Dents)) parts.Add("dents " + l.Dents);
+                if (!string.IsNullOrEmpty(l.Teinte)) parts.Add("teinte " + l.Teinte);
+                if (!string.IsNullOrEmpty(l.Materiau)) parts.Add(l.Materiau);
+                if (parts.Count > 0) caracs.Add(string.Join(", ", parts.ToArray()));
+            }
+            if (!string.IsNullOrEmpty(t.Instructions) && t.Instructions.Trim().Length > 0)
+                caracs.Add(t.Instructions.Trim());
+            snap.Caracteristiques = string.Join(" ; ", caracs.ToArray());
             snap.TexteDeclaration = string.IsNullOrEmpty(s.DeclarationTexte) ? DefaultDeclarationTexte : s.DeclarationTexte;
             snap.ExigencesNonSatisfaites = "";
             snap.ExigencesNotifie = s.ExigencesParticulieres;
@@ -194,6 +207,9 @@ namespace Etabli
             EnsureCan("mdr.generate");
             if (prepared == null || prepared.Instantane == null)
                 throw new Exception("Déclaration non générée.");
+            if (string.IsNullOrEmpty(prepared.Instantane.Caracteristiques) ||
+                prepared.Instantane.Caracteristiques.Trim().Length == 0)
+                throw new Exception("Renseignez les caractéristiques prescrites.");
             // defense en profondeur : le signataire doit etre l'utilisateur
             // connecte (la re-authentification a eu lieu via CheckMdrSigner)
             if (signer == null || CurrentUser == null || signer.Id != CurrentUser.Id)

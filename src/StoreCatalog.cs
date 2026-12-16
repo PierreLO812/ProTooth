@@ -245,12 +245,66 @@ namespace Etabli
         public static void InstallSampleCatalog()
         {
             EnsureCan("settings.write");
+            InstallSampleCatalog(true);
+        }
+
+        internal static void InstallSampleCatalog(bool saveNow)
+        {
+            EnsureCan("settings.write");
             foreach (Produit p in SampleCatalog())
             {
-                if (FindProduitByCode(p.Code) == null) SaveProduit(p);
+                Produit target = FindProduitByCode(p.Code);
+                if (target == null)
+                {
+                    if (string.IsNullOrEmpty(p.Id)) p.Id = NewId();
+                    Data.Produits.Add(p);
+                    target = p;
+                }
+                EnsureDefaultSampleEtapes(target);
             }
             Audit("catalog.sample", "labo", "", "Catalogue d'exemple installé (prix à 0 EUR, à renseigner).");
-            Save();
+            if (saveNow) Save();
+        }
+
+        private static void EnsureDefaultSampleEtapes(Produit p)
+        {
+            if (p == null || EtapesFor(p.Id).Count > 0) return;
+            if (p.Famille == "fixe" || p.Famille == "implant")
+            {
+                AddSampleEtape(p.Id, 1, "Conception CAO", "cao", 20);
+                AddSampleEtape(p.Id, 2, "Usinage / frittage", "usinage", 45);
+                AddSampleEtape(p.Id, 3, "Stratification / finition", "ceramique", 30);
+                AddSampleEtape(p.Id, 4, "Contrôle qualité", "controle", 15);
+            }
+            else if (p.Famille == "amovible")
+            {
+                AddSampleEtape(p.Id, 1, "Montage / résine", "finition", 60);
+                AddSampleEtape(p.Id, 2, "Finition / polissage", "finition", 30);
+                AddSampleEtape(p.Id, 3, "Contrôle qualité", "controle", 15);
+            }
+            else if (p.Famille == "gouttiere" || p.Famille == "ortho")
+            {
+                AddSampleEtape(p.Id, 1, "Conception / impression", "impression", 30);
+                AddSampleEtape(p.Id, 2, "Découpe / finition", "finition", 20);
+                AddSampleEtape(p.Id, 3, "Contrôle qualité", "controle", 10);
+            }
+            else
+            {
+                AddSampleEtape(p.Id, 1, "Intervention atelier", "finition", 30);
+                AddSampleEtape(p.Id, 2, "Contrôle qualité", "controle", 10);
+            }
+        }
+
+        private static void AddSampleEtape(string produitId, int ordre, string libelle, string poste, int dureeMin)
+        {
+            ModeleEtape m = new ModeleEtape();
+            m.Id = NewId();
+            m.ProduitId = produitId;
+            m.Ordre = ordre;
+            m.Libelle = libelle;
+            m.Poste = poste;
+            m.DureeMin = dureeMin;
+            Data.ModelesEtape.Add(m);
         }
     }
 }

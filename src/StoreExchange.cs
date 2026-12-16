@@ -520,10 +520,10 @@ namespace Etabli
             }
             string packageId = GetStr(m, "packageId");
             res.PackageId = packageId;
-            if (Data.Echanges.Any(e => e.PackageId == packageId))
+            EchangePaquet prevImported = Data.Echanges.FirstOrDefault(e => e.PackageId == packageId && e.Resultat == "importe");
+            if (prevImported != null)
             {
-                EchangePaquet prev = Data.Echanges.First(e => e.PackageId == packageId);
-                res.Error = "Paquet déjà importé le " + prev.Utc + " (anti-rejeu).";
+                res.Error = "Paquet déjà importé le " + prevImported.Utc + " (anti-rejeu).";
                 return null;
             }
             // expiration

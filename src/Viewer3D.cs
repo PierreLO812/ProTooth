@@ -470,6 +470,8 @@ namespace Etabli
         private double[] _ptA = null;
         private double[] _ptTmp = null;
 
+        private bool _autoFramed = false;
+
         public View3D()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
@@ -478,6 +480,14 @@ namespace Etabli
             MouseDown += Down;
             MouseMove += Move2;
             MouseUp += Up;
+            SizeChanged += delegate
+            {
+                if (!_autoFramed && Width > 40 && Height > 40 && MeshObj != null)
+                {
+                    _autoFramed = true;
+                    ResetView();
+                }
+            };
             MouseWheel += delegate(object s, MouseEventArgs e)
             {
                 Dist = Math.Max(1.15f, Math.Min(12f, Dist * (e.Delta > 0 ? 0.92f : 1.08f)));
@@ -553,9 +563,47 @@ namespace Etabli
 
         public void ResetView()
         {
-            Yaw = 0.6f; Pitch = 0.35f; Dist = 3.2f; Pan = new PointF(0, 0);
+            Yaw = 0.6f; Pitch = 0.35f; Pan = new PointF(0, 0);
+            Dist = ComputeAutoDist();
             Invalidate();
             SyncPeer();
+        }
+
+        // Calcule la distance camera pour cadrer le maillage entre 60% et 95% (cible ~76%) de la plus petite dimension du viewport (U7).
+        private float ComputeAutoDist()
+        {
+            if (MeshObj == null || Width <= 20 || Height <= 20) return 5.8f;
+            float d = 5.8f;
+            double target = Math.Min(Width, Height) * 0.76;
+            for (int iter = 0; iter < 6; iter++)
+            {
+                Dist = d;
+                RectangleF b = ProjectedBounds();
+                double span = Math.Max(b.Width, b.Height);
+                if (span < 1.0) break;
+                d = (float)Math.Max(2.2, Math.Min(12.0, d * (span / target)));
+            }
+            return d;
+        }
+
+        internal RectangleF ProjectedBounds()
+        {
+            if (MeshObj == null || MeshObj.VertexCount == 0) return RectangleF.Empty;
+            float minX = float.MaxValue, minY = float.MaxValue;
+            float maxX = float.MinValue, maxY = float.MinValue;
+            int step = Math.Max(1, MeshObj.VertexCount / 4000);
+            for (int i = 0; i < MeshObj.VertexCount; i += step)
+            {
+                double[] v = new double[] { MeshObj.Vertices[i * 3], MeshObj.Vertices[i * 3 + 1], MeshObj.Vertices[i * 3 + 2] };
+                double x, y, z;
+                Rot(v, out x, out y, out z);
+                Point p = Project(x, y, z);
+                if (p.X < minX) minX = p.X;
+                if (p.X > maxX) maxX = p.X;
+                if (p.Y < minY) minY = p.Y;
+                if (p.Y > maxY) maxY = p.Y;
+            }
+            return new RectangleF(minX, minY, Math.Max(0, maxX - minX), Math.Max(0, maxY - minY));
         }
 
         // ---- math camera ----
@@ -582,7 +630,7 @@ namespace Etabli
             z = z2;
         }
 
-        private double Focal { get { return Math.Max(60, Height * 1.15f); } }
+        private double Focal { get { return Math.Max(60, Math.Min(Width, Height) * 1.15f); } }
 
         private Point Project(double x, double y, double z)
         {
@@ -768,34 +816,27 @@ namespace Etabli
         private View3D _left, _right;
         private SplitContainer _split;
 
+        internal View3D LeftView { get { return _left; } }
+
         public ScanViewerForm(FichierRef mainFile, FichierRef compareFile)
         {
             Text = "Établi - visionneuse 3D" + (compareFile != null ? " (comparatif)" : "");
+            ClientSize = new Size(1200, 760);
             WindowState = FormWindowState.Maximized;
             BackColor = Color.FromArgb(10, 14, 22);
             KeyPreview = true;
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
             FormClosed += delegate { Store.SweepTempDir(); };
 
-            Panel toolbar = new Panel();
-            toolbar.Dock = DockStyle.Top;
-            toolbar.Height = 44;
-            toolbar.BackColor = Color.FromArgb(24, 32, 46);
-            Controls.Add(toolbar);
-
-            FlowLayoutPanel buttons = new FlowLayoutPanel();
-            buttons.Dock = DockStyle.Fill;
-            buttons.FlowDirection = FlowDirection.LeftToRight;
-            buttons.WrapContents = false;
-            buttons.Padding = new Padding(8, 8, 0, 0);
-            toolbar.Controls.Add(buttons);
+            FlowLayoutPanel buttons = Ui.Toolbar();
+            buttons.BackColor = Color.FromArgb(24, 32, 46);
+            buttons.Padding = new Padding(8, 6, 8, 6);
 
             Action<string, EventHandler> addBtn = delegate(string text, EventHandler h)
             {
                 FlatButton b = FlatButton.Styled(text, Color.FromArgb(51, 65, 85), Color.White);
-                b.Height = 28;
                 b.Font = new Font("Segoe UI", 8.5f);
-                b.AutoSize = true;
+                b.FitToText();
                 b.Click += h;
                 buttons.Controls.Add(b);
             };
@@ -817,9 +858,8 @@ namespace Etabli
             });
 
             FlatButton measureBtn = FlatButton.Styled("Mesurer (mm)", Theme.Primary, Color.White);
-            measureBtn.Height = 28;
             measureBtn.Font = new Font("Segoe UI", 8.5f);
-            measureBtn.AutoSize = true;
+            measureBtn.FitToText();
             measureBtn.Click += delegate
             {
                 bool on = !_left.MeasureMode;
@@ -845,30 +885,50 @@ namespace Etabli
 
             Label info = new Label();
             info.ForeColor = Color.FromArgb(148, 163, 184);
-            info.AutoSize = true;
-            info.Location = new Point(10, 14);
-            info.Text = "Fichier : " + (mainFile != null ? mainFile.Nom : "");
-            toolbar.Controls.Add(info);
+            info.BackColor = Color.FromArgb(24, 32, 46);
+            info.AutoSize = false;
+            info.Height = 26;
+            info.Padding = new Padding(12, 0, 12, 0);
+            info.TextAlign = ContentAlignment.MiddleLeft;
+            info.Font = new Font("Segoe UI", 9f);
+            info.Text = "Fichier : " + (mainFile != null ? mainFile.Nom : "") +
+                (compareFile != null ? "  |  Comparatif : " + compareFile.Nom : "");
 
             _split = new SplitContainer();
-            _split.Dock = DockStyle.Fill;
             _split.BackColor = Color.FromArgb(10, 14, 22);
-            Controls.Add(_split);
-            _split.BringToFront();
+            _split.Panel2Collapsed = (compareFile == null);
 
             _left = MakeView(mainFile, Color.FromArgb(214, 219, 228));
-            _split.Panel1.Controls.Add(_left);
             if (compareFile != null)
             {
                 _right = MakeView(compareFile, Color.FromArgb(232, 202, 148));
-                _split.Panel2.Controls.Add(_right);
                 _left.LinkedPeer = _right;
                 _right.LinkedPeer = _left;
-                Label labL = new Label(); labL.Text = mainFile.Nom; labL.Dock = DockStyle.Bottom; labL.ForeColor = Color.FromArgb(148, 163, 184); labL.BackColor = Color.FromArgb(24, 32, 46); labL.Height = 22; labL.TextAlign = ContentAlignment.MiddleCenter;
-                _split.Panel1.Controls.Add(labL);
-                Label labR = new Label(); labR.Text = compareFile.Nom; labR.Dock = DockStyle.Bottom; labR.ForeColor = Color.FromArgb(148, 163, 184); labR.BackColor = Color.FromArgb(24, 32, 46); labR.Height = 22; labR.TextAlign = ContentAlignment.MiddleCenter;
-                _split.Panel2.Controls.Add(labR);
+                Label labL = new Label();
+                labL.Text = mainFile != null ? mainFile.Nom : "";
+                labL.AutoSize = false;
+                labL.ForeColor = Color.FromArgb(148, 163, 184);
+                labL.BackColor = Color.FromArgb(24, 32, 46);
+                labL.Height = 24;
+                labL.TextAlign = ContentAlignment.MiddleCenter;
+                Ui.Stack(_split.Panel1, _left, null, new Control[] { labL });
+
+                Label labR = new Label();
+                labR.Text = compareFile.Nom;
+                labR.AutoSize = false;
+                labR.ForeColor = Color.FromArgb(148, 163, 184);
+                labR.BackColor = Color.FromArgb(24, 32, 46);
+                labR.Height = 24;
+                labR.TextAlign = ContentAlignment.MiddleCenter;
+                Ui.Stack(_split.Panel2, _right, null, new Control[] { labR });
             }
+            else
+            {
+                _left.Dock = DockStyle.Fill;
+                _split.Panel1.Controls.Add(_left);
+            }
+
+            Ui.Stack(this, _split, new Control[] { buttons }, new Control[] { info });
         }
 
         private View3D MakeView(FichierRef f, Color tint)

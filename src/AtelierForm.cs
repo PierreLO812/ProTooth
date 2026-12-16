@@ -16,13 +16,13 @@ namespace Etabli
     {
         private AtelierPairing _pair;
         private string _operatorId;
-        private string _operatorName;
         private TextBox _work;
         private Label _status;
 
         public AtelierForm()
         {
             Text = AppInfo.ProductName + " - poste d'atelier";
+            ClientSize = new Size(1024, 720);
             WindowState = FormWindowState.Maximized;
             FormBorderStyle = FormBorderStyle.None;
             BackColor = Color.FromArgb(15, 23, 42);
@@ -45,40 +45,87 @@ namespace Etabli
 
         private void BuildPairingScreen()
         {
-            Panel center = new Panel();
-            center.Dock = DockStyle.Fill;
-            Controls.Add(center);
+            TableLayoutPanel wrap = new TableLayoutPanel();
+            wrap.Dock = DockStyle.Fill;
+            wrap.ColumnCount = 3;
+            wrap.RowCount = 3;
+            wrap.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            wrap.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 640f));
+            wrap.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            wrap.RowStyles.Add(new RowStyle(SizeType.Percent, 20f));
+            wrap.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            wrap.RowStyles.Add(new RowStyle(SizeType.Percent, 80f));
+            wrap.BackColor = BackColor;
+            Controls.Add(wrap);
 
-            Label title = Ui.Caption("Jumelage du poste d'atelier", true, 16f);
+            Panel card = new Panel();
+            card.Dock = DockStyle.Fill;
+            card.Padding = new Padding(28, 24, 28, 24);
+            card.BackColor = Color.FromArgb(30, 41, 59);
+            card.Height = 420;
+            wrap.Controls.Add(card, 1, 1);
+
+            Label title = new Label();
+            title.Text = "Jumelage du poste d'atelier";
+            title.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
             title.ForeColor = Color.White;
-            title.Dock = DockStyle.Top;
-            title.Height = 70;
+            title.AutoSize = false;
+            title.Height = 44;
             title.TextAlign = ContentAlignment.MiddleCenter;
-            center.Controls.Add(title);
 
-            Label info = Ui.Muted("Importez le fichier atelier.etpair fourni par le gérant depuis le poste principal.\r\n" +
-                "Ce poste d'atelier n'accède jamais aux données : il enregistre des pointages signés pour le poste principal.");
+            Label info = new Label();
+            info.Text = "Importez le fichier atelier.etpair fourni par le gérant depuis le poste principal.\r\n" +
+                "Ce poste d'atelier n'accède jamais aux données : il enregistre des pointages signés pour le poste principal.";
+            info.Font = new Font("Segoe UI", 9.5f);
             info.ForeColor = Color.FromArgb(148, 163, 184);
-            info.Dock = DockStyle.Top;
-            info.Height = 60;
+            info.AutoSize = false;
+            info.Height = 52;
             info.TextAlign = ContentAlignment.MiddleCenter;
-            center.Controls.Add(info);
 
-            Label fl = Ui.Muted("Fichier de jumelage :");
-            fl.ForeColor = Color.FromArgb(148, 163, 184);
-            fl.Dock = DockStyle.Top;
-            fl.Height = 30;
-            fl.TextAlign = ContentAlignment.MiddleCenter;
-            center.Controls.Add(fl);
+            Label pl = new Label();
+            pl.Text = "Phrase de protection :";
+            pl.Font = new Font("Segoe UI", 9.5f);
+            pl.ForeColor = Color.FromArgb(203, 213, 225);
+            pl.AutoSize = false;
+            pl.Height = 28;
+            pl.Padding = new Padding(0, 8, 0, 0);
+
+            TextBox pass = new TextBox();
+            pass.Name = "atelier.pass";
+            pass.Height = 34;
+            pass.Font = new Font("Segoe UI", 12f);
+            pass.UseSystemPasswordChar = true;
+            pass.TextAlign = HorizontalAlignment.Center;
+
+            Label fl = new Label();
+            fl.Text = "Fichier de jumelage :";
+            fl.Font = new Font("Segoe UI", 9.5f);
+            fl.ForeColor = Color.FromArgb(203, 213, 225);
+            fl.AutoSize = false;
+            fl.Height = 32;
+            fl.Padding = new Padding(0, 12, 0, 0);
+
+            TableLayoutPanel fileRow = new TableLayoutPanel();
+            fileRow.ColumnCount = 2;
+            fileRow.RowCount = 1;
+            fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            fileRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            fileRow.Height = 38;
+            fileRow.Margin = new Padding(0);
+            fileRow.Padding = new Padding(0);
+
             TextBox file = new TextBox();
-            file.Dock = DockStyle.Top;
-            file.Height = 34;
+            file.Name = "atelier.file";
+            file.Dock = DockStyle.Fill;
             file.Font = new Font("Segoe UI", 11f);
             file.ReadOnly = true;
-            center.Controls.Add(file);
+            file.Margin = new Padding(0, 2, 0, 2);
+
             FlatButton pick = FlatButton.SecondaryBtn("Choisir le fichier…");
-            pick.Dock = DockStyle.Top;
-            pick.Height = 40;
+            pick.Name = "atelier.pick";
+            pick.Dock = DockStyle.Fill;
+            pick.Margin = new Padding(8, 0, 0, 0);
             pick.Click += delegate
             {
                 using (OpenFileDialog d = new OpenFileDialog())
@@ -87,26 +134,15 @@ namespace Etabli
                     if (d.ShowDialog(this) == DialogResult.OK) file.Text = d.FileName;
                 }
             };
-            center.Controls.Add(pick);
+            fileRow.Controls.Add(file, 0, 0);
+            fileRow.Controls.Add(pick, 1, 0);
 
-            Label pl = Ui.Muted("Phrase de protection :");
-            pl.ForeColor = Color.FromArgb(148, 163, 184);
-            pl.Dock = DockStyle.Top;
-            pl.Height = 30;
-            pl.Padding = new Padding(0, 8, 0, 0);
-            pl.TextAlign = ContentAlignment.MiddleCenter;
-            center.Controls.Add(pl);
-            TextBox pass = new TextBox();
-            pass.Dock = DockStyle.Top;
-            pass.Height = 34;
-            pass.Font = new Font("Segoe UI", 12f);
-            pass.UseSystemPasswordChar = true;
-            pass.TextAlign = HorizontalAlignment.Center;
-            center.Controls.Add(pass);
-
+            Panel btnWrap = new Panel();
+            btnWrap.Height = 64;
+            btnWrap.Padding = new Padding(0, 18, 0, 0);
             FlatButton ok = FlatButton.PrimaryBtn("Jumeler ce poste");
-            ok.Dock = DockStyle.Top;
-            ok.Height = 48;
+            ok.Name = "atelier.pair";
+            ok.Dock = DockStyle.Fill;
             ok.Click += delegate
             {
                 try
@@ -122,7 +158,9 @@ namespace Etabli
                     Ui.NotifyError(ex.Message);
                 }
             };
-            center.Controls.Add(ok);
+            btnWrap.Controls.Add(ok);
+
+            Ui.Form(card, title, info, pl, pass, fl, fileRow, btnWrap);
         }
 
         // ---------------- ecran principal ----------------
@@ -131,49 +169,49 @@ namespace Etabli
         {
             Controls.Clear();
 
-            Label head = Ui.Caption("Pointage atelier", true, 16f);
+            Label head = new Label();
+            head.Text = "Pointage atelier";
+            head.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
             head.ForeColor = Color.White;
-            head.Dock = DockStyle.Top;
+            head.AutoSize = false;
             head.Height = 60;
             head.TextAlign = ContentAlignment.MiddleCenter;
             head.BackColor = Color.FromArgb(11, 94, 117);
-            Controls.Add(head);
 
-            _status = Ui.Muted("");
+            _status = new Label();
+            _status.Text = "";
+            _status.Font = new Font("Segoe UI", 9.5f);
             _status.ForeColor = Color.FromArgb(148, 163, 184);
-            _status.Dock = DockStyle.Bottom;
+            _status.AutoSize = false;
             _status.Height = 50;
             _status.TextAlign = ContentAlignment.MiddleCenter;
-            Controls.Add(_status);
 
             Panel body = new Panel();
-            body.Dock = DockStyle.Fill;
             body.Padding = new Padding(40);
-            Controls.Add(body);
+            body.AutoScroll = true;
 
             // operateurs
-            Label ol = Ui.Muted("Opérateur :");
+            Label ol = new Label();
+            ol.Text = "Opérateur :";
+            ol.Font = new Font("Segoe UI", 9.5f);
             ol.ForeColor = Color.FromArgb(148, 163, 184);
-            ol.Dock = DockStyle.Top;
+            ol.AutoSize = false;
             ol.Height = 28;
-            body.Controls.Add(ol);
+
             FlowLayoutPanel ops = new FlowLayoutPanel();
-            ops.Dock = DockStyle.Top;
-            ops.Height = 70;
+            ops.Height = 72;
             ops.FlowDirection = FlowDirection.LeftToRight;
+            ops.WrapContents = true;
             ops.Padding = new Padding(0, 4, 0, 4);
-            body.Controls.Add(ops);
             foreach (AtelierOperator op in _pair.Operators)
             {
                 FlatButton b = FlatButton.Styled(op.Initials, Theme.Primary, Color.White);
-                b.Width = 90;
-                b.Height = 54;
+                b.MinimumSize = new Size(90, 54);
                 b.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
                 string opId = op.UserId;
                 b.Click += delegate
                 {
                     _operatorId = opId;
-                    _operatorName = op.Initials;
                     foreach (Control c in ops.Controls)
                     {
                         ((FlatButton)c).BaseBackColor = Theme.Primary;
@@ -185,14 +223,15 @@ namespace Etabli
             }
 
             // PIN
-            Label pl = Ui.Muted("PIN (4 chiffres) :");
+            Label pl = new Label();
+            pl.Text = "PIN (4 chiffres) :";
+            pl.Font = new Font("Segoe UI", 9.5f);
             pl.ForeColor = Color.FromArgb(148, 163, 184);
-            pl.Dock = DockStyle.Top;
-            pl.Height = 28;
+            pl.AutoSize = false;
+            pl.Height = 32;
             pl.Padding = new Padding(0, 10, 0, 0);
-            body.Controls.Add(pl);
+
             TextBox pin = new TextBox();
-            pin.Dock = DockStyle.Top;
             pin.Height = 44;
             pin.Font = new Font("Segoe UI", 18f);
             pin.MaxLength = 4;
@@ -204,17 +243,17 @@ namespace Etabli
                 if (e.KeyChar == (char)8) return;
                 e.Handled = true;
             };
-            body.Controls.Add(pin);
 
             // numero de travail (scan)
-            Label wl = Ui.Muted("Numéro de travail (scannez ou tapez, Entrée pour valider) :");
+            Label wl = new Label();
+            wl.Text = "Numéro de travail (scannez ou tapez, Entrée pour valider) :";
+            wl.Font = new Font("Segoe UI", 9.5f);
             wl.ForeColor = Color.FromArgb(148, 163, 184);
-            wl.Dock = DockStyle.Top;
-            wl.Height = 28;
+            wl.AutoSize = false;
+            wl.Height = 34;
             wl.Padding = new Padding(0, 14, 0, 0);
-            body.Controls.Add(wl);
+
             _work = new TextBox();
-            _work.Dock = DockStyle.Top;
             _work.Height = 54;
             _work.Font = new Font("Consolas", 20f);
             _work.TextAlign = HorizontalAlignment.Center;
@@ -227,19 +266,20 @@ namespace Etabli
                     ValidateEntry(pin);
                 }
             };
-            body.Controls.Add(_work);
 
             // actions
             FlowLayoutPanel actions = new FlowLayoutPanel();
-            actions.Dock = DockStyle.Top;
             actions.Height = 90;
             actions.FlowDirection = FlowDirection.LeftToRight;
+            actions.WrapContents = true;
             actions.Padding = new Padding(0, 12, 0, 0);
-            body.Controls.Add(actions);
             AddAction(actions, "Démarrer", Theme.Ok, "demarrer", pin);
             AddAction(actions, "Pause", Theme.Warn, "pause", pin);
             AddAction(actions, "Terminé", Theme.Accent, "terminer", pin);
             AddAction(actions, "Problème", Theme.Danger, "probleme", pin);
+
+            Ui.Form(body, ol, ops, pl, pin, wl, _work, actions);
+            Ui.Stack(this, body, new Control[] { head }, new Control[] { _status });
 
             UpdateStatus("Choisissez l'opérateur, entrez le PIN, scannez le travail puis l'action.");
         }
@@ -247,8 +287,7 @@ namespace Etabli
         private void AddAction(FlowLayoutPanel parent, string label, Color color, string action, TextBox pin)
         {
             FlatButton b = FlatButton.Styled(label, color, Color.White);
-            b.Width = 150;
-            b.Height = 64;
+            b.MinimumSize = new Size(150, 64);
             b.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
             b.Click += delegate { DoAction(action, pin); };
             parent.Controls.Add(b);

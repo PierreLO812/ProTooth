@@ -34,6 +34,97 @@ namespace Etabli
         public abstract void NewPage();
         public abstract byte[] ToBytes();
 
+        public static float LineHeightMm(float sizePt)
+        {
+            float h = sizePt / MmPerPoint * 1.45f;
+            return h < 3.2f ? 3.2f : h;
+        }
+
+        public virtual float MeasureTextMm(string text, string font, float sizePt, bool bold)
+        {
+            return PdfCanvas.TextWidthPt(text ?? "", sizePt, bold) / MmPerPoint;
+        }
+
+        public List<string> WrapLines(string text, float wMm, string font, float sizePt, bool bold)
+        {
+            List<string> lines = new List<string>();
+            if (string.IsNullOrEmpty(text))
+            {
+                lines.Add("");
+                return lines;
+            }
+            float maxW = wMm > 2f ? wMm : 2f;
+            string normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
+            string[] paragraphs = normalized.Split('\n');
+            foreach (string para in paragraphs)
+            {
+                if (para.Length == 0)
+                {
+                    lines.Add("");
+                    continue;
+                }
+                string[] words = para.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (words.Length == 0)
+                {
+                    lines.Add("");
+                    continue;
+                }
+                string current = "";
+                foreach (string word in words)
+                {
+                    string candidate = current.Length == 0 ? word : (current + " " + word);
+                    if (MeasureTextMm(candidate, font, sizePt, bold) <= maxW)
+                    {
+                        current = candidate;
+                    }
+                    else
+                    {
+                        if (current.Length > 0)
+                        {
+                            lines.Add(current);
+                            current = "";
+                        }
+                        if (MeasureTextMm(word, font, sizePt, bold) <= maxW)
+                        {
+                            current = word;
+                        }
+                        else
+                        {
+                            // Mot plus long que la ligne : decoupe au caractere
+                            StringBuilder part = new StringBuilder();
+                            foreach (char ch in word)
+                            {
+                                string next = part.ToString() + ch;
+                                if (part.Length > 0 && MeasureTextMm(next, font, sizePt, bold) > maxW)
+                                {
+                                    lines.Add(part.ToString());
+                                    part.Length = 0;
+                                }
+                                part.Append(ch);
+                            }
+                            current = part.ToString();
+                        }
+                    }
+                }
+                if (current.Length > 0) lines.Add(current);
+            }
+            if (lines.Count == 0) lines.Add("");
+            return lines;
+        }
+
+        public float TextWrapped(float xMm, float yMm, float wMm, string font, float sizePt, bool bold, string text)
+        {
+            List<string> lines = WrapLines(text, wMm, font, sizePt, bold);
+            float lh = LineHeightMm(sizePt);
+            float cy = yMm;
+            foreach (string line in lines)
+            {
+                if (line.Length > 0) Text(xMm, cy, wMm, font, sizePt, bold, Left, line);
+                cy += lh;
+            }
+            return cy - yMm;
+        }
+
         public static string Num(float mm)
         {
             return (mm * MmPerPoint).ToString("0.##", CultureInfo.InvariantCulture);
@@ -127,7 +218,7 @@ namespace Etabli
                 case '\u0153': return 156;
                 case '\u0160': return 138;
                 case '\u0161': return 154;
-                case '\u0178': return 158;
+                case '\u0178': return 159;
                 case '\u017D': return 142;
                 case '\u017E': return 158;
                 default: return -1;
@@ -166,7 +257,7 @@ namespace Etabli
                 else
                 {
                     int b = WinAnsiByte(c);
-                    if (b >= 128) sb.Append("\\").Append(b.ToString("000", CultureInfo.InvariantCulture));
+                    if (b >= 128) sb.Append('\\').Append(Convert.ToString(b, 8).PadLeft(3, '0'));
                     else sb.Append(c);
                 }
             }
@@ -348,6 +439,8 @@ namespace Etabli
     {
         private PrintDocument _doc;
         private List<Action<Graphics, int>> _ops = new List<Action<Graphics, int>>();
+        private List<int> _opPages = new List<int>();
+        private int _printPageIndex = 1;
 
         public GdiCanvas(float widthMm, float heightMm, string docName)
         {
@@ -355,25 +448,54 @@ namespace Etabli
             HeightMm = heightMm;
             _doc = new PrintDocument();
             _doc.DocumentName = docName ?? AppInfo.ProductName;
+            _doc.BeginPrint += delegate { _printPageIndex = 1; };
             _doc.PrintPage += delegate(object s, PrintPageEventArgs e)
             {
-                float w = e.PageBounds.Width / e.PageSettings.PrinterResolution.X * 100f;
-                DrawAll(e.Graphics);
-                e.HasMorePages = false;
+                DrawPage(e.Graphics, _printPageIndex);
+                _printPageIndex++;
+                e.HasMorePages = _printPageIndex <= PageCount;
             };
         }
 
-        private void DrawAll(Graphics g)
+        public override float MeasureTextMm(string text, string font, float sizePt, bool bold)
+        {
+            if (string.IsNullOrEmpty(text)) return 0f;
+            try
+            {
+                using (Bitmap bmp = new Bitmap(1, 1))
+                using (Graphics g = Graphics.FromImage(bmp))
+                using (Font f = new Font(string.IsNullOrEmpty(font) ? "Arial" : font, sizePt,
+                    bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point))
+                {
+                    g.PageUnit = GraphicsUnit.Millimeter;
+                    return g.MeasureString(text, f, int.MaxValue, StringFormat.GenericTypographic).Width;
+                }
+            }
+            catch
+            {
+                return base.MeasureTextMm(text, font, sizePt, bold);
+            }
+        }
+
+        private void AddOp(Action<Graphics, int> op)
+        {
+            _ops.Add(op);
+            _opPages.Add(PageCount);
+        }
+
+        private void DrawPage(Graphics g, int targetPage)
         {
             g.PageUnit = GraphicsUnit.Display;
-            float scaleX = g.VisibleClipBounds.Width / (WidthMm * MmPerPoint) * MmPerPoint;
-            foreach (Action<Graphics, int> op in _ops) op(g, _page);
+            for (int i = 0; i < _ops.Count; i++)
+            {
+                if (_opPages[i] == targetPage) _ops[i](g, targetPage);
+            }
         }
 
         public override void Text(float xMm, float yMm, float wMm, string font,
             float sizePt, bool bold, int align, string text)
         {
-            _ops.Add(delegate(Graphics g, int page)
+            AddOp(delegate(Graphics g, int page)
             {
                 using (Font f = new Font("Arial", sizePt * 96f / 72f, bold ? FontStyle.Bold : FontStyle.Regular))
                 using (SolidBrush b = new SolidBrush(Color.Black))
@@ -392,7 +514,7 @@ namespace Etabli
 
         public override void Line(float x1, float y1, float x2, float y2, float widthPt)
         {
-            _ops.Add(delegate(Graphics g, int page)
+            AddOp(delegate(Graphics g, int page)
             {
                 using (Pen p = new Pen(Color.Black, widthPt))
                     g.DrawLine(p, Pt(x1), Pt(y1), Pt(x2), Pt(y2));
@@ -401,7 +523,7 @@ namespace Etabli
 
         public override void Rect(float xMm, float yMm, float wMm, float hMm, bool fill)
         {
-            _ops.Add(delegate(Graphics g, int page)
+            AddOp(delegate(Graphics g, int page)
             {
                 if (fill)
                 {
@@ -418,7 +540,7 @@ namespace Etabli
 
         public override void Image(byte[] jpeg, float xMm, float yMm, float wMm, float hMm)
         {
-            _ops.Add(delegate(Graphics g, int page)
+            AddOp(delegate(Graphics g, int page)
             {
                 using (MemoryStream ms = new MemoryStream(jpeg))
                 {
@@ -437,7 +559,7 @@ namespace Etabli
         // Dessin complet (utilise par l'apercu avant impression).
         public void DrawPreview(Graphics g)
         {
-            foreach (Action<Graphics, int> op in _ops) op(g, 1);
+            DrawPage(g, 1);
         }
 
         public PrintDocument Document { get { return _doc; } }

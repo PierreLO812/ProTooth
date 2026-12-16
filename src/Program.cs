@@ -20,17 +20,25 @@ namespace Etabli
             {
                 if (a == "--atelier") atelier = true;
             }
+            bool customRoot = Boot.ApplyRootArg(args);
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             CrashLog.Install();
             Boot.Load();
 
+            string mutexSuffix = "";
+            if (customRoot && !string.IsNullOrEmpty(Boot.RootDir))
+            {
+                mutexSuffix = "." + Store.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(
+                    Path.GetFullPath(Boot.RootDir).TrimEnd('\\', '/').ToLowerInvariant())).Substring(0, 12);
+            }
+
             if (atelier)
             {
                 // poste d'atelier : jamais le conteneur, jamais le coffre
                 bool atelierCreated;
-                using (Mutex mx = new Mutex(true, AppInfo.Mutex + ".Atelier", out atelierCreated))
+                using (Mutex mx = new Mutex(true, AppInfo.Mutex + ".Atelier" + mutexSuffix, out atelierCreated))
                 {
                     if (!atelierCreated)
                     {
@@ -44,7 +52,7 @@ namespace Etabli
             }
 
             bool createdNew;
-            using (Mutex mx = new Mutex(true, AppInfo.Mutex, out createdNew))
+            using (Mutex mx = new Mutex(true, AppInfo.Mutex + mutexSuffix, out createdNew))
             {
                 if (!createdNew)
                 {
@@ -55,8 +63,23 @@ namespace Etabli
 
                 Store.DataDir = Boot.DataFolder;
 
+                BootStartupState state = Boot.StartupState(Store.DataDir);
+                if (state == BootStartupState.IncompleteInstall)
+                {
+                    DialogResult r = MessageBox.Show(
+                        "Installation inachevée détectée dans :\n" + Store.DataDir + "\n\n" +
+                        "La clé de démarrage existante sera conservée sous un nom d'archive (aucune suppression) " +
+                        "puis l'assistant de premier lancement va redémarrer.\n\n" +
+                        "Souhaitez-vous recommencer l'assistant ?",
+                        AppInfo.ProductName + " — Installation inachevée",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    if (r != DialogResult.Yes) return;
+                    Boot.ArchiveIncompleteKey(Store.DataDir);
+                    state = BootStartupState.Wizard;
+                }
+
                 // premier lancement : assistant (coffre + phrase + gerant)
-                if (!File.Exists(Vault.KeyPathFor(Store.DataDir)))
+                if (state == BootStartupState.Wizard)
                 {
                     using (FirstRunWizard wizard = new FirstRunWizard())
                     {
@@ -66,6 +89,15 @@ namespace Etabli
                 }
                 else
                 {
+                    if (!File.Exists(Vault.KeyPathFor(Store.DataDir)))
+                    {
+                        MessageBox.Show(
+                            "Des données chiffrées (" + AppInfo.ContainerFile + ") existent dans :\n" + Store.DataDir + "\n" +
+                            "mais le fichier de clé (" + AppInfo.KeyFile + ") est introuvable.\n\n" +
+                            "Restaurez " + AppInfo.KeyFile + " depuis une sauvegarde avant de relancer " + AppInfo.ProductName + ".",
+                            AppInfo.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
                     // deverrouillage : DPAPI du poste, sinon phrase de recuperation
                     if (!Vault.UnlockWithDpapi(Store.DataDir))
                     {
@@ -83,6 +115,14 @@ namespace Etabli
                 }
 
                 Store.Load();
+                if (Store.UnreadableContainer)
+                {
+                    using (RecoveryDialog rec = new RecoveryDialog())
+                    {
+                        if (rec.ShowDialog() != DialogResult.OK || Store.UnreadableContainer)
+                            return;
+                    }
+                }
                 LicenseState.Evaluate();
 
                 // connexion (echecs comptes, delai progressif dans Store.Login)
@@ -118,6 +158,148 @@ namespace Etabli
                     catch { }
                     try { Store.CleanupTempFiles(); }
                     catch { }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Ecran de recuperation M9 : affiche si data.etdb est illisible.
+    // Ne tente aucune ecriture tant que l'utilisateur n'a pas explicitement
+    // choisi une sauvegarde ou une copie a restaurer.
+    // ------------------------------------------------------------------
+    public class RecoveryDialog : TvForm
+    {
+        private DataGridView _grid;
+        private System.Collections.Generic.List<RecoveryCandidate> _items;
+        private FlatButton _restoreBtn;
+
+        public RecoveryDialog()
+        {
+            Text = AppInfo.ProductName + " — Récupération des données";
+            ClientSize = new System.Drawing.Size(760, 440);
+            MinimumSize = new System.Drawing.Size(640, 380);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Theme.Bg;
+            Icon = AppIcon.Load();
+
+            Panel root = new Panel();
+            root.Dock = DockStyle.Fill;
+            root.Padding = new Padding(20);
+            Controls.Add(root);
+
+            Label title = Ui.Caption("Le fichier de données est illisible ou altéré", true, 13f);
+            title.ForeColor = Theme.Danger;
+            title.Dock = DockStyle.Top;
+            title.Height = 32;
+
+            Label intro = Ui.Muted(
+                "Le conteneur " + AppInfo.ContainerFile + " n'a pas pu être ouvert. " +
+                "Aucune donnée n'a été écrasée ; une copie de sauvegarde du fichier endommagé a été conservée dans le dossier de données. " +
+                "Choisissez ci-dessous une sauvegarde ou une copie saine à restaurer, ou quittez pour intervenir manuellement.");
+            intro.Dock = DockStyle.Top;
+            intro.Height = 68;
+
+            _grid = new DataGridView();
+            UiGrid.Setup(_grid);
+            _grid.Dock = DockStyle.Fill;
+            _grid.Columns.Add("n", "Fichier");
+            _grid.Columns.Add("k", "Origine");
+            _grid.Columns.Add("d", "Date");
+            _grid.Columns.Add("s", "Taille");
+
+            FlowLayoutPanel bar = new FlowLayoutPanel();
+            bar.Dock = DockStyle.Bottom;
+            bar.Height = 48;
+            bar.FlowDirection = FlowDirection.RightToLeft;
+            bar.Padding = new Padding(0, 8, 0, 0);
+
+            FlatButton quit = FlatButton.SecondaryBtn("Quitter");
+            quit.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+
+            _restoreBtn = FlatButton.PrimaryBtn("Restaurer celui-ci");
+            _restoreBtn.Click += delegate { RestoreSelected(); };
+
+            FlatButton browse = FlatButton.SecondaryBtn("Choisir un autre fichier…");
+            browse.Click += delegate { RestoreFromFile(); };
+
+            bar.Controls.Add(quit);
+            bar.Controls.Add(_restoreBtn);
+            bar.Controls.Add(browse);
+
+            root.Controls.Add(_grid);
+            root.Controls.Add(intro);
+            root.Controls.Add(title);
+            root.Controls.Add(bar);
+
+            CancelButton = quit;
+            LoadCandidates();
+        }
+
+        private void LoadCandidates()
+        {
+            _items = Store.ListRecoveryCandidates();
+            _grid.Rows.Clear();
+            foreach (RecoveryCandidate c in _items)
+            {
+                _grid.Rows.Add(Path.GetFileName(c.Path), c.Kind, c.Date.ToString("dd/MM/yyyy HH:mm"), ReceptionPage.HumanSize(c.Size));
+            }
+            _restoreBtn.Enabled = _items.Count > 0;
+        }
+
+        private void RestoreSelected()
+        {
+            if (_grid.CurrentRow == null || _grid.CurrentRow.Index < 0 || _grid.CurrentRow.Index >= _items.Count)
+            {
+                Ui.NotifyError("Sélectionnez un fichier à restaurer.");
+                return;
+            }
+            RecoveryCandidate c = _items[_grid.CurrentRow.Index];
+            string fname = Path.GetFileName(c.Path);
+            if (!Ui.Confirm(this, "Restaurer " + fname + " ?",
+                "Cette opération remplace " + AppInfo.ContainerFile + " par le fichier sélectionné (" + c.Kind + ").", false))
+                return;
+            try
+            {
+                if (!c.IsContainerFile) BackupEngine.Restore(c.Path);
+                else BackupEngine.RestoreContainerFile(c.Path);
+                if (Store.UnreadableContainer)
+                {
+                    Ui.NotifyError("Le fichier restauré n'a pas pu être relu.");
+                    return;
+                }
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                Ui.NotifyError(ex.Message);
+            }
+        }
+
+        private void RestoreFromFile()
+        {
+            using (OpenFileDialog d = new OpenFileDialog())
+            {
+                d.Filter = "Sauvegardes et conteneurs (*" + AppInfo.BackupExt + ";*.etdb;*.bak)|*" + AppInfo.BackupExt + ";*.etdb;*.bak|Tous les fichiers (*.*)|*.*";
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    if (d.FileName.EndsWith(AppInfo.BackupExt, StringComparison.OrdinalIgnoreCase))
+                        BackupEngine.Restore(d.FileName);
+                    else
+                        BackupEngine.RestoreContainerFile(d.FileName);
+                    if (Store.UnreadableContainer)
+                    {
+                        Ui.NotifyError("Le fichier sélectionné n'a pas pu être relu.");
+                        return;
+                    }
+                    DialogResult = DialogResult.OK;
+                    Close();
+                }
+                catch (Exception ex)
+                {
+                    Ui.NotifyError(ex.Message);
                 }
             }
         }

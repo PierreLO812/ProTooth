@@ -71,6 +71,7 @@ namespace Etabli
             FormClosing += OnClosingForm;
             Load += delegate { RestoreWorkspace(); };
             _tabs.SelectedIndexChanged += delegate { ActivateCurrent(); };
+            BackupEngine.AfterRestore += OnAfterRestore;
 
             // onglet Aujourd'hui au demarrage
             _tabs.SelectedIndex = 0;
@@ -86,25 +87,28 @@ namespace Etabli
             _side.Dock = DockStyle.Left;
             _side.Width = 200;
             _side.BackColor = Theme.PrimaryDark;
+            _side.AutoScroll = true;
             Controls.Add(_side);
 
+            List<Control> items = new List<Control>();
             Label brand = new Label();
+            brand.Name = "nav.brand";
             brand.Text = AppInfo.ProductName;
             brand.ForeColor = Color.White;
             brand.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
-            brand.Dock = DockStyle.Top;
+            brand.AutoSize = false;
             brand.Height = 56;
             brand.TextAlign = ContentAlignment.MiddleCenter;
-            _side.Controls.Add(brand);
+            items.Add(brand);
 
-            for (int i = _nav.Count - 1; i >= 0; i--)
+            for (int i = 0; i < _nav.Count; i++)
             {
                 string key = _nav[i][0];
                 string label = _nav[i][1];
                 Button b = new Button();
+                b.Name = "nav." + key;
                 b.Text = "  " + label;
-                b.Dock = DockStyle.Top;
-                b.Height = 42;
+                b.Height = 40;
                 b.FlatStyle = FlatStyle.Flat;
                 b.FlatAppearance.BorderSize = 0;
                 b.FlatAppearance.MouseOverBackColor = Theme.Primary;
@@ -114,14 +118,16 @@ namespace Etabli
                 b.TextAlign = ContentAlignment.MiddleLeft;
                 b.Cursor = Cursors.Hand;
                 b.Click += delegate { NavTo(key); };
-                _side.Controls.Add(b);
+                items.Add(b);
                 _navButtons[key] = b;
             }
+            Ui.Form(_side, items.ToArray());
         }
 
         private void BuildTabs()
         {
             _tabs = new TabControl();
+            _tabs.Name = "main.tabs";
             _tabs.Dock = DockStyle.Fill;
             _tabs.Font = new Font("Segoe UI", 9.5f);
             _tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
@@ -133,7 +139,6 @@ namespace Etabli
                 {
                     e.Graphics.FillRectangle(back, e.Bounds);
                 }
-                bool isWork = e.Index >= _nav.Count;
                 TextRenderer.DrawText(e.Graphics, _tabs.TabPages[e.Index].Text,
                     new Font("Segoe UI", 9.5f, selected ? FontStyle.Bold : FontStyle.Regular),
                     e.Bounds, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
@@ -206,57 +211,69 @@ namespace Etabli
 
         private void BuildStatusBar()
         {
-            Panel bar = new Panel();
+            TableLayoutPanel bar = new TableLayoutPanel();
             bar.Dock = DockStyle.Bottom;
-            bar.Height = 32;
+            bar.Height = 34;
             bar.BackColor = Theme.Panel;
+            bar.ColumnCount = 6;
+            bar.RowCount = 1;
+            bar.Padding = new Padding(4, 0, 4, 0);
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18f));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16f));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32f));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 14f));
+            bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             Controls.Add(bar);
 
             _licLabel = new Label();
-            _licLabel.Dock = DockStyle.Left;
-            _licLabel.Width = 260;
+            _licLabel.Dock = DockStyle.Fill;
+            _licLabel.AutoSize = false;
             _licLabel.ForeColor = Theme.Text;
             _licLabel.TextAlign = ContentAlignment.MiddleLeft;
-            _licLabel.Padding = new Padding(8, 0, 0, 0);
+            _licLabel.Padding = new Padding(6, 0, 4, 0);
             _licLabel.Font = new Font("Segoe UI", 9f);
-            bar.Controls.Add(_licLabel);
 
             _lockLabel = new Label();
-            _lockLabel.Dock = DockStyle.Left;
-            _lockLabel.Width = 240;
+            _lockLabel.Dock = DockStyle.Fill;
+            _lockLabel.AutoSize = false;
             _lockLabel.TextAlign = ContentAlignment.MiddleLeft;
             _lockLabel.Font = new Font("Segoe UI", 9f);
-            bar.Controls.Add(_lockLabel);
 
             _askLock = FlatButton.SecondaryBtn("Demander la main");
-            _askLock.Dock = DockStyle.Left;
-            _askLock.Width = 130;
-            _askLock.Height = 26;
             _askLock.Visible = false;
+            _askLock.Margin = new Padding(2, 2, 2, 2);
             _askLock.Click += delegate { AskForLock(); };
-            bar.Controls.Add(_askLock);
 
             _userLabel = new Label();
-            _userLabel.Dock = DockStyle.Left;
-            _userLabel.Width = 220;
+            _userLabel.Dock = DockStyle.Fill;
+            _userLabel.AutoSize = false;
             _userLabel.TextAlign = ContentAlignment.MiddleLeft;
             _userLabel.Font = new Font("Segoe UI", 9f);
-            bar.Controls.Add(_userLabel);
+
+            _alertLabel = new Label();
+            _alertLabel.Dock = DockStyle.Fill;
+            _alertLabel.AutoSize = false;
+            _alertLabel.TextAlign = ContentAlignment.MiddleRight;
+            _alertLabel.Padding = new Padding(0, 0, 6, 0);
+            _alertLabel.ForeColor = Theme.Danger;
+            _alertLabel.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
 
             _dataLabel = new Label();
             _dataLabel.Dock = DockStyle.Fill;
+            _dataLabel.AutoSize = false;
             _dataLabel.TextAlign = ContentAlignment.MiddleLeft;
             _dataLabel.ForeColor = Theme.Muted;
             _dataLabel.Font = new Font("Segoe UI", 9f);
-            bar.Controls.Add(_dataLabel);
 
-            _alertLabel = new Label();
-            _alertLabel.Dock = DockStyle.Right;
-            _alertLabel.Width = 320;
-            _alertLabel.TextAlign = ContentAlignment.MiddleRight;
-            _alertLabel.ForeColor = Theme.Danger;
-            _alertLabel.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            bar.Controls.Add(_alertLabel);
+            bar.Controls.Add(_licLabel, 0, 0);
+            bar.Controls.Add(_lockLabel, 1, 0);
+            bar.Controls.Add(_askLock, 2, 0);
+            bar.Controls.Add(_userLabel, 3, 0);
+            bar.Controls.Add(_dataLabel, 4, 0);
+            bar.Controls.Add(_alertLabel, 5, 0);
+            _tabs.BringToFront();
         }
 
         // ---------------- navigation ----------------
@@ -296,6 +313,8 @@ namespace Etabli
             if (_pages.ContainsKey(key)) return;
             UserControl page = CreatePage(key);
             if (page == null) return;
+            page.Name = "page." + key;
+            TvForm.SyncAccessibleIds(page);
             _pages[key] = page;
             tp.Controls.Add(page);
         }
@@ -579,6 +598,7 @@ namespace Etabli
             if (_closing) return;
             try
             {
+                LicenseState.TouchLastSeen();
                 if (NasLock.IsWriter)
                 {
                     if (!NasLock.EnsureStillWriter())
@@ -599,6 +619,51 @@ namespace Etabli
             {
                 RefreshActive();
             }
+        }
+
+        private void OnAfterRestore()
+        {
+            if (_closing || IsDisposed) return;
+            try
+            {
+                foreach (Form f in OwnedForms)
+                {
+                    if (f is DetachedWorkForm) f.Close();
+                }
+                for (int i = _tabs.TabPages.Count - 1; i >= _nav.Count; i--)
+                {
+                    _tabs.TabPages.RemoveAt(i);
+                }
+                _workTabIds.Clear();
+                _lastClosed = null;
+                LicenseState.Evaluate();
+                foreach (KeyValuePair<string, UserControl> kv in _pages)
+                {
+                    if (kv.Value == null) continue;
+                    try
+                    {
+                        kv.Value.GetType().InvokeMember("RefreshData",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.InvokeMethod,
+                            null, kv.Value, null);
+                    }
+                    catch { }
+                }
+                UpdateStatus();
+                if (Store.CurrentUser == null)
+                {
+                    using (LoginForm login = new LoginForm(false))
+                    {
+                        if (login.ShowDialog(this) != DialogResult.OK || login.Authenticated == null)
+                        {
+                            Close();
+                            return;
+                        }
+                    }
+                    UpdateStatus();
+                }
+                RefreshActive();
+            }
+            catch { }
         }
 
         public void LockNow()
@@ -631,9 +696,10 @@ namespace Etabli
         {
             if (_closing) return;
             _closing = true;
+            BackupEngine.AfterRestore -= OnAfterRestore;
             try
             {
-                if (Store.CurrentUser != null)
+                if (Store.CurrentUser != null && !Store.UnreadableContainer)
                 {
                     Store.SetWorkspace(Store.CurrentUser.Id, _workTabIds, "");
                 }
@@ -695,19 +761,16 @@ namespace Etabli
             KeyPreview = true;
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
 
-            _wf.Dock = DockStyle.Fill;
-            Controls.Add(_wf);
-
             FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 44;
+            bar.Height = 46;
             bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(8);
+            bar.Padding = new Padding(8, 6, 8, 6);
             bar.BackColor = Theme.Bg;
-            Controls.Add(bar);
             FlatButton reattach = FlatButton.PrimaryBtn("Rattacher à la fenêtre principale");
             reattach.Click += delegate { Close(); _owner.Reattach(_wf, _id); };
             bar.Controls.Add(reattach);
+
+            Ui.Stack(this, _wf, new Control[] { bar }, null);
         }
     }
 }

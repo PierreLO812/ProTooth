@@ -76,18 +76,18 @@ namespace Etabli
 
         private void BuildToolbar()
         {
-            Panel bar = new Panel();
+            FlowLayoutPanel bar = Ui.Toolbar();
             bar.Dock = DockStyle.Top;
-            bar.Height = 56;
-            bar.BackColor = Theme.Bg;
+            bar.Padding = new Padding(12, 8, 12, 6);
 
             Label l = Ui.Muted("Rechercher (code ou alias) :");
-            l.Location = new Point(16, 20);
+            l.Margin = new Padding(0, 7, 6, 4);
             bar.Controls.Add(l);
 
             _search = Ui.Input();
-            _search.Location = new Point(200, 14);
+            _search.Name = "catalog.search";
             _search.Width = 180;
+            _search.Margin = new Padding(0, 3, 10, 3);
             _search.KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Enter) { FindProduct(); e.Handled = true; e.SuppressKeyPress = true; }
@@ -95,20 +95,14 @@ namespace Etabli
             bar.Controls.Add(_search);
 
             FlatButton find = FlatButton.SecondaryBtn("Trouver");
-            find.Location = new Point(395, 12);
-            find.Width = 90;
             find.Click += delegate { FindProduct(); };
             bar.Controls.Add(find);
 
             FlatButton csv = FlatButton.SecondaryBtn("Export CSV");
-            csv.Location = new Point(500, 12);
-            csv.Width = 120;
             csv.Click += delegate { ExportCsv(); };
             bar.Controls.Add(csv);
 
             FlatButton sample = FlatButton.GhostBtn("Catalogue d'exemple");
-            sample.Location = new Point(635, 12);
-            sample.Width = 165;
             sample.Click += delegate { InstallSample(); };
             bar.Controls.Add(sample);
 
@@ -133,6 +127,7 @@ namespace Etabli
             TabPage page = new TabPage("Produits");
             page.BackColor = Theme.Panel;
             _prodGrid = NewGrid();
+            _prodGrid.Name = "catalog.grid";
             AddCol(_prodGrid, "code", "Code", 12);
             AddCol(_prodGrid, "lib", "Libellé", 28);
             AddCol(_prodGrid, "fam", "Famille", 12);
@@ -154,18 +149,15 @@ namespace Etabli
                 Produit p = _prodGrid.Rows[e.RowIndex].Tag as Produit;
                 if (p != null) EditProduit(p);
             };
-            page.Controls.Add(_prodGrid);
 
-            Panel strip = Strip();
+            FlowLayoutPanel strip = Ui.Toolbar();
+            strip.BackColor = Theme.Panel;
             _btnNewProd = FlatButton.PrimaryBtn("Nouveau produit");
-            _btnNewProd.Location = new Point(12, 8);
-            _btnNewProd.Width = 140;
+            _btnNewProd.Name = "catalog.new";
             _btnNewProd.Click += delegate { NewProduit(); };
             strip.Controls.Add(_btnNewProd);
 
             _btnEditProd = FlatButton.SecondaryBtn("Modifier");
-            _btnEditProd.Location = new Point(165, 8);
-            _btnEditProd.Width = 95;
             _btnEditProd.Click += delegate
             {
                 Produit p = Store.GetProduit(_selectedProduitId);
@@ -175,11 +167,9 @@ namespace Etabli
             strip.Controls.Add(_btnEditProd);
 
             _btnOffProd = FlatButton.DangerBtn("Désactiver");
-            _btnOffProd.Location = new Point(273, 8);
-            _btnOffProd.Width = 105;
             _btnOffProd.Click += delegate { DeactivateProduit(); };
             strip.Controls.Add(_btnOffProd);
-            page.Controls.Add(strip);
+            Ui.Stack(page, _prodGrid, new Control[] { strip }, null);
             return page;
         }
 
@@ -199,22 +189,20 @@ namespace Etabli
                 Produit p = _tarifGrid.Rows[e.RowIndex].Tag as Produit;
                 if (p != null) EditTarif(p);
             };
-            page.Controls.Add(_tarifGrid);
 
-            Panel strip = Strip();
+            FlowLayoutPanel strip = Ui.Toolbar();
+            strip.BackColor = Theme.Panel;
             Label l = Ui.Muted("Cabinet :");
-            l.Location = new Point(12, 14);
+            l.Margin = new Padding(0, 7, 6, 4);
             strip.Controls.Add(l);
 
             _tarifClient = Ui.Combo();
-            _tarifClient.Location = new Point(85, 10);
-            _tarifClient.Width = 280;
+            _tarifClient.Width = 260;
+            _tarifClient.Margin = new Padding(0, 3, 10, 3);
             _tarifClient.SelectedIndexChanged += delegate { LoadTarifs(); };
             strip.Controls.Add(_tarifClient);
 
             _btnTarif = FlatButton.PrimaryBtn("Définir / modifier un tarif");
-            _btnTarif.Location = new Point(380, 8);
-            _btnTarif.Width = 210;
             _btnTarif.Click += delegate
             {
                 Produit p = SelectedTarifProduct();
@@ -222,7 +210,7 @@ namespace Etabli
                 EditTarif(p);
             };
             strip.Controls.Add(_btnTarif);
-            page.Controls.Add(strip);
+            Ui.Stack(page, _tarifGrid, new Control[] { strip }, null);
             return page;
         }
 
@@ -240,12 +228,10 @@ namespace Etabli
                 PalierRemise p = _palierGrid.Rows[e.RowIndex].Tag as PalierRemise;
                 if (p != null) EditPalier(p);
             };
-            page.Controls.Add(_palierGrid);
 
-            Panel strip = Strip();
+            FlowLayoutPanel strip = Ui.Toolbar();
+            strip.BackColor = Theme.Panel;
             _btnNewPalier = FlatButton.PrimaryBtn("Nouveau palier");
-            _btnNewPalier.Location = new Point(12, 8);
-            _btnNewPalier.Width = 130;
             _btnNewPalier.Click += delegate
             {
                 PalierRemise p = new PalierRemise();
@@ -254,8 +240,6 @@ namespace Etabli
             strip.Controls.Add(_btnNewPalier);
 
             _btnEditPalier = FlatButton.SecondaryBtn("Modifier");
-            _btnEditPalier.Location = new Point(155, 8);
-            _btnEditPalier.Width = 95;
             _btnEditPalier.Click += delegate
             {
                 if (_palierGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un palier."); return; }
@@ -263,7 +247,7 @@ namespace Etabli
                 if (p != null) EditPalier(p);
             };
             strip.Controls.Add(_btnEditPalier);
-            page.Controls.Add(strip);
+            Ui.Stack(page, _palierGrid, new Control[] { strip }, null);
             return page;
         }
 
@@ -282,18 +266,14 @@ namespace Etabli
                 Kit k = _kitGrid.Rows[e.RowIndex].Tag as Kit;
                 if (k != null) EditKit(k);
             };
-            page.Controls.Add(_kitGrid);
 
-            Panel strip = Strip();
+            FlowLayoutPanel strip = Ui.Toolbar();
+            strip.BackColor = Theme.Panel;
             _btnNewKit = FlatButton.PrimaryBtn("Nouveau kit");
-            _btnNewKit.Location = new Point(12, 8);
-            _btnNewKit.Width = 110;
             _btnNewKit.Click += delegate { EditKit(new Kit()); };
             strip.Controls.Add(_btnNewKit);
 
             _btnEditKit = FlatButton.SecondaryBtn("Modifier");
-            _btnEditKit.Location = new Point(135, 8);
-            _btnEditKit.Width = 95;
             _btnEditKit.Click += delegate
             {
                 if (_kitGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un kit."); return; }
@@ -301,7 +281,7 @@ namespace Etabli
                 if (k != null) EditKit(k);
             };
             strip.Controls.Add(_btnEditKit);
-            page.Controls.Add(strip);
+            Ui.Stack(page, _kitGrid, new Control[] { strip }, null);
             return page;
         }
 
@@ -322,18 +302,14 @@ namespace Etabli
                 ModeleEtape m = _etapeGrid.Rows[e.RowIndex].Tag as ModeleEtape;
                 if (m != null) EditEtape(m);
             };
-            page.Controls.Add(_etapeGrid);
 
-            Panel strip = Strip();
+            FlowLayoutPanel strip = Ui.Toolbar();
+            strip.BackColor = Theme.Panel;
             _btnNewEtape = FlatButton.PrimaryBtn("Nouveau modèle");
-            _btnNewEtape.Location = new Point(12, 8);
-            _btnNewEtape.Width = 130;
             _btnNewEtape.Click += delegate { EditEtape(new ModeleEtape()); };
             strip.Controls.Add(_btnNewEtape);
 
             _btnEditEtape = FlatButton.SecondaryBtn("Modifier");
-            _btnEditEtape.Location = new Point(155, 8);
-            _btnEditEtape.Width = 95;
             _btnEditEtape.Click += delegate
             {
                 if (_etapeGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un modèle d'étape."); return; }
@@ -341,7 +317,7 @@ namespace Etabli
                 if (m != null) EditEtape(m);
             };
             strip.Controls.Add(_btnEditEtape);
-            page.Controls.Add(strip);
+            Ui.Stack(page, _etapeGrid, new Control[] { strip }, null);
             return page;
         }
 
@@ -1048,17 +1024,13 @@ namespace Etabli
                 lMat.Padding = new Padding(0, 4, 0, 0);
                 left.Controls.Add(lMat);
 
-                Panel matStrip = new Panel();
+                FlowLayoutPanel matStrip = Ui.Toolbar();
+                matStrip.Padding = new Padding(0, 4, 0, 4);
                 matStrip.Dock = DockStyle.Bottom;
-                matStrip.Height = 44;
                 FlatButton addMat = FlatButton.SecondaryBtn("Ajouter un matériau");
-                addMat.Location = new Point(0, 6);
-                addMat.Width = 150;
                 addMat.Click += delegate { AddMaterial(); };
                 matStrip.Controls.Add(addMat);
                 FlatButton delMat = FlatButton.SecondaryBtn("Retirer");
-                delMat.Location = new Point(160, 6);
-                delMat.Width = 90;
                 delMat.Click += delegate
                 {
                     int idx = _mats.SelectedIndex;
@@ -1329,31 +1301,8 @@ namespace Etabli
         private static DataGridView NewGrid()
         {
             DataGridView g = new DataGridView();
+            UiGrid.Setup(g);
             g.Dock = DockStyle.Fill;
-            g.BackgroundColor = Theme.Panel;
-            g.BorderStyle = BorderStyle.None;
-            g.Font = new Font("Segoe UI", 9F);
-            g.ForeColor = Theme.Text;
-            g.RowHeadersVisible = false;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.ReadOnly = true;
-            g.MultiSelect = false;
-            g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Muted;
-            g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.Bg;
-            g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            g.ColumnHeadersHeight = 30;
-            g.RowTemplate.Height = 30;
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.GridColor = Theme.Border;
             return g;
         }
 
@@ -1361,15 +1310,6 @@ namespace Etabli
         {
             g.Columns.Add(name, header);
             g.Columns[name].FillWeight = weight;
-        }
-
-        private static Panel Strip()
-        {
-            Panel p = new Panel();
-            p.Dock = DockStyle.Top;
-            p.Height = 48;
-            p.BackColor = Theme.Panel;
-            return p;
         }
 
         private static void AddRow(TableLayoutPanel t, string label, Control value)

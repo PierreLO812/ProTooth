@@ -45,18 +45,19 @@ namespace Etabli
             }
 
             // Premiere passe : collecter uniquement les entrees disponibles
-            // sur disque (un fichier absent ne doit jamais fausser le compteur
-            // d'entetes, sinon l'archive serait illisible a la restauration).
+            // sur disque (conteneur + fichiers courants + fichiers archives + archives annuelles).
             List<string> names = new List<string>();
             List<byte[]> blobs = new List<byte[]>();
             names.Add("data");
             blobs.Add(File.ReadAllBytes(Store.ContainerPath));
-            foreach (FichierRef f in (Store.Data.Fichiers ?? new List<FichierRef>()))
+            HashSet<string> addedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in Store.AllReferencedFileKeys())
             {
-                string fp = Store.FilePath(f);
+                if (!addedKeys.Add(key)) continue;
+                string fp = Path.Combine(Store.FilesDir, key);
                 if (File.Exists(fp))
                 {
-                    names.Add("files/" + f.StorageKey);
+                    names.Add("files/" + key);
                     blobs.Add(File.ReadAllBytes(fp));
                 }
             }
@@ -116,43 +117,161 @@ namespace Etabli
                 b.Path = path;
                 b.Kind = name.Contains("-") ? name.Substring(0, name.IndexOf('-')) : "manuel";
                 b.Size = new FileInfo(path).Length;
-                try { b.Date = DateTime.ParseExact(name.Substring(name.LastIndexOf('-') + 1), "yyyyMMdd-HHmmss", null); }
+                try { b.Date = DateTime.ParseExact(name.Substring(name.LastIndexOf('-') + 1), "yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture); }
                 catch { b.Date = File.GetLastWriteTime(path); }
                 list.Add(b);
             }
             return list;
         }
 
-        // Sauvegarde de sécurité pre-restauration, puis restauration vérifiée.
+        public static event Action AfterRestore;
+
+        public static bool CanRestore(out string why)
+        {
+            why = "";
+            if (!Vault.Unlocked)
+            {
+                why = "Le coffre de clé n'est pas ouvert.";
+                return false;
+            }
+            if (!Store.UnreadableContainer)
+            {
+                if (Store.CurrentUser == null)
+                {
+                    why = "Aucune session ouverte.";
+                    return false;
+                }
+                if (Store.CurrentUser.Role != "gerant")
+                {
+                    why = "Votre rôle (" + Store.RoleLabel(Store.CurrentUser.Role) + ") ne permet pas la restauration (réservée au gérant).";
+                    return false;
+                }
+            }
+            // M3 : verrou d'ecriture requis (lecture seule de licence permise, spec §9)
+            if (Store.WritesBlocked)
+            {
+                why = "Restauration refusée : ce poste est en lecture seule (" + Store.WritesBlockedReason + ").";
+                return false;
+            }
+            if (!NasLock.IsWriter)
+            {
+                if (NasLock.HasActiveOtherWriter())
+                {
+                    why = "Restauration refusée : un autre poste détient le verrou d'écriture.";
+                    return false;
+                }
+            }
+            else if (!NasLock.EnsureStillWriter())
+            {
+                why = "Restauration refusée : le verrou d'écriture a été perdu.";
+                return false;
+            }
+            return true;
+        }
+
+        private static string ValidateEntryFileName(string fullKey, string prefix)
+        {
+            string sub = fullKey.Substring(prefix.Length);
+            if (string.IsNullOrEmpty(sub))
+                throw new Exception("Nom d'entrée vide dans l'archive : " + fullKey);
+            if (sub.IndexOf("..", StringComparison.Ordinal) >= 0 ||
+                sub.IndexOf(':') >= 0 ||
+                sub.IndexOf('\\') >= 0 ||
+                sub.IndexOf('/') >= 0 ||
+                !string.Equals(Path.GetFileName(sub), sub, StringComparison.Ordinal))
+            {
+                throw new Exception("Nom d'entrée dangereux refusé dans l'archive : " + fullKey);
+            }
+            return sub;
+        }
+
+        // Sauvegarde de sécurité pre-restauration, puis restauration vérifiée (B5, M3).
         public static void Restore(string backupPath)
         {
+            string why;
+            if (!CanRestore(out why))
+                throw new Exception(why);
+
             byte[] boxed = File.ReadAllBytes(backupPath);
             byte[] plain;
             if (!AesBox.TryDecrypt(Vault.MasterKey, boxed, out plain))
-                throw new Exception("Cette sauvegarde ne peut pas etre ouverte (cle inconnue ou archive alteree).");
+                throw new Exception("Cette sauvegarde ne peut pas être ouverte (clé inconnue ou archive altérée).");
             Dictionary<string, byte[]> entries = ReadArchive(plain);
 
-            // vérification d'integrite avant tout remplacement
-            if (!entries.ContainsKey("data")) throw new Exception("Archive de sauvegarde incomplete.");
+            // vérification d'integrite et validation des noms AVANT toute ecriture
+            if (!entries.ContainsKey("data")) throw new Exception("Archive de sauvegarde incomplète.");
             byte[] containerBytes = entries["data"];
             byte[] check;
             if (!AesBox.TryDecrypt(Vault.MasterKey, containerBytes, out check))
-                throw new Exception("La vérification d'integrite de la sauvegarde a échoué.");
+                throw new Exception("La vérification d'intégrité de la sauvegarde a échoué.");
+            foreach (KeyValuePair<string, byte[]> kv in entries)
+            {
+                if (string.Equals(kv.Key, "data", StringComparison.OrdinalIgnoreCase)) continue;
+                if (kv.Key.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
+                    ValidateEntryFileName(kv.Key, "files/");
+                else if (kv.Key.StartsWith("archives/", StringComparison.OrdinalIgnoreCase))
+                    ValidateEntryFileName(kv.Key, "archives/");
+                else
+                    throw new Exception("Entrée inconnue dans l'archive de sauvegarde : " + kv.Key);
+            }
 
-            // sécurité : snapshot de l'etat actuel
-            try { CreateBackup(TargetFolder(), "manual"); } catch { }
+            // sécurité (B5) : instantane pre-restauration obligatoire si le conteneur courant est sain
+            if (!Store.UnreadableContainer && File.Exists(Store.ContainerPath))
+            {
+                CreateBackup(TargetFolder(), "manual");
+            }
 
-            // remplacement atomique du conteneur
+            // remplacement atomique du conteneur et des fichiers
             Store.AtomicWrite(Store.ContainerPath, containerBytes);
             Directory.CreateDirectory(Store.FilesDir);
             foreach (KeyValuePair<string, byte[]> kv in entries)
             {
-                if (kv.Key.StartsWith("files/"))
-                    Store.AtomicWrite(Path.Combine(Store.FilesDir, kv.Key.Substring(6)), kv.Value);
-                else if (kv.Key.StartsWith("archives/"))
-                    Store.AtomicWrite(Path.Combine(Store.DataDir, kv.Key.Substring(9)), kv.Value);
+                if (kv.Key.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
+                {
+                    string safe = ValidateEntryFileName(kv.Key, "files/");
+                    Store.AtomicWrite(Path.Combine(Store.FilesDir, safe), kv.Value);
+                }
+                else if (kv.Key.StartsWith("archives/", StringComparison.OrdinalIgnoreCase))
+                {
+                    string safe = ValidateEntryFileName(kv.Key, "archives/");
+                    Store.AtomicWrite(Path.Combine(Store.DataDir, safe), kv.Value);
+                }
             }
-            Store.SweepOrphanFiles();
+
+            // B5 : recharger immediatement en memoire (memoire == disque), sans SweepOrphanFiles
+            string prevUserId = Store.CurrentUser != null ? Store.CurrentUser.Id : null;
+            Store.ClearArchiveCache();
+            Store.Data = new AppData();
+            Store.Load();
+            if (!string.IsNullOrEmpty(prevUserId))
+            {
+                Store.CurrentUser = Store.Data.Users.FirstOrDefault(u => u.Id == prevUserId && u.Actif);
+            }
+            Action ev = AfterRestore;
+            if (ev != null) ev();
+        }
+
+        // Restauration directe d'un fichier conteneur (.bak ou .corrupt-*) depuis l'ecran de recuperation M9.
+        public static void RestoreContainerFile(string containerFilePath)
+        {
+            string why;
+            if (!CanRestore(out why))
+                throw new Exception(why);
+            byte[] boxed = File.ReadAllBytes(containerFilePath);
+            byte[] plain;
+            if (!AesBox.TryDecrypt(Vault.MasterKey, boxed, out plain))
+                throw new Exception("Ce fichier conteneur ne peut pas être déchiffré avec la clé actuelle.");
+            AppData test = FastJsonReader.Deserialize<AppData>(Encoding.UTF8.GetString(plain));
+            if (test == null) throw new Exception("Ce fichier conteneur est illisible.");
+            Store.AtomicWrite(Store.ContainerPath, boxed);
+            string prevUserId = Store.CurrentUser != null ? Store.CurrentUser.Id : null;
+            Store.ClearArchiveCache();
+            Store.Data = new AppData();
+            Store.Load();
+            if (!string.IsNullOrEmpty(prevUserId))
+                Store.CurrentUser = Store.Data.Users.FirstOrDefault(u => u.Id == prevUserId && u.Actif);
+            Action ev = AfterRestore;
+            if (ev != null) ev();
         }
 
         public static Dictionary<string, byte[]> ReadArchive(byte[] plain)
@@ -164,11 +283,13 @@ namespace Etabli
                 if (magic.Length != 7 || magic[0] != 'E' || magic[1] != 'T' || magic[2] != 'A' || magic[3] != 'R' || magic[4] != 'C' || magic[5] != 'H' || magic[6] != '1')
                     throw new Exception("Format d'archive inconnu.");
                 int count = r.ReadInt32();
+                if (count < 0 || count > 500000) throw new Exception("Nombre d'entrées d'archive invalide.");
                 for (int i = 0; i < count; i++)
                 {
                     ushort nameLen = r.ReadUInt16();
                     string name = Encoding.UTF8.GetString(r.ReadBytes(nameLen));
                     int len = r.ReadInt32();
+                    if (len < 0) throw new Exception("Taille d'entrée d'archive invalide.");
                     entries[name] = r.ReadBytes(len);
                 }
             }

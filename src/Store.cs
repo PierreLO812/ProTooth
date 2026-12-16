@@ -13,6 +13,20 @@ using System.Web.Script.Serialization;
 
 namespace Etabli
 {
+    public class ReadOnlyException : Exception
+    {
+        public ReadOnlyException(string message) : base(message) { }
+    }
+
+    public class RecoveryCandidate
+    {
+        public string Path = "";
+        public string Kind = "";
+        public DateTime Date = DateTime.MinValue;
+        public long Size = 0;
+        public bool IsContainerFile = false;
+    }
+
     // Racine des donnees persistees (serialisees en JSON puis chiffrees).
     public class AppData
     {
@@ -91,10 +105,134 @@ namespace Etabli
             sb.AppendLine("datafolder=" + DataFolder);
             string tmp = CfgPath + ".tmp";
             File.WriteAllText(tmp, sb.ToString(), Encoding.UTF8);
-            File.Delete(CfgPath);
-            try { File.Move(tmp, CfgPath); }
-            catch { try { File.Copy(tmp, CfgPath, true); File.Delete(tmp); } catch { } }
+            if (File.Exists(CfgPath))
+            {
+                try { File.Replace(tmp, CfgPath, null); }
+                catch
+                {
+                    try { File.Copy(tmp, CfgPath, true); File.Delete(tmp); } catch { }
+                }
+            }
+            else
+            {
+                try { File.Move(tmp, CfgPath); }
+                catch { try { File.Copy(tmp, CfgPath, true); File.Delete(tmp); } catch { } }
+            }
         }
+
+        // Parse --root <dossier> ou --root=<dossier> depuis les arguments CLI (m7).
+        public static string ParseRootArg(string[] args)
+        {
+            if (args == null) return "";
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i];
+                if (string.IsNullOrEmpty(a)) continue;
+                if (string.Equals(a, "--root", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    return CleanRootPath(args[i + 1]);
+                }
+                if (a.StartsWith("--root=", StringComparison.OrdinalIgnoreCase))
+                {
+                    return CleanRootPath(a.Substring(7));
+                }
+            }
+            return "";
+        }
+
+        private static string CleanRootPath(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string s = raw.Trim();
+            if (s.Length >= 2 && s[0] == '"' && s[s.Length - 1] == '"')
+                s = s.Substring(1, s.Length - 2).Trim();
+            return s;
+        }
+
+        // Applique --root si present, cree le dossier s'il n'existe pas.
+        public static bool ApplyRootArg(string[] args)
+        {
+            string r = ParseRootArg(args);
+            if (r.Length == 0) return false;
+            string full = Path.GetFullPath(r);
+            if (!Directory.Exists(full)) Directory.CreateDirectory(full);
+            RootDir = full;
+            return true;
+        }
+
+        // Diagnostic pur de l'etat de demarrage d'un dossier de donnees (B3).
+        public static BootStartupState StartupState(string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return BootStartupState.Wizard;
+            string keyPath = Vault.KeyPathFor(dir);
+            string dbPath = Path.Combine(dir, AppInfo.ContainerFile);
+            bool hasKey = File.Exists(keyPath);
+            bool hasDb = File.Exists(dbPath);
+            if (!hasKey)
+            {
+                // Si un conteneur existe sans cle, ne jamais proposer l'assistant
+                // (qui risquerait d'ecraser des donnees existantes).
+                return hasDb ? BootStartupState.Unlock : BootStartupState.Wizard;
+            }
+            if (!hasDb)
+            {
+                // key.etk seul sans data.etdb : assistant interrompu avant Finish.
+                return BootStartupState.IncompleteInstall;
+            }
+            // Les deux existent : on verifie si le conteneur est lisible et sans utilisateur.
+            byte[] mk = Vault.TryPeekMasterKey(dir);
+            if (mk == null) return BootStartupState.Unlock;
+            try
+            {
+                int userCount;
+                if (Store.TryPeekUserCount(mk, dbPath, out userCount) && userCount == 0)
+                    return BootStartupState.IncompleteInstall;
+                return BootStartupState.Unlock;
+            }
+            finally
+            {
+                Array.Clear(mk, 0, mk.Length);
+            }
+        }
+
+        // Renomme key.etk (et un eventuel data.etdb vide) sans jamais supprimer (B3).
+        public static string ArchiveIncompleteKey(string dir)
+        {
+            string stamp = Clock.Now().ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            string keyPath = Vault.KeyPathFor(dir);
+            string archivedKey = "";
+            if (File.Exists(keyPath))
+            {
+                archivedKey = UniqueArchivePath(keyPath, ".inachevee-" + stamp);
+                File.Move(keyPath, archivedKey);
+            }
+            string dbPath = Path.Combine(dir, AppInfo.ContainerFile);
+            if (File.Exists(dbPath))
+            {
+                string archivedDb = UniqueArchivePath(dbPath, ".inachevee-" + stamp);
+                File.Move(dbPath, archivedDb);
+            }
+            return archivedKey;
+        }
+
+        private static string UniqueArchivePath(string path, string suffix)
+        {
+            string candidate = path + suffix;
+            int n = 2;
+            while (File.Exists(candidate))
+            {
+                candidate = path + suffix + "-" + n;
+                n++;
+            }
+            return candidate;
+        }
+    }
+
+    public enum BootStartupState
+    {
+        Wizard,
+        Unlock,
+        IncompleteInstall
     }
 
     // Le Store est 'partial' : chaque module ajoute ses methodes dans son
@@ -212,16 +350,80 @@ namespace Etabli
 
         public static void EnsureWritable(string action)
         {
+            if (UnreadableContainer)
+                throw new InvalidOperationException("Conteneur illisible : écriture interdite pour protéger vos données existantes.");
             if (LicenseState.ReadOnly)
-                throw new Exception("Licence expirée : Établi est en mode lecture seule. " +
-                    "Vos données restent accessibles et exportables ; renouvelez votre licence pour écrire " +
-                    "(Paramètres > Licence).");
+                throw new ReadOnlyException("Licence expirée — vos données restent accessibles et exportables ; renouvelez votre licence pour écrire (Paramètres > Licence).");
             if (WritesBlocked)
                 throw new Exception("Dossier de données verrouillé par un autre poste (" + WritesBlockedReason + "). " +
                     "Établi est en lecture seule sur ce poste. Reprenez la main quand l'autre poste ferme Établi.");
         }
 
         // ---------------- chargement / sauvegarde chiffres ----------------
+
+        internal static bool TryPeekUserCount(byte[] masterKey, string dbPath, out int userCount)
+        {
+            userCount = -1;
+            try
+            {
+                if (masterKey == null || masterKey.Length != 32 || !File.Exists(dbPath)) return false;
+                byte[] boxed = File.ReadAllBytes(dbPath);
+                byte[] plain;
+                if (!AesBox.TryDecrypt(Vault.MasterKey != null ? masterKey : masterKey, boxed, out plain)) return false;
+                string text = Encoding.UTF8.GetString(plain);
+                AppData d = FastJsonReader.Deserialize<AppData>(text);
+                if (d == null) return false;
+                userCount = d.Users != null ? d.Users.Count : 0;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static List<RecoveryCandidate> ListRecoveryCandidates()
+        {
+            List<RecoveryCandidate> list = new List<RecoveryCandidate>();
+            if (string.IsNullOrEmpty(DataDir) || !Directory.Exists(DataDir)) return list;
+            string bak = ContainerPath + ".bak";
+            if (File.Exists(bak))
+            {
+                FileInfo fi = new FileInfo(bak);
+                list.Add(new RecoveryCandidate { Path = bak, Kind = "instantané (.bak)", Date = fi.LastWriteTime, Size = fi.Length, IsContainerFile = true });
+            }
+            try
+            {
+                foreach (string c in Directory.GetFiles(DataDir, AppInfo.ContainerFile + ".corrupt-*").OrderByDescending(x => x))
+                {
+                    FileInfo fi = new FileInfo(c);
+                    list.Add(new RecoveryCandidate { Path = c, Kind = "copie endommagée", Date = fi.LastWriteTime, Size = fi.Length, IsContainerFile = true });
+                }
+            }
+            catch { }
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] dirs = new string[] { BackupDir, Data != null && Data.Settings != null ? Data.Settings.BackupFolder : "" };
+            foreach (string bd in dirs)
+            {
+                if (string.IsNullOrEmpty(bd) || !Directory.Exists(bd)) continue;
+                try
+                {
+                    foreach (BackupInfo b in BackupEngine.ListBackups(bd))
+                    {
+                        if (seen.Add(b.Path))
+                        {
+                            list.Add(new RecoveryCandidate
+                            {
+                                Path = b.Path,
+                                Kind = "sauvegarde (" + b.Kind + ")",
+                                Date = b.Date,
+                                Size = b.Size,
+                                IsContainerFile = false
+                            });
+                        }
+                    }
+                }
+                catch { }
+            }
+            return list;
+        }
 
         public static void Load()
         {
@@ -238,28 +440,43 @@ namespace Etabli
                     if (LoadContainer(ContainerPath + ".bak"))
                     {
                         Audit("data.recovered", "labo", "", "Fichier de données endommagé : dernière sauvegarde saine restaurée automatiquement.");
-                        Save();
+                        using (SystemWrite("data.recovered")) Save();
                         return;
                     }
                 }
-                string broken = ContainerPath + ".corrupt-" + Clock.Now().ToString("yyyyMMddHHmmss");
-                try { File.Copy(ContainerPath, broken, true); } catch { }
+                // M9 : conteneur illisible (avec ou sans sauvegarde) -> jamais d'ecrasement,
+                // une seule copie .corrupt-<horodatage>
+                UnreadableContainer = true;
+                string broken = "";
+                try
+                {
+                    string[] existing = Directory.GetFiles(DataDir, AppInfo.ContainerFile + ".corrupt-*");
+                    if (existing.Length == 0)
+                    {
+                        broken = ContainerPath + ".corrupt-" + Clock.Now().ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                        File.Copy(ContainerPath, broken, false);
+                    }
+                    else
+                    {
+                        broken = existing[0];
+                    }
+                }
+                catch { }
                 List<BackupInfo> archives = null;
                 try { archives = BackupEngine.ListBackups(BackupDir); } catch { }
                 if (archives != null && archives.Count > 0)
                 {
-                    UnreadableContainer = true;
                     Alert("Le fichier de données chiffré n'a pas pu être lu (fichier endommagé ou clé invalide).\n" +
                         "Une copie de secours a été conservée :\n" + broken +
-                        "\n\nDes archives de sauvegarde chiffrées existent : Établi va vous proposer de restaurer la dernière sauvegarde.\n" +
+                        "\n\nDes archives de sauvegarde chiffrées existent : Établi va vous proposer de restaurer une sauvegarde.\n" +
                         "Aucune donnée existante n'a été écrasée.");
-                    Data = new AppData();
-                    TouchData();
-                    return;
                 }
-                Alert("Le fichier de données chiffré n'a pas pu être lu (fichier endommagé ou clé invalide).\n" +
-                    "Une copie de secours a été conservée :\n" + broken +
-                    "\n\nL'application démarre avec un dossier vide. Utilisez Paramètres > Sauvegardes pour restaurer la dernière sauvegarde.");
+                else
+                {
+                    Alert("Le fichier de données chiffré n'a pas pu être lu (fichier endommagé ou clé invalide).\n" +
+                        "Une copie de secours a été conservée :\n" + broken +
+                        "\n\nAucune donnée existante n'a été écrasée. Restaurez une sauvegarde externe avant de reprendre.");
+                }
                 Data = new AppData();
                 TouchData();
                 return;
@@ -280,6 +497,7 @@ namespace Etabli
                 AppData loaded = FastJsonReader.Deserialize<AppData>(Encoding.UTF8.GetString(plain));
                 if (loaded == null) return false;
                 Data = loaded;
+                EnsureClientCodes();
                 TouchData();
                 _searchIndex = BuildSearchIndex();
                 if (Data.Version > ContainerVersion)
@@ -309,9 +527,38 @@ namespace Etabli
             // v1 : premiere version publiee, rien a migrer.
         }
 
+        internal static bool LastSaveSucceeded;
+
+        [ThreadStatic]
+        private static int _systemWriteDepth;
+
+        private sealed class SystemWriteScope : IDisposable
+        {
+            private bool _disposed;
+            public void Dispose()
+            {
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    if (_systemWriteDepth > 0) _systemWriteDepth--;
+                }
+            }
+        }
+
+        // Autorise une ecriture systeme limitee en mode lecture seule de licence
+        // (M6 : compteurs de connexion, espace de travail, mot de passe personnel,
+        // import/ancres de licence, sauvegardes).
+        public static IDisposable SystemWrite(string reason)
+        {
+            _systemWriteDepth++;
+            return new SystemWriteScope();
+        }
+
         public static void Save()
         {
-            if (UnreadableContainer) return;
+            LastSaveSucceeded = false;
+            if (UnreadableContainer)
+                throw new InvalidOperationException("Conteneur illisible : écriture interdite pour protéger vos données existantes.");
             TouchData();
             if (WritesBlocked)
             {
@@ -336,7 +583,8 @@ namespace Etabli
                 }
                 return;
             }
-            if (LicenseState.ReadOnly) return;
+            if (LicenseState.ReadOnly && _systemWriteDepth <= 0)
+                throw new ReadOnlyException("Licence expirée — vos données restent accessibles et exportables");
             if (!Vault.Unlocked) return;
             if (Data != null && Data.Version > ContainerVersion) return;
             string json = FastJsonWriter.Serialize(Data);
@@ -344,6 +592,7 @@ namespace Etabli
             try
             {
                 AtomicWrite(ContainerPath, boxed);
+                LastSaveSucceeded = true;
             }
             catch (IOException) { OnWriteFailure(); }
             catch (UnauthorizedAccessException) { OnWriteFailure(); }
@@ -570,19 +819,58 @@ namespace Etabli
             _tempFiles.Clear();
         }
 
+        // Collecte les cles de stockage de toutes les pieces referencees :
+        // conteneur principal U toutes les archives annuelles archive-*.etdb (B5).
+        internal static HashSet<string> AllReferencedFileKeys()
+        {
+            HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Data != null && Data.Fichiers != null)
+            {
+                foreach (FichierRef f in Data.Fichiers)
+                    if (!string.IsNullOrEmpty(f.StorageKey)) used.Add(f.StorageKey);
+            }
+            if (!string.IsNullOrEmpty(DataDir) && Directory.Exists(DataDir) && Vault.Unlocked && Vault.MasterKey != null)
+            {
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                js.MaxJsonLength = int.MaxValue;
+                foreach (string archPath in Directory.GetFiles(DataDir, "archive-*.etdb"))
+                {
+                    try
+                    {
+                        byte[] boxed = File.ReadAllBytes(archPath);
+                        byte[] plain;
+                        if (!AesBox.TryDecrypt(Vault.MasterKey, boxed, out plain)) continue;
+                        ArchiveData ad = js.Deserialize<ArchiveData>(Encoding.UTF8.GetString(plain));
+                        if (ad != null && ad.Fichiers != null)
+                        {
+                            foreach (FichierRef f in ad.Fichiers)
+                                if (!string.IsNullOrEmpty(f.StorageKey)) used.Add(f.StorageKey);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return used;
+        }
+
         // Supprime les blobs de files\ plus references par aucun FichierRef
-        // (relique d'une restauration ou d'un effacement interrompu).
+        // ni par aucune archive annuelle archive-*.etdb, uniquement s'ils
+        // ont plus de 24 h (B5 : filet de securite).
         public static void SweepOrphanFiles()
         {
             try
             {
+                if (UnreadableContainer || !Vault.Unlocked) return;
                 if (!Directory.Exists(FilesDir)) return;
-                HashSet<string> used = new HashSet<string>();
-                foreach (FichierRef f in Data.Fichiers) used.Add(f.StorageKey);
+                HashSet<string> used = AllReferencedFileKeys();
+                DateTime cutoffUtc = DateTime.UtcNow.AddHours(-24);
                 foreach (string path in Directory.GetFiles(FilesDir))
                 {
                     string name = Path.GetFileName(path);
-                    if (!used.Contains(name)) SecureDelete(path);
+                    if (used.Contains(name)) continue;
+                    DateTime mtime = File.GetLastWriteTimeUtc(path);
+                    if (mtime > cutoffUtc) continue;
+                    SecureDelete(path);
                 }
             }
             catch { }
@@ -663,7 +951,7 @@ namespace Etabli
             if (FindUser(login) != null) throw new Exception("Identifiant déjà utilisé : " + login);
             if (!IsValidRole(role)) throw new Exception("Rôle inconnu : " + role);
             string issue = PasswordIssue(password);
-            if (issue != null) throw new Exception(issue);
+            if (issue.Length > 0) throw new Exception(issue);
             User u = new User();
             u.Id = NewId();
             u.Login = login.Trim();
@@ -692,11 +980,18 @@ namespace Etabli
             if (u == null) throw new Exception("Aucun utilisateur désigné.");
             if (!own) EnsureCan("users.admin");
             string issue = PasswordIssue(password);
-            if (issue != null) throw new Exception(issue);
+            if (issue.Length > 0) throw new Exception(issue);
             u.PasswordHash = HashPassword(password);
             u.FailedCount = 0;
             Audit("user.password", "user", u.Id, "Mot de passe changé pour \"" + u.Login + "\".");
-            Save();
+            if (own)
+            {
+                using (SystemWrite("user.own_password")) Save();
+            }
+            else
+            {
+                Save();
+            }
         }
 
         public static void DeactivateUser(User u)
@@ -721,29 +1016,34 @@ namespace Etabli
             }
             if (!lower || !upper || !digit)
                 return "Mot de passe faible : mélangez minuscules, majuscules et chiffres.";
-            return null;
+            return "";
         }
 
         // Premier utilisateur (assistant de premier lancement) : sans
         // EnsureCan car aucune session n existe encore.
         public static User CreateInitialUser(string login, string displayName, string password)
         {
+            return CreateInitialUser(login, displayName, password, "", true);
+        }
+
+        public static User CreateInitialUser(string login, string displayName, string password, string initials, bool saveNow)
+        {
             if (Data.Users.Count > 0) throw new Exception("Un utilisateur existe déjà.");
             if (string.IsNullOrEmpty(login) || login.Trim().Length < 2)
                 throw new Exception("Identifiant trop court (2 caractères minimum).");
             string issue = PasswordIssue(password);
-            if (issue != null) throw new Exception(issue);
+            if (issue.Length > 0) throw new Exception(issue);
             User u = new User();
             u.Id = NewId();
             u.Login = login.Trim();
             u.DisplayName = displayName != null && displayName.Length > 0 ? displayName : login.Trim();
             u.Role = "gerant";
             u.PasswordHash = HashPassword(password);
-            u.TechnicianInitials = "";
+            u.TechnicianInitials = initials != null ? initials.Trim().ToUpperInvariant() : "";
             u.CreatedAt = NowISO();
             Data.Users.Add(u);
             Audit("user.create", "user", u.Id, "Premier utilisateur \"" + u.Login + "\" (gérant) créé par l'assistant.");
-            Save();
+            if (saveNow) Save();
             return u;
         }
 
@@ -780,19 +1080,59 @@ namespace Etabli
             return Sha256Hex(canonical);
         }
 
+        private static readonly char[] AuditHexChars = "0123456789abcdef".ToCharArray();
+
+        private static void ComputeAuditHashChars(AuditEntry e, SHA256 sha, StringBuilder sb,
+            ref char[] charBuf, ref byte[] byteBuf, char[] hexOut)
+        {
+            sb.Length = 0;
+            sb.Append(e.Seq).Append('|')
+              .Append(e.HashPrecedent).Append('|')
+              .Append(e.Id).Append('|')
+              .Append(e.UserId).Append('|')
+              .Append(e.Action).Append('|')
+              .Append(e.Cible).Append('|')
+              .Append(e.EntityId).Append('|')
+              .Append(e.Detail).Append('|')
+              .Append(e.Utc);
+            int len = sb.Length;
+            if (len > charBuf.Length)
+            {
+                charBuf = new char[Math.Max(len, charBuf.Length * 2)];
+                byteBuf = new byte[Encoding.UTF8.GetMaxByteCount(charBuf.Length)];
+            }
+            sb.CopyTo(0, charBuf, 0, len);
+            int byteCount = Encoding.UTF8.GetBytes(charBuf, 0, len, byteBuf, 0);
+            byte[] h = sha.ComputeHash(byteBuf, 0, byteCount);
+            for (int i = 0; i < 32; i++)
+            {
+                byte b = h[i];
+                hexOut[i * 2] = AuditHexChars[b >> 4];
+                hexOut[i * 2 + 1] = AuditHexChars[b & 0xF];
+            }
+        }
+
         // habilite la chaine sur un historique sans empreintes (import).
         public static void ChainAudit(List<AuditEntry> entries)
         {
             List<AuditEntry> list = entries != null ? entries : Data.Audit;
             string prev = "";
             int seq = 0;
-            foreach (AuditEntry e in list)
+            StringBuilder sb = new StringBuilder(256);
+            char[] charBuf = new char[512];
+            byte[] byteBuf = new byte[Encoding.UTF8.GetMaxByteCount(512)];
+            char[] hexOut = new char[64];
+            using (SHA256 sha = SHA256.Create())
             {
-                seq++;
-                e.Seq = seq;
-                e.HashPrecedent = prev;
-                e.Hash = AuditHash(e);
-                prev = e.Hash;
+                foreach (AuditEntry e in list)
+                {
+                    seq++;
+                    e.Seq = seq;
+                    e.HashPrecedent = prev;
+                    ComputeAuditHashChars(e, sha, sb, ref charBuf, ref byteBuf, hexOut);
+                    e.Hash = new string(hexOut);
+                    prev = e.Hash;
+                }
             }
         }
 
@@ -800,13 +1140,26 @@ namespace Etabli
         {
             brokenAt = -1;
             string prev = "";
-            foreach (AuditEntry e in Data.Audit)
+            StringBuilder sb = new StringBuilder(256);
+            char[] charBuf = new char[512];
+            byte[] byteBuf = new byte[Encoding.UTF8.GetMaxByteCount(512)];
+            char[] hexOut = new char[64];
+            using (SHA256 sha = SHA256.Create())
             {
-                if (!string.IsNullOrEmpty(e.Hash))
+                foreach (AuditEntry e in Data.Audit)
                 {
-                    if (e.HashPrecedent != prev) { brokenAt = e.Seq; return false; }
-                    if (AuditHash(e) != e.Hash) { brokenAt = e.Seq; return false; }
-                    prev = e.Hash;
+                    if (!string.IsNullOrEmpty(e.Hash))
+                    {
+                        if (e.HashPrecedent != prev) { brokenAt = e.Seq; return false; }
+                        ComputeAuditHashChars(e, sha, sb, ref charBuf, ref byteBuf, hexOut);
+                        string actual = e.Hash;
+                        if (actual.Length != 64) { brokenAt = e.Seq; return false; }
+                        for (int i = 0; i < 64; i++)
+                        {
+                            if (actual[i] != hexOut[i]) { brokenAt = e.Seq; return false; }
+                        }
+                        prev = actual;
+                    }
                 }
             }
             return true;
@@ -841,7 +1194,34 @@ namespace Etabli
 
         public static string Normalize(string s)
         {
-            if (s == null) return "";
+            if (string.IsNullOrEmpty(s)) return "";
+            bool ascii = true;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] >= 128) { ascii = false; break; }
+            }
+            if (ascii)
+            {
+                StringBuilder fast = null;
+                for (int i = 0; i < s.Length; i++)
+                {
+                    char c = s[i];
+                    if (c <= ' ')
+                    {
+                        if (fast == null) { fast = new StringBuilder(s.Length); fast.Append(s, 0, i); }
+                    }
+                    else if (c >= 'A' && c <= 'Z')
+                    {
+                        if (fast == null) { fast = new StringBuilder(s.Length); fast.Append(s, 0, i); }
+                        fast.Append((char)(c + 32));
+                    }
+                    else if (fast != null)
+                    {
+                        fast.Append(c);
+                    }
+                }
+                return fast != null ? fast.ToString() : s;
+            }
             s = s.Normalize(NormalizationForm.FormD);
             StringBuilder sb = new StringBuilder(s.Length);
             foreach (char c in s)
@@ -852,6 +1232,26 @@ namespace Etabli
                 sb.Append(char.ToLowerInvariant(c));
             }
             return sb.ToString().Normalize(NormalizationForm.FormC);
+        }
+
+        private static void AppendNormalized(StringBuilder dst, string s)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c >= 128)
+                {
+                    dst.Append(Normalize(s));
+                    return;
+                }
+            }
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c <= ' ') continue;
+                dst.Append((c >= 'A' && c <= 'Z') ? (char)(c + 32) : c);
+            }
         }
 
         // Recherche globale : numero, code patient, nom patient, client, lot,
@@ -910,17 +1310,18 @@ namespace Etabli
             // une cle normalisee par travail : tous les champs recherchables
             // concatenes (le separateur ne peut pas apparaitre dans une requete)
             idx.WorkKeys = new string[Data.Travaux.Count];
+            StringBuilder key = new StringBuilder(256);
             for (int i = 0; i < Data.Travaux.Count; i++)
             {
                 Travail t = Data.Travaux[i];
-                StringBuilder key = new StringBuilder(128);
-                key.Append(Normalize(t.Numero)).Append(Sep);
-                key.Append(Normalize(t.ExternalRef)).Append(Sep);
+                key.Length = 0;
+                AppendNormalized(key, t.Numero); key.Append(Sep);
+                AppendNormalized(key, t.ExternalRef); key.Append(Sep);
                 Patient p;
                 if (patientsById.TryGetValue(t.PatientId, out p))
                 {
-                    key.Append(Normalize(p.Nom)).Append(Sep);
-                    key.Append(Normalize(p.Code)).Append(Sep);
+                    AppendNormalized(key, p.Nom); key.Append(Sep);
+                    AppendNormalized(key, p.Code); key.Append(Sep);
                 }
                 else key.Append(Sep).Append(Sep);
                 string cn;
@@ -929,14 +1330,15 @@ namespace Etabli
                 List<LigneTravail> lines;
                 if (linesByWork.TryGetValue(t.Id, out lines))
                 {
-                    foreach (LigneTravail l in lines)
+                    for (int j = 0; j < lines.Count; j++)
                     {
-                        key.Append(Normalize(l.Dents)).Append(Sep);
-                        key.Append(Normalize(l.Designation)).Append(Sep);
+                        LigneTravail l = lines[j];
+                        AppendNormalized(key, l.Dents); key.Append(Sep);
+                        AppendNormalized(key, l.Designation); key.Append(Sep);
                         string pn;
                         if (productNames.TryGetValue(l.ProduitId, out pn)) key.Append(pn);
                         key.Append(Sep);
-                        key.Append(Normalize(l.Materiau)).Append(Sep);
+                        AppendNormalized(key, l.Materiau); key.Append(Sep);
                     }
                 }
                 idx.WorkKeys[i] = key.ToString();
@@ -946,10 +1348,10 @@ namespace Etabli
             for (int i = 0; i < Data.IndexArchives.Count; i++)
             {
                 IndexTravail ix = Data.IndexArchives[i];
-                StringBuilder key = new StringBuilder(96);
-                key.Append(Normalize(ix.Numero)).Append(Sep);
-                key.Append(Normalize(ix.PatientCode)).Append(Sep);
-                key.Append(Normalize(ClientName(ix.ClientId)));
+                key.Length = 0;
+                AppendNormalized(key, ix.Numero); key.Append(Sep);
+                AppendNormalized(key, ix.PatientCode); key.Append(Sep);
+                AppendNormalized(key, ClientName(ix.ClientId));
                 idx.ArchiveKeys[i] = key.ToString();
             }
             return idx;
@@ -991,6 +1393,12 @@ namespace Etabli
         {
             Client c = Data.Clients.FirstOrDefault(x => x.Id == clientId);
             return c != null ? c.Nom : "";
+        }
+
+        public static string ClientCode(string clientId)
+        {
+            Client c = Data.Clients.FirstOrDefault(x => x.Id == clientId);
+            return c != null ? (c.Code ?? "") : "";
         }
 
         public static string ProductName(string produitId)

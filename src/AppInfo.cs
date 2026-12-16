@@ -11,7 +11,7 @@ namespace Etabli
         public const string ProductName = "Établi";          // affichage
         public const string ExeName = "Etabli";              // fichiers exe
         public const string DataFolderName = "Etabli";       // %APPDATA%\Etabli
-        public const string Version = "1.0.0";
+        public const string Version = "1.0.1";
 
         public const string ContainerFile = "data.etdb";
         public const string KeyFile = "key.etk";
@@ -32,8 +32,9 @@ namespace Etabli
         // Dossier de donnees (local ou reseau) : %APPDATA%\Etabli par defaut.
         public static string DefaultRootDir()
         {
-            return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
-                + "\\" + DataFolderName;
+            return System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                DataFolderName);
         }
     }
 }

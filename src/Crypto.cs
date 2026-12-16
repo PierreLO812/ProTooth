@@ -113,11 +113,19 @@ namespace Etabli
             return diff == 0;
         }
 
+        private static readonly char[] HexChars = "0123456789abcdef".ToCharArray();
+
         public static string Hex(byte[] b)
         {
-            StringBuilder sb = new StringBuilder(b.Length * 2);
-            foreach (byte x in b) sb.Append(x.ToString("x2"));
-            return sb.ToString();
+            if (b == null || b.Length == 0) return "";
+            char[] c = new char[b.Length * 2];
+            for (int i = 0; i < b.Length; i++)
+            {
+                byte x = b[i];
+                c[i * 2] = HexChars[x >> 4];
+                c[i * 2 + 1] = HexChars[x & 0xF];
+            }
+            return new string(c);
         }
 
         public static byte[] UnHex(string s)
@@ -131,7 +139,9 @@ namespace Etabli
 
     // ------------------------------------------------------------------
     // Boite chiffrée AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC).
-    // Format : "TV1" (3) + version (1) + IV (16) + chiffre + HMAC (32).
+    // Format : "ET1" (3) + version (1) + IV (16) + chiffre + HMAC (32).
+    // Version 2 (1.0.1+) : sous-cles AES et HMAC separees derivees par HMAC-SHA256.
+    // Version 1 (1.0.0)  : relue pour compatibilite descendante.
     // Le HMAC couvre l'en-tete, l'IV et le chiffre : toute alteration
     // est detectee avant tout decryptage.
     // ------------------------------------------------------------------
@@ -139,35 +149,66 @@ namespace Etabli
     {
         private const int Overhead = 3 + 1 + 16 + 32;
         private static readonly byte[] Magic = new byte[] { (byte)'E', (byte)'T', (byte)'1' };
+        private static readonly byte[] EncLabel = Encoding.ASCII.GetBytes("ETABLI-ENC-V2");
+        private static readonly byte[] MacLabel = Encoding.ASCII.GetBytes("ETABLI-MAC-V2");
+
+        internal static void DeriveSubkeys(byte[] key, out byte[] encKey, out byte[] macKey)
+        {
+            using (HMACSHA256 kdf = new HMACSHA256(key))
+            {
+                encKey = kdf.ComputeHash(EncLabel);
+                macKey = kdf.ComputeHash(MacLabel);
+            }
+        }
 
         public static byte[] Encrypt(byte[] key, byte[] plaintext)
         {
             if (key == null || key.Length != 32) throw new ArgumentException("Cle 32 octets requise.");
             if (plaintext == null) plaintext = new byte[0];
+            byte[] encKey, macKey;
+            DeriveSubkeys(key, out encKey, out macKey);
             byte[] iv = new byte[16];
             using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(iv);
-            byte[] ct;
-            using (var aes = new AesCryptoServiceProvider())
-            {
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-                aes.Key = key;
-                aes.IV = iv;
-                using (ICryptoTransform enc = aes.CreateEncryptor())
-                    ct = enc.TransformFinalBlock(plaintext, 0, plaintext.Length);
-            }
-            byte[] boxed = new byte[Overhead + ct.Length];
+            int ctLen = ((plaintext.Length >> 4) + 1) << 4;
+            byte[] boxed = new byte[Overhead + ctLen];
             Buffer.BlockCopy(Magic, 0, boxed, 0, 3);
-            boxed[3] = 1;
+            boxed[3] = 2;
             Buffer.BlockCopy(iv, 0, boxed, 4, 16);
-            Buffer.BlockCopy(ct, 0, boxed, 20, ct.Length);
-            using (HMACSHA256 mac = new HMACSHA256(key))
+            try
             {
-                byte[] h = mac.ComputeHash(boxed, 0, 20 + ct.Length);
-                Buffer.BlockCopy(h, 0, boxed, 20 + ct.Length, 32);
+                using (var aes = new AesCryptoServiceProvider())
+                {
+                    aes.Mode = CipherMode.CBC;
+                    aes.Padding = PaddingMode.PKCS7;
+                    aes.Key = encKey;
+                    aes.IV = iv;
+                    using (ICryptoTransform enc = aes.CreateEncryptor())
+                    {
+                        const int Chunk = 65536;
+                        int srcOff = 0;
+                        int dstOff = 20;
+                        while (plaintext.Length - srcOff > Chunk)
+                        {
+                            dstOff += enc.TransformBlock(plaintext, srcOff, Chunk, boxed, dstOff);
+                            srcOff += Chunk;
+                        }
+                        byte[] tail = enc.TransformFinalBlock(plaintext, srcOff, plaintext.Length - srcOff);
+                        Buffer.BlockCopy(tail, 0, boxed, dstOff, tail.Length);
+                        Array.Clear(tail, 0, tail.Length);
+                    }
+                }
+                using (HMACSHA256 mac = new HMACSHA256(macKey))
+                {
+                    byte[] h = mac.ComputeHash(boxed, 0, 20 + ctLen);
+                    Buffer.BlockCopy(h, 0, boxed, 20 + ctLen, 32);
+                }
+                return boxed;
             }
-            Array.Clear(ct, 0, ct.Length);
-            return boxed;
+            finally
+            {
+                Array.Clear(encKey, 0, encKey.Length);
+                Array.Clear(macKey, 0, macKey.Length);
+            }
         }
 
         public static bool TryDecrypt(byte[] key, byte[] boxed, out byte[] plaintext)
@@ -175,28 +216,50 @@ namespace Etabli
             plaintext = null;
             if (key == null || key.Length != 32) return false;
             if (boxed == null || boxed.Length < Overhead) return false;
-            if (boxed[0] != Magic[0] || boxed[1] != Magic[1] || boxed[2] != Magic[2] || boxed[3] != 1) return false;
-            int ctLen = boxed.Length - Overhead;
-            using (HMACSHA256 mac = new HMACSHA256(key))
-            {
-                byte[] expected = mac.ComputeHash(boxed, 0, 20 + ctLen);
-                if (!Pbkdf2.FixedTimeEquals(expected, Sub(boxed, 20 + ctLen, 32))) return false;
-            }
-            byte[] iv = Sub(boxed, 4, 16);
+            if (boxed[0] != Magic[0] || boxed[1] != Magic[1] || boxed[2] != Magic[2]) return false;
+            byte ver = boxed[3];
+            if (ver != 1 && ver != 2) return false;
+
+            byte[] encKey = key;
+            byte[] macKey = key;
+            bool derived = (ver == 2);
+            if (derived) DeriveSubkeys(key, out encKey, out macKey);
             try
             {
-                using (var aes = new AesCryptoServiceProvider())
+                int ctLen = boxed.Length - Overhead;
+                using (HMACSHA256 mac = new HMACSHA256(macKey))
                 {
-                    aes.Mode = CipherMode.CBC;
-                    aes.Padding = PaddingMode.PKCS7;
-                    aes.Key = key;
-                    aes.IV = iv;
-                    using (ICryptoTransform dec = aes.CreateDecryptor())
-                        plaintext = dec.TransformFinalBlock(boxed, 20, ctLen);
+                    byte[] expected = mac.ComputeHash(boxed, 0, 20 + ctLen);
+                    if (expected.Length != 32) return false;
+                    int macOff = 20 + ctLen;
+                    int diff = 0;
+                    for (int i = 0; i < 32; i++) diff |= expected[i] ^ boxed[macOff + i];
+                    if (diff != 0) return false;
                 }
-                return true;
+                byte[] iv = Sub(boxed, 4, 16);
+                try
+                {
+                    using (var aes = new AesCryptoServiceProvider())
+                    {
+                        aes.Mode = CipherMode.CBC;
+                        aes.Padding = PaddingMode.PKCS7;
+                        aes.Key = encKey;
+                        aes.IV = iv;
+                        using (ICryptoTransform dec = aes.CreateDecryptor())
+                            plaintext = dec.TransformFinalBlock(boxed, 20, ctLen);
+                    }
+                    return true;
+                }
+                catch { return false; }
             }
-            catch { return false; }
+            finally
+            {
+                if (derived)
+                {
+                    Array.Clear(encKey, 0, encKey.Length);
+                    Array.Clear(macKey, 0, macKey.Length);
+                }
+            }
         }
 
         public static byte[] Decrypt(byte[] key, byte[] boxed)
@@ -216,11 +279,11 @@ namespace Etabli
     }
 
     // ------------------------------------------------------------------
-    // Coffre de cle : cle maitresse aléatoire protégée par DPAPI
-    // (CurrentUser, compte Windows) ET par une phrase de recuperation
-    // admin (PBKDF2-SHA256). Le fichier key.tvk vit dans le dossier de
-    // données (local ou NAS) : sur un autre poste, la phrase de
-    // recuperation ouvre les données.
+    // Coffre de cle : cle maitresse aléatoire protégée par DPAPI local
+    // par poste (%APPDATA%\Etabli\station-<sha256>.dpapi) ET par une
+    // phrase de recuperation admin (PBKDF2-SHA256). Le fichier key.etk
+    // vit dans le dossier de données (local ou NAS) et n'est jamais
+    // reecrit par un simple deverrouillage (M7).
     // ------------------------------------------------------------------
     public static class Vault
     {
@@ -229,27 +292,151 @@ namespace Etabli
 
         public static byte[] MasterKey;      // 32 octets, en memoire seulement
         public static bool Unlocked;         // une cle est disponible
-        public static bool UnlockedWithPassphrase; // true = DPAPI indisponible
+        public static bool UnlockedWithPassphrase; // true = deverrouille par phrase
         public static string KeyFilePath;
 
         private static byte[] _entropy;     // entropy DPAPI du cabinet
+        private static byte[] _pendingMaster;
+        private static string _pendingPassphrase;
+
+        public static bool HasPending { get { return _pendingMaster != null; } }
 
         public static string KeyPathFor(string dataDir)
         {
             return Path.Combine(dataDir, KeyFileName);
         }
 
-        // Nouveau coffre (première utilisation) : retourne la phrase de
-        // recuperation généré, a montrer une seule fois.
-        public static string CreateNew(string dataDir)
+        // Emplacement local du blob DPAPI propre a ce poste/compte Windows (M7).
+        internal static string StationDpapiPath(string dataDir)
+        {
+            string normDir = Path.GetFullPath(dataDir ?? "").TrimEnd('\\', '/').ToLowerInvariant();
+            byte[] hash;
+            using (SHA256 sha = SHA256.Create())
+                hash = sha.ComputeHash(Encoding.UTF8.GetBytes(normDir));
+            string root = !string.IsNullOrEmpty(Boot.RootDir) ? Boot.RootDir : AppInfo.DefaultRootDir();
+            return Path.Combine(root, "station-" + Pbkdf2.Hex(hash) + ".dpapi");
+        }
+
+        private static void WriteStationDpapi(string dataDir, byte[] master, byte[] entropy)
+        {
+            try
+            {
+                string sp = StationDpapiPath(dataDir);
+                string parent = Path.GetDirectoryName(sp);
+                if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
+                    Directory.CreateDirectory(parent);
+                byte[] localDpapi = ProtectedData.Protect(master, entropy, DataProtectionScope.CurrentUser);
+                string tmp = sp + ".tmp";
+                File.WriteAllBytes(tmp, localDpapi);
+                if (File.Exists(sp))
+                {
+                    try { File.Replace(tmp, sp, null); }
+                    catch { File.Copy(tmp, sp, true); try { File.Delete(tmp); } catch { } }
+                }
+                else
+                {
+                    File.Move(tmp, sp);
+                }
+            }
+            catch { }
+        }
+
+        private static byte[] TryUnprotectStationDpapi(string dataDir, byte[] entropy, byte[] checkBlob)
+        {
+            try
+            {
+                string sp = StationDpapiPath(dataDir);
+                if (!File.Exists(sp)) return null;
+                byte[] blob = File.ReadAllBytes(sp);
+                byte[] master = ProtectedData.Unprotect(blob, entropy, DataProtectionScope.CurrentUser);
+                if (!MasterCheckOk(master, checkBlob)) { Array.Clear(master, 0, master.Length); return null; }
+                return master;
+            }
+            catch { return null; }
+        }
+
+        // Prepare un nouveau coffre EN MEMOIRE sans rien ecrire sur disque (B3).
+        // Retourne la phrase de recuperation a afficher a l'utilisateur.
+        public static string Prepare()
         {
             byte[] master = new byte[32];
             using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(master);
             string passphrase = GeneratePassphrase();
-            WriteKeyFile(dataDir, master, passphrase);
-            MasterKey = master;
+            _pendingMaster = master;
+            _pendingPassphrase = passphrase;
+            return passphrase;
+        }
+
+        // Ecrit key.etk a partir du coffre prepare en memoire, juste avant le premier Save().
+        public static void Commit(string dataDir)
+        {
+            if (_pendingMaster == null || string.IsNullOrEmpty(_pendingPassphrase))
+                throw new InvalidOperationException("Aucun coffre préparé en mémoire.");
+            if (!Directory.Exists(dataDir)) Directory.CreateDirectory(dataDir);
+            WriteKeyFile(dataDir, _pendingMaster, _pendingPassphrase);
+            MasterKey = _pendingMaster;
             Unlocked = true;
             UnlockedWithPassphrase = false;
+            _pendingMaster = null;
+            _pendingPassphrase = null;
+        }
+
+        public static void DiscardPending()
+        {
+            if (_pendingMaster != null) Array.Clear(_pendingMaster, 0, _pendingMaster.Length);
+            _pendingMaster = null;
+            _pendingPassphrase = null;
+        }
+
+        // Tente de lire la cle maitresse sans muter l'etat global du coffre (diagnostic de demarrage).
+        internal static byte[] TryPeekMasterKey(string dataDir)
+        {
+            string kp = KeyPathFor(dataDir);
+            if (!File.Exists(kp)) return null;
+            if (Unlocked && MasterKey != null && MasterKey.Length == 32 &&
+                !string.IsNullOrEmpty(KeyFilePath) &&
+                string.Equals(Path.GetFullPath(KeyFilePath), Path.GetFullPath(kp), StringComparison.OrdinalIgnoreCase))
+            {
+                return (byte[])MasterKey.Clone();
+            }
+            try
+            {
+                using (FileStream fs = new FileStream(kp, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (BinaryReader r = new BinaryReader(fs))
+                {
+                    byte[] magic = r.ReadBytes(5);
+                    if (magic.Length != 5 || magic[0] != 'E' || magic[1] != 'T' || magic[2] != 'K' || magic[3] != 'E' || magic[4] != 'Y') return null;
+                    byte ver = r.ReadByte();
+                    if (ver != 1) return null;
+                    byte[] entropy = r.ReadBytes(16);
+                    int dpapiLen = r.ReadInt32();
+                    if (dpapiLen < 0 || dpapiLen > 65536) return null;
+                    byte[] dpapi = r.ReadBytes(dpapiLen);
+                    r.ReadBytes(16);
+                    r.ReadInt32();
+                    int passBlobLen = r.ReadInt32();
+                    if (passBlobLen < 0 || passBlobLen > 65536) return null;
+                    r.ReadBytes(passBlobLen);
+                    int checkBlobLen = r.ReadInt32();
+                    if (checkBlobLen < 0 || checkBlobLen > 65536) return null;
+                    byte[] checkBlob = r.ReadBytes(checkBlobLen);
+                    if (checkBlob.Length != checkBlobLen) return null;
+                    byte[] master = TryUnprotectStationDpapi(dataDir, entropy, checkBlob);
+                    if (master != null) return master;
+                    master = ProtectedData.Unprotect(dpapi, entropy, DataProtectionScope.CurrentUser);
+                    if (!MasterCheckOk(master, checkBlob)) { Array.Clear(master, 0, master.Length); return null; }
+                    return master;
+                }
+            }
+            catch { return null; }
+        }
+
+        // Nouveau coffre (première utilisation) : retourne la phrase de
+        // recuperation généré, a montrer une seule fois.
+        public static string CreateNew(string dataDir)
+        {
+            string passphrase = Prepare();
+            Commit(dataDir);
             return passphrase;
         }
 
@@ -260,7 +447,8 @@ namespace Etabli
             byte[] dpapi = ProtectedData.Protect(master, _entropy, DataProtectionScope.CurrentUser);
             byte[] passSalt = new byte[16];
             using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(passSalt);
-            byte[] passKey = Pbkdf2.Derive(passphrase, passSalt, Pbkdf2.Iterations, 32);
+            string normPhrase = NormalizePassphrase(passphrase);
+            byte[] passKey = Pbkdf2.Derive(normPhrase, passSalt, Pbkdf2.Iterations, 32);
             byte[] passBlob = AesBox.Encrypt(passKey, master);
             byte[] checkBlob = AesBox.Encrypt(master, Encoding.UTF8.GetBytes("ET-KEY-CHECK"));
             KeyFilePath = KeyPathFor(dataDir);
@@ -278,9 +466,11 @@ namespace Etabli
                 w.Write(checkBlob.Length); w.Write(checkBlob);
             }
             Array.Clear(passKey, 0, passKey.Length);
+            WriteStationDpapi(dataDir, master, _entropy);
         }
 
-        // Essai DPAPI (poste/ compte habituel).
+        // Essai DPAPI : blob local par poste d'abord, puis repli lecture seule
+        // sur le blob historique de key.etk (compat 1.0.0). Ne reecrit jamais key.etk.
         public static bool UnlockWithDpapi(string dataDir)
         {
             KeyFilePath = KeyPathFor(dataDir);
@@ -297,15 +487,23 @@ namespace Etabli
                     byte[] entropy = r.ReadBytes(16);
                     int dpapiLen = r.ReadInt32();
                     byte[] dpapi = r.ReadBytes(dpapiLen);
-                    byte[] passSalt = r.ReadBytes(16);
-                    int passIter = r.ReadInt32();
+                    r.ReadBytes(16); // passSalt (ignore ici)
+                    r.ReadInt32();   // passIter (ignore ici)
                     int passBlobLen = r.ReadInt32();
                     byte[] passBlob = r.ReadBytes(passBlobLen);
                     int checkBlobLen = r.ReadInt32();
                     byte[] checkBlob = r.ReadBytes(checkBlobLen);
                     if (passBlob.Length != passBlobLen || checkBlob.Length != checkBlobLen) return false;
-                    byte[] master = ProtectedData.Unprotect(dpapi, entropy, DataProtectionScope.CurrentUser);
-                    if (!MasterCheckOk(master, checkBlob)) { Array.Clear(master, 0, master.Length); return false; }
+
+                    // 1. Blob local du poste (M7)
+                    byte[] master = TryUnprotectStationDpapi(dataDir, entropy, checkBlob);
+                    if (master == null)
+                    {
+                        // 2. Repli lecture seule sur le blob historique de key.etk (compat 1.0.0)
+                        master = ProtectedData.Unprotect(dpapi, entropy, DataProtectionScope.CurrentUser);
+                        if (!MasterCheckOk(master, checkBlob)) { Array.Clear(master, 0, master.Length); return false; }
+                        WriteStationDpapi(dataDir, master, entropy);
+                    }
                     _entropy = entropy;
                     MasterKey = master;
                     Unlocked = true;
@@ -316,50 +514,57 @@ namespace Etabli
             catch { return false; }
         }
 
-        // Phrase de recuperation (autre poste, ou DPAPI indisponible).
+        // Phrase de recuperation (autre poste, ou DPAPI local absent).
+        // Normalise la phrase avant PBKDF2 et enregistre un blob DPAPI local
+        // dans Boot.RootDir sans jamais reecrire key.etk (M7).
         public static bool UnlockWithPassphrase(string dataDir, string passphrase)
         {
             KeyFilePath = KeyPathFor(dataDir);
-            if (!File.Exists(KeyFilePath) || string.IsNullOrEmpty(passphrase)) return false;
+            string norm = NormalizePassphrase(passphrase);
+            if (!File.Exists(KeyFilePath) || string.IsNullOrEmpty(norm)) return false;
             try
             {
+                byte[] entropy;
+                byte[] passSalt;
+                int passIter;
+                byte[] passBlob;
+                byte[] checkBlob;
                 using (FileStream fs = new FileStream(KeyFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 using (BinaryReader r = new BinaryReader(fs))
                 {
                     byte[] magic = r.ReadBytes(5);
-                    if (magic.Length != 5) return false;
+                    if (magic.Length != 5 || magic[0] != 'E' || magic[1] != 'T' || magic[2] != 'K' || magic[3] != 'E' || magic[4] != 'Y') return false;
                     byte ver = r.ReadByte();
                     if (ver != 1) return false;
-                    byte[] entropy = r.ReadBytes(16);
+                    entropy = r.ReadBytes(16);
                     int dpapiLen = r.ReadInt32();
-                    byte[] dpapi = r.ReadBytes(dpapiLen);
-                    byte[] passSalt = r.ReadBytes(16);
-                    int passIter = r.ReadInt32();
+                    r.ReadBytes(dpapiLen);
+                    passSalt = r.ReadBytes(16);
+                    passIter = r.ReadInt32();
                     int passBlobLen = r.ReadInt32();
-                    byte[] passBlob = r.ReadBytes(passBlobLen);
+                    passBlob = r.ReadBytes(passBlobLen);
                     int checkBlobLen = r.ReadInt32();
-                    byte[] checkBlob = r.ReadBytes(checkBlobLen);
+                    checkBlob = r.ReadBytes(checkBlobLen);
                     if (passBlob.Length != passBlobLen || checkBlob.Length != checkBlobLen) return false;
-                    byte[] passKey = Pbkdf2.Derive(passphrase, passSalt, passIter, 32);
-                    byte[] master;
-                    if (!AesBox.TryDecrypt(passKey, passBlob, out master) || !MasterCheckOk(master, checkBlob))
-                    {
-                        Array.Clear(passKey, 0, passKey.Length);
-                        return false;
-                    }
-                    _entropy = entropy;
-                    MasterKey = master;
-                    Unlocked = true;
-                    UnlockedWithPassphrase = true;
-                    // re-protecte la cle pour ce poste (DPAPI local) si possible
-                    try
-                    {
-                        byte[] localDpapi = ProtectedData.Protect(master, entropy, DataProtectionScope.CurrentUser);
-                        RewriteDpapiBlob(KeyFilePath, localDpapi);
-                    }
-                    catch { }
-                    return true;
                 }
+                byte[] passKey = Pbkdf2.Derive(norm, passSalt, passIter, 32);
+                byte[] master;
+                try
+                {
+                    if (!AesBox.TryDecrypt(passKey, passBlob, out master) || !MasterCheckOk(master, checkBlob))
+                        return false;
+                }
+                finally
+                {
+                    Array.Clear(passKey, 0, passKey.Length);
+                }
+                _entropy = entropy;
+                MasterKey = master;
+                Unlocked = true;
+                UnlockedWithPassphrase = true;
+                // Enregistre la cle uniquement sur le disque local de ce poste (jamais key.etk).
+                WriteStationDpapi(dataDir, master, entropy);
+                return true;
             }
             catch { return false; }
         }
@@ -369,22 +574,6 @@ namespace Etabli
             byte[] check;
             return AesBox.TryDecrypt(master, checkBlob, out check)
                 && check != null && check.Length == 12 && Encoding.UTF8.GetString(check) == "ET-KEY-CHECK";
-        }
-
-        private static void RewriteDpapiBlob(string path, byte[] newDpapi)
-        {
-            byte[] all = File.ReadAllBytes(path);
-            // layout : 5 + 1 + 16 + 4 + dpapi ...
-            int pos = 5 + 1 + 16;
-            int oldLen = BitConverter.ToInt32(all, pos);
-            byte[] rebuilt = new byte[all.Length - oldLen + newDpapi.Length];
-            Buffer.BlockCopy(all, 0, rebuilt, 0, pos + 4);
-            Buffer.BlockCopy(BitConverter.GetBytes(newDpapi.Length), 0, rebuilt, pos, 4);
-            Buffer.BlockCopy(newDpapi, 0, rebuilt, pos + 4, newDpapi.Length);
-            Buffer.BlockCopy(all, pos + 4 + oldLen, rebuilt, pos + 4 + newDpapi.Length, all.Length - pos - 4 - oldLen);
-            string tmp = path + ".tmp";
-            File.WriteAllBytes(tmp, rebuilt);
-            File.Replace(tmp, path, null);
         }
 
         // Changement de phrase de recuperation (parametres, role gerant).
@@ -398,32 +587,57 @@ namespace Etabli
             UnlockedWithPassphrase = false;
         }
 
-        // Phrase de recuperation de 12 mots tires d'une liste de mots
-        // francais sans accent (environ 8 bits par mot, > 94 bits d'entropie).
-        // Exemple : "sel orage papier ancre maison vent sable pierre ..."
+        // Phrase de recuperation de 12 mots tires par rejet uniforme (m1)
+        // d'une liste de 232 mots francais sans accent (> 94 bits d'entropie).
         public static string GeneratePassphrase()
         {
-            byte[] rnd = new byte[12];
-            using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(rnd);
+            int count = PassWords.Length;
+            int limit = (65536 / count) * count;
+            byte[] buf = new byte[32];
             StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < 12; i++)
+            using (var rng = new RNGCryptoServiceProvider())
             {
-                if (i > 0) sb.Append(' ');
-                sb.Append(PassWords[rnd[i] % PassWords.Length]);
+                int pos = buf.Length;
+                for (int i = 0; i < 12; i++)
+                {
+                    int val;
+                    do
+                    {
+                        if (pos + 2 > buf.Length)
+                        {
+                            rng.GetBytes(buf);
+                            pos = 0;
+                        }
+                        val = (buf[pos] << 8) | buf[pos + 1];
+                        pos += 2;
+                    } while (val >= limit);
+                    if (i > 0) sb.Append(' ');
+                    sb.Append(PassWords[val % count]);
+                }
             }
             return sb.ToString();
         }
 
-        // Normalise une phrase tapee (casse et espaces multiples ignores).
+        // Normalise une phrase tapee (casse, accents et espaces multiples ignores).
         public static string NormalizePassphrase(string phrase)
         {
             if (phrase == null) return "";
-            string[] parts = phrase.Trim().Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            string lowered = phrase.Trim().ToLowerInvariant()
+                .Replace("œ", "oe").Replace("æ", "ae");
+            string formD = lowered.Normalize(NormalizationForm.FormD);
+            StringBuilder clean = new StringBuilder(formD.Length);
+            for (int i = 0; i < formD.Length; i++)
+            {
+                System.Globalization.UnicodeCategory cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(formD[i]);
+                if (cat != System.Globalization.UnicodeCategory.NonSpacingMark)
+                    clean.Append(formD[i]);
+            }
+            string[] parts = clean.ToString().Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             StringBuilder sb = new StringBuilder();
             foreach (string p in parts)
             {
                 if (sb.Length > 0) sb.Append(' ');
-                sb.Append(p.ToLowerInvariant());
+                sb.Append(p);
             }
             return sb.ToString();
         }

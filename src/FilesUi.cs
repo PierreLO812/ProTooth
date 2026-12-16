@@ -32,27 +32,16 @@ namespace Etabli
             BackColor = Theme.Bg;
 
             Panel top = new Panel();
-            top.Dock = DockStyle.Top;
-            top.Height = 52;
             top.BackColor = Theme.Panel;
-            Controls.Add(top);
-
+            top.Padding = new Padding(16, 10, 16, 10);
+            top.AutoSize = true;
+            top.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             Label title = Ui.Caption("Réception des scans", true, 14f);
-            title.Location = new Point(16, 8);
-            top.Controls.Add(title);
-
             _hint = Ui.Muted("");
-            _hint.Location = new Point(16, 30);
-            top.Controls.Add(_hint);
+            Ui.Form(top, title, _hint);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Bottom;
-            bar.Height = 48;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(8);
-            bar.BackColor = Theme.Bg;
-            Controls.Add(bar);
-
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(8, 6, 8, 6);
             FlatButton create = FlatButton.PrimaryBtn("Créer un travail depuis ce fichier");
             create.Click += delegate { CreateFromSelected(); };
             FlatButton attach = FlatButton.SecondaryBtn("Associer à un travail…");
@@ -65,14 +54,13 @@ namespace Etabli
 
             _grid = new DataGridView();
             UiGrid.Setup(_grid);
-            _grid.Dock = DockStyle.Fill;
             _grid.Columns.Add("f", "Fichier");
             _grid.Columns.Add("t", "Taille");
             _grid.Columns.Add("d", "Déposé le");
             _grid.Columns.Add("s", "État");
             _grid.CellDoubleClick += delegate { CreateFromSelected(); };
-            Controls.Add(_grid);
-            _grid.BringToFront();
+
+            Ui.Stack(this, _grid, new Control[] { top }, new Control[] { bar });
 
             _timer = new Timer();
             _timer.Interval = 15000;
@@ -228,30 +216,38 @@ namespace Etabli
             BackColor = Theme.Bg;
             KeyPreview = true;
 
+            Panel top = new Panel();
+            top.AutoSize = true;
+            top.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            top.Padding = new Padding(10, 10, 10, 6);
             _search = Ui.Input();
-            _search.Dock = DockStyle.Top;
             _search.TextChanged += delegate { RunSearch(); };
-            Controls.Add(_search);
+            Ui.Form(top, Ui.Field("Rechercher (numéro, cabinet, patient) :", _search));
 
             _grid = new DataGridView();
             UiGrid.Setup(_grid);
-            _grid.Dock = DockStyle.Fill;
             _grid.Columns.Add("n", "N°");
             _grid.Columns.Add("c", "Cabinet");
             _grid.Columns.Add("p", "Patient");
             _grid.Columns.Add("s", "Statut");
             _grid.Columns.Add("d", "Livraison promise");
             _grid.CellDoubleClick += delegate { Ok(); };
-            Controls.Add(_grid);
-            _grid.BringToFront();
 
-            FlowLayoutRow row = new FlowLayoutRow(this);
+            FlowLayoutPanel bottom = new FlowLayoutPanel();
+            bottom.Dock = DockStyle.Bottom;
+            bottom.Height = 50;
+            bottom.FlowDirection = FlowDirection.RightToLeft;
+            bottom.Padding = new Padding(10, 8, 10, 8);
+            bottom.BackColor = Theme.Bg;
             FlatButton ok = FlatButton.PrimaryBtn("Ouvrir");
             ok.Click += delegate { Ok(); };
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            row.Add(cancel);
-            row.Add(ok);
+            bottom.Controls.Add(ok);
+            bottom.Controls.Add(cancel);
+            Ui.Stack(this, _grid, new Control[] { top }, new Control[] { bottom });
+            AcceptButton = ok;
+            CancelButton = cancel;
 
             KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -298,13 +294,8 @@ namespace Etabli
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(8);
-            bar.BackColor = Theme.Bg;
-            Controls.Add(bar);
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(8, 6, 8, 6);
 
             Travail t = Store.GetTravail(travailId);
             bool locked = t != null && (t.Statut == "livre" || t.Statut == "facture" || t.ArchiveAnnee != 0);
@@ -329,15 +320,13 @@ namespace Etabli
 
             _grid = new DataGridView();
             UiGrid.Setup(_grid);
-            _grid.Dock = DockStyle.Fill;
             _grid.Columns.Add("n", "Nom");
             _grid.Columns.Add("t", "Type");
             _grid.Columns.Add("v", "Version");
             _grid.Columns.Add("s", "Taille");
             _grid.Columns.Add("d", "Ajouté le");
             _grid.Columns.Add("u", "Par");
-            Controls.Add(_grid);
-            _grid.BringToFront();
+            Ui.Stack(this, _grid, new Control[] { bar }, null);
 
             RefreshData();
         }

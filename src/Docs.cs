@@ -3,6 +3,7 @@
 // est UNE fonction jouee sur un DocCanvas (PDF ou impression GDI).
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -167,9 +168,53 @@ namespace Etabli
 
         internal static string FmtDate(string iso)
         {
+            if (string.IsNullOrEmpty(iso)) return "";
             DateTime d;
-            if (DateTime.TryParse(iso, out d)) return d.ToString("dd/MM/yyyy");
-            return iso ?? "";
+            string s = iso.Trim();
+            if (DateTime.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out d))
+                return d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            if (DateTime.TryParseExact(s,
+                new string[] { "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", "o" },
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out d))
+                return d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out d))
+                return d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+            return iso;
+        }
+
+        internal static void EnsureSpace(DocCanvas c, ref float y, float neededMm, string footerRef)
+        {
+            if (y + neededMm <= 277f) return;
+            DrawPageFooter(c, footerRef);
+            c.NewPage();
+            y = 14f;
+            if (!string.IsNullOrEmpty(footerRef))
+            {
+                c.Text(15, y, 180, "Arial", 8, false, DocCanvas.Right, footerRef + " (suite)");
+                y += 6f;
+            }
+        }
+
+        internal static void DrawPageFooter(DocCanvas c, string footerRef)
+        {
+            string txt = (string.IsNullOrEmpty(footerRef) ? "" : footerRef + " — ") +
+                "Page " + c.PageCount.ToString(CultureInfo.InvariantCulture);
+            c.Text(15, 286f, 180, "Arial", 7, false, DocCanvas.Right, txt);
+        }
+
+        internal static void TextWrappedPaged(DocCanvas c, float x, ref float y, float w,
+            string font, float sizePt, bool bold, string text, string footerRef)
+        {
+            List<string> lines = c.WrapLines(text, w, font, sizePt, bold);
+            float lh = DocCanvas.LineHeightMm(sizePt);
+            foreach (string line in lines)
+            {
+                EnsureSpace(c, ref y, lh, footerRef);
+                if (line.Length > 0) c.Text(x, y, w, font, sizePt, bold, DocCanvas.Left, line);
+                y += lh;
+            }
         }
     }
 
@@ -180,60 +225,70 @@ namespace Etabli
         {
             LabSettings s = Store.Data.Settings;
             Client cl = Store.GetClient(bl.ClientId);
+            string footerRef = "BL " + bl.Numero;
             c.Text(15, 12, 120, "Arial", 14, true, DocCanvas.Left, s.RaisonSociale);
             c.Text(120, 12, 75, "Arial", 12, true, DocCanvas.Right, "BON DE LIVRAISON");
-            c.Text(15, 20, 180, "Arial", 9, false, DocCanvas.Left,
-                (cl != null ? cl.Nom + " — " + cl.AdresseFacturation + " — " + cl.Ville : "?"));
-            c.Text(15, 27, 90, "Arial", 9, false, DocCanvas.Left, "BL " + bl.Numero);
-            c.Text(105, 27, 90, "Arial", 9, false, DocCanvas.Left, "Date : " + WorkDocs.FmtDate(bl.Date));
-            float y = 36;
+            float y = 20f;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 9, false,
+                (cl != null ? cl.Nom + " — " + cl.AdresseFacturation + " — " + cl.Ville : "?"), footerRef);
+            y += 1.5f;
+            c.Text(15, y, 90, "Arial", 9, false, DocCanvas.Left, "BL " + bl.Numero);
+            c.Text(105, y, 90, "Arial", 9, false, DocCanvas.Left, "Date : " + WorkDocs.FmtDate(bl.Date));
+            y += 7f;
             c.Rect(15, y, 180, 0.4f, false);
-            y += 6;
-            c.Text(15, y, 100, "Arial", 9, true, DocCanvas.Left, "Travail");
-            c.Text(115, y, 80, "Arial", 9, true, DocCanvas.Left, "Désignation");
+            y += 6f;
+            c.Text(15, y, 95, "Arial", 9, true, DocCanvas.Left, "Travail");
+            c.Text(112, y, 60, "Arial", 9, true, DocCanvas.Left, "Désignation");
             c.Text(175, y, 20, "Arial", 9, true, DocCanvas.Right, "Prix HT");
-            y += 6;
+            y += 6f;
             foreach (BonLigne l in bl.Lignes)
             {
-                c.Text(15, y, 98, "Arial", 9, false, DocCanvas.Left, l.TravailNumero);
-                c.Text(115, y, 58, "Arial", 8, false, DocCanvas.Left, l.Libelle);
+                List<string> dLines = c.WrapLines(l.Libelle ?? "", 60, "Arial", 8, false);
+                float rowH = Math.Max(DocCanvas.LineHeightMm(9), dLines.Count * DocCanvas.LineHeightMm(8)) + 1f;
+                WorkDocs.EnsureSpace(c, ref y, rowH, footerRef);
+                c.Text(15, y, 95, "Arial", 9, false, DocCanvas.Left, l.TravailNumero);
+                c.TextWrapped(112, y, 60, "Arial", 8, false, l.Libelle ?? "");
                 c.Text(175, y, 20, "Arial", 9, false, DocCanvas.Right,
-                    (l.PrixHtCents / 100m).ToString("0.00") + " EUR");
-                y += 6;
+                    (l.PrixHtCents / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR");
+                y += rowH;
             }
-            y += 4;
+            y += 4f;
+            string modeTxt;
             if (bl.Mode == "transporteur")
-                c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left,
-                    "Transporteur : " + bl.Transporteur + " — suivi : " + bl.NumeroSuivi);
+                modeTxt = "Transporteur : " + bl.Transporteur + " — suivi : " + bl.NumeroSuivi;
             else if (bl.Mode == "tournee")
-                c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, "Tournée : " + bl.TourneeId);
+                modeTxt = "Tournée : " + bl.TourneeId;
             else
-                c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, "Remis à : " + bl.RemisA);
+                modeTxt = "Remis à : " + bl.RemisA;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 9, false, modeTxt, footerRef);
+            if (c.PageCount > 1) WorkDocs.DrawPageFooter(c, footerRef);
         }
 
         // Feuille de route : arrets ordonnes, colis par arret.
         public static void RouteSheet(Tournee tr, DateTime day, List<BonLivraison> bons, DocCanvas c)
         {
+            string footerRef = "Feuille de route — " + tr.Nom;
             c.Text(15, 12, 180, "Arial", 14, true, DocCanvas.Left,
-                "Feuille de route — " + tr.Nom + " — " + day.ToString("dd/MM/yyyy"));
+                "Feuille de route — " + tr.Nom + " — " + day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
             float y = 24;
             foreach (Arret a in tr.Arrets)
             {
                 Client cl = Store.GetClient(a.ClientId);
-                c.Text(15, y, 100, "Arial", 11, true, DocCanvas.Left,
+                WorkDocs.EnsureSpace(c, ref y, 12f, footerRef);
+                c.Text(15, y, 180, "Arial", 11, true, DocCanvas.Left,
                     (cl != null ? cl.Nom : "?") + " — " + a.Creneau);
                 y += 6;
                 foreach (BonLivraison bl in bons.Where(b => b.ClientId == a.ClientId))
                 {
                     foreach (BonLigne l in bl.Lignes)
                     {
-                        c.Text(23, y, 100, "Arial", 9, false, DocCanvas.Left,
-                            "[ ] " + l.TravailNumero + " — " + l.Libelle);
-                        y += 5;
+                        WorkDocs.TextWrappedPaged(c, 23, ref y, 170, "Arial", 9, false,
+                            "[ ] " + l.TravailNumero + " — " + l.Libelle, footerRef);
                     }
                 }
-                y += 6;
+                y += 4;
             }
+            if (c.PageCount > 1) WorkDocs.DrawPageFooter(c, footerRef);
         }
     }
 
@@ -252,7 +307,7 @@ namespace Etabli
         public static void WriteDeclaration(Declaration d, Etabli.Travail t, DocCanvas c)
         {
             DeclarationSnap s = d.Instantane;
-            LabSettings lab = Store.Data.Settings;
+            string footerRef = !string.IsNullOrEmpty(d.Numero) ? "Déclaration " + d.Numero : "Déclaration " + s.TravailNumero;
             float y = 12;
             c.Text(15, y, 180, "Arial", 15, true, DocCanvas.Left, "DÉCLARATION DE CONFORMITÉ");
             c.Text(15, y + 7, 180, "Arial", 8, false, DocCanvas.Left,
@@ -260,69 +315,112 @@ namespace Etabli
             y += 16;
             c.Rect(15, y, 180, 0.4f, false);
             y += 6;
-            y = Kv(c, y, "Fabricant", s.FabricantNom);
-            y = Kv(c, y, "Adresse du fabricant", s.FabricantAdresse);
+            y = Kv(c, y, "Fabricant", s.FabricantNom, footerRef);
+            y = Kv(c, y, "Adresse du fabricant", s.FabricantAdresse, footerRef);
+            WorkDocs.EnsureSpace(c, ref y, 6f, footerRef);
             c.Text(15, y, 180, "Arial", 9, true, DocCanvas.Left, "Sites de fabrication :");
-            y += 5;
+            y += DocCanvas.LineHeightMm(9);
             foreach (SiteFab site in s.Sites)
             {
-                y = Kv(c, y, "  — " + site.Nom, site.Adresse + ", " + site.Pays);
+                y = Kv(c, y, "  — " + site.Nom, site.Adresse + ", " + site.Pays, footerRef);
             }
-            if (s.SousTraitants.Length > 0) y = Kv(c, y, "Sous-traitant(s)", s.SousTraitants);
-            y = Kv(c, y, "Identification du dispositif", s.TravailNumero + " — " + s.Designation);
-            y = Kv(c, y, "Dents", s.Dents);
-            y = Kv(c, y, "Quantité", s.Quantite);
+            if (s.SousTraitants.Length > 0) y = Kv(c, y, "Sous-traitant(s)", s.SousTraitants, footerRef);
+            y = Kv(c, y, "Identification du dispositif", s.TravailNumero + " — " + s.Designation, footerRef);
+            y = Kv(c, y, "Dents", s.Dents, footerRef);
+            y = Kv(c, y, "Quantité", s.Quantite, footerRef);
+            WorkDocs.EnsureSpace(c, ref y, 6f, footerRef);
             c.Text(15, y, 180, "Arial", 9, true, DocCanvas.Left, "Matériaux :");
-            y += 5;
+            y += DocCanvas.LineHeightMm(9);
             foreach (SnapMateriau m in s.Materiaux)
             {
                 y = Kv(c, y, "  — " + m.Nom,
                     (m.Fabricant.Length > 0 ? "fab. " + m.Fabricant + " " : "") +
                     (m.Reference.Length > 0 ? "réf. " + m.Reference + " " : "") +
                     "lot " + m.Lot + (m.MarquageCe ? " — marquage CE" : "") +
-                    (m.UdiDi.Length > 0 ? " — UDI-DI " + m.UdiDi : ""));
+                    (m.UdiDi.Length > 0 ? " — UDI-DI " + m.UdiDi : ""), footerRef);
             }
-            y = Kv(c, y, "Patient", s.PatientCode + (s.PatientNom.Length > 0 ? " (" + s.PatientNom + ")" : ""));
-            y = Kv(c, y, "Praticien", s.PraticienNom + (s.PraticienRpps.Length > 0 ? " — RPPS " + s.PraticienRpps : ""));
-            y = Kv(c, y, "Établissement", s.Etablissement);
-            y = Kv(c, y, "Caractéristiques prescrites", s.Caracteristiques);
-            y += 3;
+            y = Kv(c, y, "Patient", s.PatientCode + (s.PatientNom.Length > 0 ? " (" + s.PatientNom + ")" : ""), footerRef);
+            y = Kv(c, y, "Praticien", s.PraticienNom + (s.PraticienRpps.Length > 0 ? " — RPPS " + s.PraticienRpps : ""), footerRef);
+            y = Kv(c, y, "Établissement", s.Etablissement, footerRef);
+            y = Kv(c, y, "Caractéristiques prescrites", s.Caracteristiques, footerRef);
+            y += 2;
+            WorkDocs.EnsureSpace(c, ref y, 10f, footerRef);
             c.Rect(15, y, 180, 0.3f, false);
-            y += 5;
-            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left,
-                "Le dispositif est destiné à l'usage exclusif du patient identifié ci-dessus.");
-            y += 6;
-            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, s.TexteDeclaration);
-            y += 12;
+            y += 4;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 9, false,
+                "Le dispositif est destiné à l'usage exclusif du patient identifié ci-dessus.", footerRef);
+            y += 1.5f;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 9, false, s.TexteDeclaration, footerRef);
+            y += 2.5f;
             if (s.ExigencesNonSatisfaites.Length > 0)
             {
-                y = Kv(c, y, "Exigences non satisfaites en totalité (motifs)", s.ExigencesNonSatisfaites);
-                y += 4;
+                y = Kv(c, y, "Exigences non satisfaites (motifs)", s.ExigencesNonSatisfaites, footerRef);
+                y += 1.5f;
             }
             if (s.ExigencesNotifie.Length > 0)
             {
-                y = Kv(c, y, "Conformité vérifiée par organisme notifié", s.ExigencesNotifie);
-                y += 4;
+                y = Kv(c, y, "Organisme notifié", s.ExigencesNotifie, footerRef);
+                y += 1.5f;
             }
             if (s.NumeroAnsm.Length > 0)
                 y = Kv(c, y, "Déclaration d'activité ANSM", s.NumeroAnsm +
-                    (s.DateAnsm.Length > 0 ? " (déclarée le " + s.DateAnsm + ")" : ""));
-            y = Kv(c, y, "Lieu et date de fabrication", s.LieuFabrication);
-            y += 6;
-            c.Text(15, y, 180, "Arial", 9, true, DocCanvas.Left,
-                "Signé par : " + d.SignataireNom + " — le " + WorkDocs.FmtDate(d.SigneUtc));
-            y += 6;
-            WorkDocs.DrawBarcode(c, d.Numero, 15, y, 70, 12);
-            y += 18;
-            c.Text(15, y, 180, "Arial", 7, false, DocCanvas.Left,
-                "Texte fourni à titre d'aide ; il appartient au fabricant de le valider (voir la documentation du logiciel).");
+                    (s.DateAnsm.Length > 0 ? " (déclarée le " + s.DateAnsm + ")" : ""), footerRef);
+            string dateFab = !string.IsNullOrEmpty(d.SigneUtc)
+                ? WorkDocs.FmtDate(d.SigneUtc)
+                : WorkDocs.FmtDate(Clock.Today());
+            string lieuDate = s.LieuFabrication ?? "";
+            if (!string.IsNullOrEmpty(dateFab) && !lieuDate.Contains(", le "))
+                lieuDate = (lieuDate.Length > 0 ? lieuDate + ", le " : "Le ") + dateFab;
+            y = Kv(c, y, "Lieu et date de fabrication", lieuDate, footerRef);
+            y += 3;
+            WorkDocs.EnsureSpace(c, ref y, 28f, footerRef);
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 9, true,
+                "Signé par : " + d.SignataireNom + " — le " + WorkDocs.FmtDate(d.SigneUtc), footerRef);
+            y += 2;
+            WorkDocs.EnsureSpace(c, ref y, 22f, footerRef);
+            if (!string.IsNullOrEmpty(d.Numero))
+            {
+                WorkDocs.DrawBarcode(c, d.Numero, 15, y, 70, 12);
+                y += 16;
+            }
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 7, false,
+                "Texte fourni à titre d'aide ; il appartient au fabricant de le valider (voir la documentation du logiciel).",
+                footerRef);
+            if (c.PageCount > 1) WorkDocs.DrawPageFooter(c, footerRef);
         }
 
-        private static float Kv(DocCanvas c, float y, string key, string val)
+        private static float Kv(DocCanvas c, float y, string key, string val, string footerRef)
         {
-            c.Text(15, y, 55, "Arial", 9, true, DocCanvas.Left, key);
-            c.Text(72, y, 123, "Arial", 9, false, DocCanvas.Left, val ?? "");
-            return y + 5.5f;
+            List<string> kLines = c.WrapLines(key ?? "", 54f, "Arial", 9, true);
+            List<string> vLines = c.WrapLines(val ?? "", 123f, "Arial", 9, false);
+            float lh = DocCanvas.LineHeightMm(9);
+            int maxLines = Math.Max(kLines.Count, vLines.Count);
+            float totalH = maxLines * lh;
+            if (y + totalH <= 277f || totalH > 240f)
+            {
+                for (int i = 0; i < maxLines; i++)
+                {
+                    WorkDocs.EnsureSpace(c, ref y, lh, footerRef);
+                    if (i < kLines.Count && kLines[i].Length > 0)
+                        c.Text(15, y, 54, "Arial", 9, true, DocCanvas.Left, kLines[i]);
+                    if (i < vLines.Count && vLines[i].Length > 0)
+                        c.Text(72, y, 123, "Arial", 9, false, DocCanvas.Left, vLines[i]);
+                    y += lh;
+                }
+            }
+            else
+            {
+                WorkDocs.EnsureSpace(c, ref y, totalH, footerRef);
+                for (int i = 0; i < maxLines; i++)
+                {
+                    if (i < kLines.Count && kLines[i].Length > 0)
+                        c.Text(15, y, 54, "Arial", 9, true, DocCanvas.Left, kLines[i]);
+                    if (i < vLines.Count && vLines[i].Length > 0)
+                        c.Text(72, y, 123, "Arial", 9, false, DocCanvas.Left, vLines[i]);
+                    y += lh;
+                }
+            }
+            return y + 1.2f;
         }
 
         // Fiche de tracabilite patient : document d'information remis avec
@@ -337,6 +435,7 @@ namespace Etabli
         public static void WriteTraceability(List<Etabli.Travail> travaux, Declaration d, DocCanvas c)
         {
             DeclarationSnap s = d.Instantane;
+            string footerRef = "Traçabilité " + d.Numero;
             float y = 12;
             c.Text(15, y, 180, "Arial", 14, true, DocCanvas.Left, "FICHE DE TRAÇABILITÉ PATIENT");
             y += 9;
@@ -347,29 +446,31 @@ namespace Etabli
             {
                 Client cl = Store.GetClient(t.ClientId);
                 Patient p = Store.GetPatient(t.PatientId);
-                y = Kv(c, y, "Cabinet", cl != null ? cl.Nom : "?");
-                y = Kv(c, y, "Patient", p != null ? p.Code : "?");
-                y = Kv(c, y, "Travail", t.Numero);
-                y = Kv(c, y, "Désignation", s.Designation);
-                y = Kv(c, y, "Dents", s.Dents);
+                y = Kv(c, y, "Cabinet", cl != null ? cl.Nom : "?", footerRef);
+                y = Kv(c, y, "Patient", p != null ? p.Code : "?", footerRef);
+                y = Kv(c, y, "Travail", t.Numero, footerRef);
+                y = Kv(c, y, "Désignation", s.Designation, footerRef);
+                y = Kv(c, y, "Dents", s.Dents, footerRef);
                 StringBuilder mats = new StringBuilder();
                 foreach (SnapMateriau m in s.Materiaux)
                     mats.Append(m.Nom).Append(" (lot ").Append(m.Lot).Append("), ");
-                y = Kv(c, y, "Matériaux et lots", mats.ToString().TrimEnd(' ', ','));
-                y = Kv(c, y, "Site de fabrication", s.LieuFabrication);
-                y = Kv(c, y, "Date", WorkDocs.FmtDate(t.DateLivraisonReelle != "" ? t.DateLivraisonReelle : t.DateLivraisonPromise));
-                y = Kv(c, y, "Déclaration", d.Numero);
+                y = Kv(c, y, "Matériaux et lots", mats.ToString().TrimEnd(' ', ','), footerRef);
+                y = Kv(c, y, "Site de fabrication", s.LieuFabrication, footerRef);
+                y = Kv(c, y, "Date", WorkDocs.FmtDate(t.DateLivraisonReelle != "" ? t.DateLivraisonReelle : t.DateLivraisonPromise), footerRef);
+                y = Kv(c, y, "Déclaration", d.Numero, footerRef);
                 y += 2;
             }
-            y += 4;
-            c.Text(15, y, 180, "Arial", 8, false, DocCanvas.Left,
-                "Conformité : " + s.TexteDeclaration);
-            y += 8;
-            c.Text(15, y, 180, "Arial", 8, false, DocCanvas.Left,
+            y += 3;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 8, false,
+                "Conformité : " + s.TexteDeclaration, footerRef);
+            y += 2;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 8, false,
                 "Conservation du dossier : 10 ans (15 ans pour dispositif implantable). " +
-                "Ce document doit être conservé dans le dossier du patient.");
-            y += 8;
+                "Ce document doit être conservé dans le dossier du patient.", footerRef);
+            y += 3;
+            WorkDocs.EnsureSpace(c, ref y, 16f, footerRef);
             WorkDocs.DrawBarcode(c, travaux.Count > 0 ? travaux[0].Numero : d.Numero, 15, y, 70, 12);
+            if (c.PageCount > 1) WorkDocs.DrawPageFooter(c, footerRef);
         }
     }
 
@@ -387,6 +488,7 @@ namespace Etabli
         {
             LabSettings s = Store.Data.Settings;
             Client cl = Store.GetClient(f.ClientId);
+            string footerRef = (f.TypeFacture == "avoir" ? "Avoir " : "Facture ") + f.Numero;
             float y = 12;
             c.Text(15, y, 120, "Arial", 14, true, DocCanvas.Left, s.RaisonSociale);
             c.Text(140, y, 55, "Arial", 16, true, DocCanvas.Right,
@@ -408,12 +510,22 @@ namespace Etabli
                 "Émission : " + WorkDocs.FmtDate(f.DateEmission));
             c.Text(105, y + 10, 90, "Arial", 9, false, DocCanvas.Left,
                 "Échéance : " + WorkDocs.FmtDate(f.DateEcheance));
+            float infoBottom = y + 15;
+            if (f.TypeFacture == "avoir" && !string.IsNullOrEmpty(f.AvoirDe))
+            {
+                Facture orig = Store.Data.Factures.FirstOrDefault(x => x.Id == f.AvoirDe);
+                string origNum = orig != null ? orig.Numero : f.AvoirDe;
+                c.Text(105, infoBottom, 90, "Arial", 9, true, DocCanvas.Left,
+                    "Avoir de la facture n° " + origNum);
+                infoBottom += 5;
+            }
             if (f.AdresseLivraison.Length > 0)
             {
-                c.Text(15, y + 16, 180, "Arial", 8, false, DocCanvas.Left,
+                c.Text(15, infoBottom, 180, "Arial", 8, false, DocCanvas.Left,
                     "Adresse de livraison : " + f.AdresseLivraison);
+                infoBottom += 5;
             }
-            y += 22;
+            y = infoBottom + 3;
             c.Rect(15, y, 180, 0.4f, false);
             y += 6;
             c.Text(15, y, 70, "Arial", 8, true, DocCanvas.Left, "Désignation");
@@ -426,14 +538,17 @@ namespace Etabli
             y += 5.5f;
             foreach (FactureLigne l in f.Lignes)
             {
-                c.Text(15, y, 73, "Arial", 8, false, DocCanvas.Left, l.Designation);
-                c.Text(90, y, 14, "Arial", 8, false, DocCanvas.Left, l.Quantite.ToString());
+                List<string> desigLines = c.WrapLines(l.Designation ?? "", 73, "Arial", 8, false);
+                float rowH = Math.Max(5f, desigLines.Count * DocCanvas.LineHeightMm(8) + 0.8f);
+                WorkDocs.EnsureSpace(c, ref y, rowH + (l.MentionTva.Length > 0 ? 4.5f : 0f), footerRef);
+                c.TextWrapped(15, y, 73, "Arial", 8, false, l.Designation ?? "");
+                c.Text(90, y, 14, "Arial", 8, false, DocCanvas.Left, l.Quantite.ToString(CultureInfo.InvariantCulture));
                 c.Text(105, y, 20, "Arial", 8, false, DocCanvas.Right,
-                    (l.PrixHtCents / 100m).ToString("0.00"));
+                    (l.PrixHtCents / 100m).ToString("0.00", CultureInfo.InvariantCulture));
                 c.Text(125, y, 15, "Arial", 8, false, DocCanvas.Right,
-                    l.RemiseBp > 0 ? (l.RemiseBp / 100m).ToString("0.0") + "%" : "");
+                    l.RemiseBp > 0 ? (l.RemiseBp / 100m).ToString("0.0", CultureInfo.InvariantCulture) + "%" : "");
                 c.Text(140, y, 20, "Arial", 8, false, DocCanvas.Right,
-                    (l.TotalHtCents / 100m).ToString("0.00"));
+                    (l.TotalHtCents / 100m).ToString("0.00", CultureInfo.InvariantCulture));
                 c.Text(160, y, 20, "Arial", 8, false, DocCanvas.Right,
                     (l.RegimeTva != "exonere_261_4_1" && l.RegimeTva != "franchise_293b")
                         ? Store.TvaLabel(l.TvaBp) : "exo.");
@@ -441,26 +556,28 @@ namespace Etabli
                     l.RegimeTva == "exonere_261_4_1" ? "261-4-1" :
                     l.RegimeTva == "franchise_293b" ? "293 B" :
                     l.RegimeTva == "normal" ? "normal" : l.RegimeTva);
-                y += 5f;
+                y += rowH;
                 if (l.MentionTva.Length > 0)
                 {
-                    c.Text(15, y, 170, "Arial", 7, false, DocCanvas.Left, "   " + l.MentionTva);
-                    y += 4f;
+                    WorkDocs.TextWrappedPaged(c, 15, ref y, 175, "Arial", 7, false, "   " + l.MentionTva, footerRef);
                 }
             }
-            y += 4;
+            y += 3;
+            WorkDocs.EnsureSpace(c, ref y, 24f, footerRef);
             c.Rect(15, y, 180, 0.3f, false);
             y += 5;
             c.Text(120, y, 45, "Arial", 10, true, DocCanvas.Left, "Total HT");
-            c.Text(165, y, 30, "Arial", 10, false, DocCanvas.Right, (f.TotalHt / 100m).ToString("0.00") + " EUR");
+            c.Text(165, y, 30, "Arial", 10, false, DocCanvas.Right, (f.TotalHt / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR");
             y += 6;
             c.Text(120, y, 45, "Arial", 10, true, DocCanvas.Left, "Total TVA");
-            c.Text(165, y, 30, "Arial", 10, false, DocCanvas.Right, (f.TotalTva / 100m).ToString("0.00") + " EUR");
+            c.Text(165, y, 30, "Arial", 10, false, DocCanvas.Right, (f.TotalTva / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR");
             y += 6;
             c.Text(120, y, 45, "Arial", 11, true, DocCanvas.Left, "TOTAL TTC");
-            c.Text(165, y, 30, "Arial", 11, true, DocCanvas.Right, (f.TotalTtc / 100m).ToString("0.00") + " EUR");
-            y += 12;
-            c.Text(15, y, 180, "Arial", 7, false, DocCanvas.Left, f.MentionsLegales.Replace("\n", "  —  "));
+            c.Text(165, y, 30, "Arial", 11, true, DocCanvas.Right, (f.TotalTtc / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR");
+            y += 10;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 7, false,
+                f.MentionsLegales.Replace("\n", " — "), footerRef);
+            if (c.PageCount > 1) WorkDocs.DrawPageFooter(c, footerRef);
         }
 
         // Courrier de relance (a envoyer par l'utilisateur).
@@ -475,26 +592,35 @@ namespace Etabli
         {
             LabSettings s = Store.Data.Settings;
             Client cl = Store.GetClient(f.ClientId);
-            c.Text(15, 12, 180, "Arial", 12, true, DocCanvas.Left, s.RaisonSociale);
-            c.Text(15, 20, 180, "Arial", 9, false, DocCanvas.Left, s.Adresse + " — " + s.CodePostal + " " + s.Ville);
-            c.Text(15, 32, 180, "Arial", 11, true, DocCanvas.Left, "RELANCE — FACTURE " + f.Numero);
-            c.Text(15, 40, 180, "Arial", 9, false, DocCanvas.Left, cl != null ? cl.Nom : "?");
-            c.Text(15, 50, 180, "Arial", 9, false, DocCanvas.Left,
-                "Madame, Monsieur,");
-            c.Text(15, 58, 180, "Arial", 9, false, DocCanvas.Left,
+            string footerRef = "Relance " + f.Numero;
+            float y = 12;
+            c.Text(15, y, 180, "Arial", 12, true, DocCanvas.Left, s.RaisonSociale);
+            y += 8;
+            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, s.Adresse + " — " + s.CodePostal + " " + s.Ville);
+            y += 12;
+            c.Text(15, y, 180, "Arial", 11, true, DocCanvas.Left, "RELANCE — FACTURE " + f.Numero);
+            y += 8;
+            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, cl != null ? cl.Nom : "?");
+            y += 10;
+            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, "Madame, Monsieur,");
+            y += 8;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 9, false,
                 "Sauf erreur de notre part, la facture " + f.Numero + " du " +
                 WorkDocs.FmtDate(f.DateEmission) + " d'un montant de " +
-                (f.TotalTtc / 100m).ToString("0.00") + " EUR, échue le " +
-                WorkDocs.FmtDate(f.DateEcheance) + ", demeure impayée.");
-            c.Text(15, 70, 180, "Arial", 9, false, DocCanvas.Left,
+                (f.TotalTtc / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR, échue le " +
+                WorkDocs.FmtDate(f.DateEcheance) + ", demeure impayée.", footerRef);
+            y += 4;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 9, false,
                 "Nous vous prions de bien vouloir procéder à son règlement. En cas de règlement déjà effectué, " +
-                "veuillez nous en excuser et nous le signaler.");
-            c.Text(15, 82, 180, "Arial", 9, false, DocCanvas.Left,
+                "veuillez nous en excuser et nous le signaler.", footerRef);
+            y += 4;
+            WorkDocs.TextWrappedPaged(c, 15, ref y, 180, "Arial", 9, false,
                 "Pénalités de retard : " + s.TextePenalitesRetard + ". Indemnité forfaitaire de recouvrement : " +
-                (s.IndemniteRecouvrementCents / 100m).ToString("0.00") + " EUR.");
-            c.Text(15, 96, 180, "Arial", 9, false, DocCanvas.Left,
-                "Nous vous remercions de votre confiance.");
-            c.Text(15, 108, 180, "Arial", 9, false, DocCanvas.Left, s.RaisonSociale);
+                (s.IndemniteRecouvrementCents / 100m).ToString("0.00", CultureInfo.InvariantCulture) + " EUR.", footerRef);
+            y += 6;
+            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, "Nous vous remercions de votre confiance.");
+            y += 10;
+            c.Text(15, y, 180, "Arial", 9, false, DocCanvas.Left, s.RaisonSociale);
         }
 
         // Rapport trimestriel des incidents (M16).

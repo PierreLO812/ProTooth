@@ -7,6 +7,10 @@ uicheck.dll
 reference-toothvibe/
 private-tools/
 PROMPT_V1.md
+PROMPT_*.md
+tests-out/
+review-notes/
+review-screens/
 api-index.txt
 tests-output.txt
 tests-final.txt

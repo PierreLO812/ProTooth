@@ -28,7 +28,7 @@ namespace Etabli
 
             CheckBox child = new CheckBox();
             child.Text = "Dents temporaires (enfant)";
-            child.Dock = DockStyle.Top;
+            child.Height = 26;
             child.Checked = !adulte;
             child.ForeColor = Theme.Text;
             child.CheckedChanged += delegate
@@ -37,7 +37,6 @@ namespace Etabli
                 Build(!child.Checked);
                 if (SelectionChanged != null) SelectionChanged();
             };
-            Controls.Add(child);
 
             int[][] rows = adulte
                 ? new int[][] {
@@ -52,24 +51,26 @@ namespace Etabli
                     new int[] { 71, 72, 73, 74, 75 } };
 
             TableLayoutPanel tbl = new TableLayoutPanel();
-            tbl.Dock = DockStyle.Fill;
             tbl.ColumnCount = 1;
             tbl.RowCount = rows.Length;
-            tbl.Padding = new Padding(20, 4, 20, 4);
-            Controls.Add(tbl);
-            tbl.BringToFront();
+            tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            for (int r = 0; r < rows.Length; r++) tbl.RowStyles.Add(new RowStyle(SizeType.Percent, 25f));
+            tbl.Padding = new Padding(8, 2, 8, 2);
 
             for (int r = 0; r < rows.Length; r++)
             {
                 FlowLayoutPanel row = new FlowLayoutPanel();
+                row.Dock = DockStyle.Fill;
                 row.FlowDirection = FlowDirection.LeftToRight;
-                row.AutoSize = true;
+                row.WrapContents = false;
+                row.Margin = new Padding(0);
                 foreach (int tooth in rows[r])
                 {
                     Button b = new Button();
                     b.Text = tooth.ToString();
-                    b.Width = 38;
-                    b.Height = 30;
+                    b.Width = 40;
+                    b.Height = 28;
+                    b.Margin = new Padding(2);
                     b.FlatStyle = FlatStyle.Flat;
                     b.FlatAppearance.BorderColor = Theme.Border;
                     b.Font = new Font("Segoe UI", 9f);
@@ -89,6 +90,8 @@ namespace Etabli
                 }
                 tbl.Controls.Add(row, 0, r);
             }
+
+            Ui.Stack(this, tbl, new Control[] { child }, null);
         }
 
         public event Action SelectionChanged;
@@ -130,6 +133,8 @@ namespace Etabli
         private TeethPicker _teeth;
         private Label _produitHint;
         private Produit _resolved;
+        private bool _qtyManual;
+        private bool _updatingQty;
 
         // Nouvelle ligne : retourne la LigneTravail non encore ajoutee.
         public static LigneTravail AddNew(IWin32Window owner)
@@ -175,76 +180,81 @@ namespace Etabli
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
             MinimizeBox = false; MaximizeBox = false;
-            ClientSize = new Size(520, 600);
+            ClientSize = new Size(560, 620);
             BackColor = Theme.Bg;
             Font = new Font("Segoe UI", 9.5f);
 
+            if (existing != null && !string.IsNullOrEmpty(existing.ProduitId))
+                _resolved = Store.GetProduit(existing.ProduitId);
+
             Panel body = new Panel();
-            body.Dock = DockStyle.Fill;
             body.Padding = new Padding(16);
             body.AutoScroll = true;
-            Controls.Add(body);
+
+            List<Control> rows = new List<Control>();
 
             _produit = Ui.Input();
             _produit.Text = existing == null ? "" : (existing.ProduitId.Length > 0 && Store.GetProduit(existing.ProduitId) != null ? Store.GetProduit(existing.ProduitId).Code : "");
             _produit.Enabled = existing == null;
             _produit.TextChanged += delegate { Resolve(); };
-            _produitHint = Ui.Muted("");
+            _produitHint = new Label();
+            _produitHint.Text = "";
+            _produitHint.AutoSize = false;
+            _produitHint.Height = 20;
+            _produitHint.Font = new Font("Segoe UI", 9f);
+            _produitHint.ForeColor = Theme.Muted;
             if (existing == null)
             {
-                Panel fp = Ui.Field("Produit (code ou alias du catalogue)", _produit);
-                fp.Dock = DockStyle.Top;
-                body.Controls.Add(fp);
-                _produitHint.Dock = DockStyle.Top;
-                body.Controls.Add(_produitHint);
+                rows.Add(Ui.Field("Produit (code ou alias du catalogue)", _produit));
+                rows.Add(_produitHint);
             }
 
             _designation = Ui.Input();
             _designation.Text = existing == null ? "" : existing.Designation;
-            Panel fd = Ui.Field(existing == null ? "Ou désignation libre (« à qualifier », sans prix)" : "Désignation", _designation);
-            fd.Dock = DockStyle.Top;
             _designation.ReadOnly = existing != null && existing.ProduitId.Length > 0;
-            body.Controls.Add(fd);
+            rows.Add(Ui.Field(existing == null ? "Ou désignation libre (« à qualifier », sans prix)" : "Désignation", _designation));
 
             _teeth = new TeethPicker();
+            _teeth.Height = 190;
             if (existing != null) _teeth.SetSelected(existing.Dents);
-            Panel ft = Ui.Field("Dents (FDI, cliquables)", _teeth);
-            ft.Dock = DockStyle.Top;
-            ft.Height = 220;
-            body.Controls.Add(ft);
+            _teeth.SelectionChanged += delegate { UpdateAutoQty(); };
+            rows.Add(Ui.Field("Dents (FDI, cliquables)", _teeth));
 
             _teinte = Ui.Combo();
             _teinte.Items.AddRange(new object[] { "", "A1", "A2", "A3", "A3.5", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D2", "D3", "D4", "1M1", "2M1", "2M2", "3M1", "3M2", "3M3", "4M2", "5M3", "BL1", "BL2", "BL3", "BL4" });
             if (existing != null && existing.Teinte.Length > 0) _teinte.Text = existing.Teinte;
-            Panel fsh = Ui.Field("Teinte", _teinte);
-            fsh.Dock = DockStyle.Top;
-            body.Controls.Add(fsh);
+            rows.Add(Ui.Field("Teinte", _teinte));
 
             _materiau = Ui.Input();
             _materiau.Text = existing == null ? "" : existing.Materiau;
-            Panel fma = Ui.Field("Matériau (alias ou texte libre)", _materiau);
-            fma.Dock = DockStyle.Top;
-            body.Controls.Add(fma);
+            rows.Add(Ui.Field("Matériau (alias ou texte libre)", _materiau));
 
             _qty = Ui.Input();
-            _qty.Text = existing == null ? "1" : existing.Quantite.ToString();
-            Panel fq = Ui.Field("Quantité", _qty);
-            fq.Dock = DockStyle.Top;
-            body.Controls.Add(fq);
+            _updatingQty = true;
+            _qty.Text = existing == null ? "1" : existing.Quantite.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _updatingQty = false;
+            _qty.TextChanged += delegate { if (!_updatingQty) _qtyManual = true; };
+            rows.Add(Ui.Field("Quantité", _qty));
 
             _notes = Ui.Input();
             _notes.Text = existing == null ? "" : existing.Notes;
-            Panel fn = Ui.Field("Notes", _notes);
-            fn.Dock = DockStyle.Top;
-            body.Controls.Add(fn);
+            rows.Add(Ui.Field("Notes", _notes));
 
-            FlowLayoutRow row = new FlowLayoutRow(this);
+            Ui.Form(body, rows.ToArray());
+
+            FlowLayoutPanel row = new FlowLayoutPanel();
+            row.FlowDirection = FlowDirection.RightToLeft;
+            row.Height = 52;
+            row.Padding = new Padding(12, 8, 12, 8);
+            row.BackColor = Theme.Bg;
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             FlatButton ok = FlatButton.PrimaryBtn("Valider");
             ok.Click += delegate { Ok(existing); };
-            row.Add(cancel);
-            row.Add(ok);
+            row.Controls.Add(ok);
+            row.Controls.Add(cancel);
+
+            Ui.Stack(this, body, null, new Control[] { row });
 
             KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -252,6 +262,21 @@ namespace Etabli
                 if (e.KeyCode == Keys.Enter) { Ok(existing); e.Handled = true; e.SuppressKeyPress = true; }
             };
             if (existing == null) ActiveControl = _produit;
+        }
+
+        private void UpdateAutoQty()
+        {
+            if (_qtyManual || _qty == null || _teeth == null) return;
+            if (_resolved != null && _resolved.UnitePar == "dent")
+            {
+                int tc = Store.ParseToothCount(_teeth.SelectedTeeth);
+                if (tc > 0)
+                {
+                    _updatingQty = true;
+                    _qty.Text = tc.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    _updatingQty = false;
+                }
+            }
         }
 
         private void Resolve()
@@ -262,6 +287,7 @@ namespace Etabli
             _produitHint.Text = _resolved != null
                 ? _resolved.Libelle + " - " + UiGrid.Eur(_resolved.PrixHtCents) + " HT"
                 : "Produit inconnu (ligne libre « à qualifier »).";
+            UpdateAutoQty();
         }
 
         private void Ok(LigneTravail existing)
@@ -314,31 +340,15 @@ namespace Etabli
             Dock = DockStyle.Fill;
             BackColor = Theme.Bg;
 
-            Panel top = new Panel();
-            top.Dock = DockStyle.Top;
-            top.Height = 52;
-            top.BackColor = Theme.Panel;
-            Controls.Add(top);
+            Label hint;
+            Panel top = Ui.PageHeader("Travaux", "Recherche : numéro, cabinet, patient, produit, lot (Ctrl+F)", out hint);
 
-            Label title = Ui.Caption("Travaux", true, 14f);
-            title.Location = new Point(16, 8);
-            top.Controls.Add(title);
-            Label hint = Ui.Muted("Recherche : numéro, cabinet, patient, produit, lot (Ctrl+F)");
-            hint.Location = new Point(16, 30);
-            top.Controls.Add(hint);
-
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 48;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.Padding = new Padding(8);
-            bar.BackColor = Theme.Bg;
-            Controls.Add(bar);
-
+            FlowLayoutPanel bar = Ui.Toolbar();
             Label l1 = Ui.Muted("Rechercher :");
-            l1.AutoSize = false; l1.Width = 80; l1.Height = 28; l1.TextAlign = ContentAlignment.MiddleRight;
+            l1.Padding = new Padding(0, 6, 4, 0);
             _search = Ui.Input();
-            _search.Width = 260;
+            _search.Name = "work.search";
+            _search.Width = 240;
             _search.TextChanged += delegate { RefreshData(); };
             _statut = Ui.Combo();
             _statut.Width = 140;
@@ -348,10 +358,12 @@ namespace Etabli
             _statut.SelectedIndexChanged += delegate { RefreshData(); };
             _retard = new CheckBox();
             _retard.Text = "En retard";
-            _retard.Height = 28;
+            _retard.AutoSize = true;
+            _retard.Padding = new Padding(6, 5, 6, 0);
             _retard.ForeColor = Theme.Text;
             _retard.CheckedChanged += delegate { RefreshData(); };
             FlatButton nouveau = FlatButton.PrimaryBtn("Nouveau travail (Ctrl+N)");
+            nouveau.Name = "work.new";
             nouveau.Click += delegate { if (RequestQuickEntry != null) RequestQuickEntry(); };
             bar.Controls.Add(l1);
             bar.Controls.Add(_search);
@@ -360,9 +372,9 @@ namespace Etabli
             bar.Controls.Add(nouveau);
 
             _grid = new DataGridView();
+            _grid.Name = "work.grid";
             UiGrid.Setup(_grid);
             _grid.VirtualMode = true;
-            _grid.Dock = DockStyle.Fill;
             _grid.ColumnCount = 6;
             _grid.Columns[0].Name = "numero"; _grid.Columns[0].HeaderText = "N°";
             _grid.Columns[1].Name = "client"; _grid.Columns[1].HeaderText = "Cabinet";
@@ -390,8 +402,8 @@ namespace Etabli
             };
             _grid.CellDoubleClick += delegate { OpenSelected(); };
             _grid.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { OpenSelected(); e.Handled = true; } };
-            Controls.Add(_grid);
-            _grid.BringToFront();
+
+            Ui.Stack(this, _grid, new Control[] { top, bar }, null);
 
             RefreshData();
         }

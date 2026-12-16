@@ -24,6 +24,7 @@ namespace Etabli
         private List<Tache> _taskList = new List<Tache>();
         private List<Declaration> _declList = new List<Declaration>();
         private Declaration _prepared;
+        private FlatButton _addLineBtn, _editLineBtn, _delLineBtn;
 
         public event Action<Travail> OpenWork;
 
@@ -35,40 +36,43 @@ namespace Etabli
             BackColor = Theme.Bg;
 
             Panel head = new Panel();
-            head.Dock = DockStyle.Top;
-            head.Height = 110;
             head.BackColor = Theme.Panel;
-            Controls.Add(head);
+            head.Padding = new Padding(16, 8, 16, 6);
+            head.AutoSize = true;
+            head.AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-            _head = Ui.Caption("", true, 15f);
-            _head.Location = new Point(16, 8);
-            head.Controls.Add(_head);
+            _head = new Label();
+            _head.Text = "";
+            _head.AutoSize = false;
+            _head.Height = 28;
+            _head.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
+            _head.ForeColor = Theme.Text;
 
-            _sub = Ui.Muted("");
-            _sub.Location = new Point(16, 36);
-            _sub.Width = 1100;
-            head.Controls.Add(_sub);
+            _sub = new Label();
+            _sub.Text = "";
+            _sub.AutoSize = false;
+            _sub.Height = 22;
+            _sub.Font = new Font("Segoe UI", 9f);
+            _sub.ForeColor = Theme.Muted;
 
-            _actions = new FlowLayoutPanel();
-            _actions.Location = new Point(16, 60);
-            _actions.Width = 1100;
-            _actions.Height = 44;
-            _actions.FlowDirection = FlowDirection.LeftToRight;
+            _actions = Ui.Toolbar();
             _actions.BackColor = Theme.Panel;
-            head.Controls.Add(_actions);
+            _actions.Padding = new Padding(0, 4, 0, 2);
+
+            Ui.Form(head, _head, _sub, _actions);
 
             _tabs = new TabControl();
-            _tabs.Dock = DockStyle.Fill;
+            _tabs.Name = "workform.tabs";
             _tabs.Font = new Font("Segoe UI", 9.5f);
-            Controls.Add(_tabs);
-            _tabs.BringToFront();
+
+            Ui.Stack(this, _tabs, new Control[] { head }, null);
 
             // --- onglet Lignes ---
             TabPage tabLines = new TabPage("Lignes");
             _tabs.TabPages.Add(tabLines);
             _lines = new DataGridView();
+            _lines.Name = "workform.lines";
             UiGrid.Setup(_lines);
-            _lines.Dock = DockStyle.Fill;
             _lines.Columns.Add("d", "Désignation");
             _lines.Columns.Add("de", "Dents");
             _lines.Columns.Add("t", "Teinte");
@@ -76,78 +80,76 @@ namespace Etabli
             _lines.Columns.Add("q", "Qté");
             _lines.Columns.Add("p", "Prix HT");
             _lines.CellDoubleClick += delegate { EditLine(); };
-            tabLines.Controls.Add(_lines);
 
-            FlowLayoutPanel lineBar = new FlowLayoutPanel();
-            lineBar.Dock = DockStyle.Top;
-            lineBar.Height = 44;
-            lineBar.FlowDirection = FlowDirection.LeftToRight;
-            lineBar.Padding = new Padding(8);
-            lineBar.BackColor = Theme.Bg;
-            tabLines.Controls.Add(lineBar);
-            _lines.BringToFront();
-
-            FlatButton addLine = FlatButton.PrimaryBtn("Ajouter une ligne");
-            addLine.Click += delegate { AddLine(); };
-            FlatButton editLineBtn = FlatButton.SecondaryBtn("Modifier (F2)");
-            editLineBtn.Click += delegate { EditLine(); };
-            FlatButton delLine = FlatButton.DangerBtn("Retirer");
-            delLine.Click += delegate { RemoveLine(); };
-            lineBar.Controls.Add(addLine);
-            lineBar.Controls.Add(editLineBtn);
-            lineBar.Controls.Add(delLine);
+            FlowLayoutPanel lineBar = Ui.Toolbar();
+            _addLineBtn = FlatButton.PrimaryBtn("Ajouter une ligne");
+            _addLineBtn.Name = "workform.addLine";
+            _addLineBtn.Click += delegate { AddLine(); };
+            _editLineBtn = FlatButton.SecondaryBtn("Modifier (F2)");
+            _editLineBtn.Click += delegate { EditLine(); };
+            _delLineBtn = FlatButton.DangerBtn("Retirer");
+            _delLineBtn.Name = "workform.delLine";
+            _delLineBtn.Click += delegate { RemoveLine(); };
+            lineBar.Controls.Add(_addLineBtn);
+            lineBar.Controls.Add(_editLineBtn);
+            lineBar.Controls.Add(_delLineBtn);
 
             Panel notesPanel = new Panel();
-            notesPanel.Dock = DockStyle.Bottom;
-            notesPanel.Height = 150;
+            notesPanel.Height = 200;
             notesPanel.BackColor = Theme.Panel;
-            notesPanel.Padding = new Padding(12);
-            tabLines.Controls.Add(notesPanel);
-            Label li = Ui.Muted("Instructions du praticien :");
-            li.Dock = DockStyle.Top;
-            notesPanel.Controls.Add(li);
+            notesPanel.Padding = new Padding(12, 8, 12, 8);
+
+            Label li = new Label();
+            li.Text = "Instructions du praticien :";
+            li.AutoSize = false;
+            li.Height = 20;
+            li.Font = new Font("Segoe UI", 9f);
+            li.ForeColor = Theme.Muted;
+
             _instructions = new TextBox();
             _instructions.Multiline = true;
-            _instructions.Dock = DockStyle.Top;
-            _instructions.Height = 36;
+            _instructions.Height = 42;
             _instructions.Font = new Font("Segoe UI", 9.5f);
-            notesPanel.Controls.Add(_instructions);
-            Label ln = Ui.Muted("Notes internes :");
-            ln.Dock = DockStyle.Top;
-            notesPanel.Controls.Add(ln);
+            _instructions.BorderStyle = BorderStyle.FixedSingle;
+
+            Label ln = new Label();
+            ln.Text = "Notes internes :";
+            ln.AutoSize = false;
+            ln.Height = 22;
+            ln.Padding = new Padding(0, 4, 0, 0);
+            ln.Font = new Font("Segoe UI", 9f);
+            ln.ForeColor = Theme.Muted;
+
             _notes = new TextBox();
             _notes.Multiline = true;
-            _notes.Dock = DockStyle.Fill;
             _notes.Font = new Font("Segoe UI", 9.5f);
-            notesPanel.Controls.Add(_notes);
+            _notes.BorderStyle = BorderStyle.FixedSingle;
+
+            FlowLayoutPanel saveRow = new FlowLayoutPanel();
+            saveRow.Height = 42;
+            saveRow.FlowDirection = FlowDirection.RightToLeft;
+            saveRow.Padding = new Padding(0, 6, 0, 0);
+            saveRow.BackColor = Theme.Panel;
             FlatButton saveNotes = FlatButton.SecondaryBtn("Enregistrer notes");
-            saveNotes.Dock = DockStyle.Bottom;
             saveNotes.Click += delegate { SaveNotes(); };
-            notesPanel.Controls.Add(saveNotes);
+            saveRow.Controls.Add(saveNotes);
+
+            Ui.Stack(notesPanel, _notes, new Control[] { li, _instructions, ln }, new Control[] { saveRow });
+            Ui.Stack(tabLines, _lines, new Control[] { lineBar }, new Control[] { notesPanel });
 
             // --- onglet Production ---
             TabPage tabProd = new TabPage("Production");
             _tabs.TabPages.Add(tabProd);
             _tasks = new DataGridView();
             UiGrid.Setup(_tasks);
-            _tasks.Dock = DockStyle.Fill;
             _tasks.Columns.Add("l", "Étape");
             _tasks.Columns.Add("p", "Poste");
             _tasks.Columns.Add("o", "Opérateur");
             _tasks.Columns.Add("s", "Statut");
             _tasks.Columns.Add("d", "Durée");
             _tasks.Columns.Add("st", "Sous-traitant");
-            tabProd.Controls.Add(_tasks);
 
-            FlowLayoutPanel prodBar = new FlowLayoutPanel();
-            prodBar.Dock = DockStyle.Top;
-            prodBar.Height = 44;
-            prodBar.FlowDirection = FlowDirection.LeftToRight;
-            prodBar.Padding = new Padding(8);
-            prodBar.BackColor = Theme.Bg;
-            tabProd.Controls.Add(prodBar);
-            _tasks.BringToFront();
-
+            FlowLayoutPanel prodBar = Ui.Toolbar();
             FlatButton gen = FlatButton.PrimaryBtn("Générer les tâches");
             gen.Click += delegate { Generate(); };
             FlatButton start = FlatButton.SecondaryBtn("Démarrer");
@@ -166,53 +168,37 @@ namespace Etabli
             prodBar.Controls.Add(assign);
             prodBar.Controls.Add(quality);
             prodBar.Controls.Add(subc);
+            Ui.Stack(tabProd, _tasks, new Control[] { prodBar }, null);
 
             // --- onglet Materiaux ---
             TabPage tabLots = new TabPage("Matériaux / lots");
             _tabs.TabPages.Add(tabLots);
             _lots = new DataGridView();
             UiGrid.Setup(_lots);
-            _lots.Dock = DockStyle.Fill;
             _lots.Columns.Add("m", "Matériau");
             _lots.Columns.Add("l", "Lot");
             _lots.Columns.Add("li", "Ligne");
             _lots.Columns.Add("q", "Quantité");
             _lots.Columns.Add("d", "Le");
-            tabLots.Controls.Add(_lots);
 
-            FlowLayoutPanel lotBar = new FlowLayoutPanel();
-            lotBar.Dock = DockStyle.Top;
-            lotBar.Height = 44;
-            lotBar.FlowDirection = FlowDirection.LeftToRight;
-            lotBar.Padding = new Padding(8);
-            lotBar.BackColor = Theme.Bg;
-            tabLots.Controls.Add(lotBar);
-            _lots.BringToFront();
+            FlowLayoutPanel lotBar = Ui.Toolbar();
             FlatButton useLot = FlatButton.PrimaryBtn("Utiliser un lot (FEFO)…");
             useLot.Click += delegate { UseLotFefo(); };
             lotBar.Controls.Add(useLot);
+            Ui.Stack(tabLots, _lots, new Control[] { lotBar }, null);
 
             // --- onglet Dossier MDR ---
             TabPage tabMdr = new TabPage("Dossier MDR");
             _tabs.TabPages.Add(tabMdr);
             _decls = new DataGridView();
             UiGrid.Setup(_decls);
-            _decls.Dock = DockStyle.Fill;
             _decls.Columns.Add("n", "N° déclaration");
             _decls.Columns.Add("v", "Version");
             _decls.Columns.Add("s", "Signée par");
             _decls.Columns.Add("d", "Le");
             _decls.Columns.Add("m", "Motif");
-            tabMdr.Controls.Add(_decls);
 
-            FlowLayoutPanel mdrBar = new FlowLayoutPanel();
-            mdrBar.Dock = DockStyle.Top;
-            mdrBar.Height = 44;
-            mdrBar.FlowDirection = FlowDirection.LeftToRight;
-            mdrBar.Padding = new Padding(8);
-            mdrBar.BackColor = Theme.Bg;
-            tabMdr.Controls.Add(mdrBar);
-            _decls.BringToFront();
+            FlowLayoutPanel mdrBar = Ui.Toolbar();
             FlatButton genDecl = FlatButton.PrimaryBtn("Générer la déclaration");
             genDecl.Click += delegate { GenerateDeclaration(); };
             FlatButton signDecl = FlatButton.PrimaryBtn("Signer (ré-authentification)…");
@@ -225,6 +211,7 @@ namespace Etabli
             mdrBar.Controls.Add(signDecl);
             mdrBar.Controls.Add(declPdf);
             mdrBar.Controls.Add(tracePdf);
+            Ui.Stack(tabMdr, _decls, new Control[] { mdrBar }, null);
 
             // --- onglet Fichiers ---
             TabPage tabFiles = new TabPage("Fichiers");
@@ -234,24 +221,20 @@ namespace Etabli
             // --- onglet Livraison ---
             TabPage tabLiv = new TabPage("Livraison");
             _tabs.TabPages.Add(tabLiv);
-            _livDetail = Ui.Muted("");
-            _livDetail.Dock = DockStyle.Top;
-            _livDetail.Height = 70;
-            _livDetail.Padding = new Padding(16, 8, 16, 0);
-            tabLiv.Controls.Add(_livDetail);
-            FlowLayoutPanel livBar = new FlowLayoutPanel();
-            livBar.Dock = DockStyle.Top;
-            livBar.Height = 44;
-            livBar.FlowDirection = FlowDirection.LeftToRight;
-            livBar.Padding = new Padding(8);
-            livBar.BackColor = Theme.Bg;
-            tabLiv.Controls.Add(livBar);
+            FlowLayoutPanel livBar = Ui.Toolbar();
             FlatButton sendDecl = FlatButton.PrimaryBtn("Envoyer la déclaration au cabinet…");
             sendDecl.Click += delegate { SendConformity(); };
             FlatButton sendStatus = FlatButton.SecondaryBtn("Envoyer un statut…");
             sendStatus.Click += delegate { SendStatus(); };
             livBar.Controls.Add(sendDecl);
             livBar.Controls.Add(sendStatus);
+            _livDetail = new Label();
+            _livDetail.Text = "";
+            _livDetail.AutoSize = false;
+            _livDetail.Font = new Font("Segoe UI", 9.5f);
+            _livDetail.ForeColor = Theme.Muted;
+            _livDetail.Padding = new Padding(16, 12, 16, 8);
+            Ui.Stack(tabLiv, _livDetail, new Control[] { livBar }, null);
 
             // --- onglet Historique ---
             TabPage tabHist = new TabPage("Historique");
@@ -625,21 +608,15 @@ namespace Etabli
                 f.StartPosition = FormStartPosition.CenterParent;
                 f.ShowInTaskbar = false;
                 f.MinimizeBox = false; f.MaximizeBox = false;
-                f.ClientSize = new Size(400, 160);
+                f.ClientSize = new Size(420, 170);
+                Panel body = new Panel();
+                body.Padding = new Padding(16);
                 ComboBox combo = Ui.Combo();
-                combo.Dock = DockStyle.Top;
                 foreach (User u in techs) combo.Items.Add(u.DisplayName);
                 combo.SelectedIndex = 0;
-                f.Controls.Add(combo);
-                Label l = Ui.Muted("Opérateur :");
-                l.Dock = DockStyle.Top;
-                f.Controls.Add(l);
-                FlowLayoutPanel row = new FlowLayoutPanel();
-                row.Dock = DockStyle.Bottom;
-                row.Height = 46;
-                row.FlowDirection = FlowDirection.RightToLeft;
-                row.Padding = new Padding(8);
-                f.Controls.Add(row);
+                Ui.Form(body, Ui.Field("Opérateur :", combo));
+
+                FlowLayoutPanel row = Ui.ButtonsRow();
                 FlatButton ok = FlatButton.PrimaryBtn("Affecter");
                 ok.Click += delegate
                 {
@@ -656,6 +633,9 @@ namespace Etabli
                 cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
                 row.Controls.Add(ok);
                 row.Controls.Add(cancel);
+                f.AcceptButton = ok;
+                f.CancelButton = cancel;
+                Ui.Stack(f, body, null, new Control[] { row });
                 f.ShowDialog(this);
             }
             catch (Exception ex)
@@ -676,37 +656,29 @@ namespace Etabli
                 f.StartPosition = FormStartPosition.CenterParent;
                 f.ShowInTaskbar = false;
                 f.MinimizeBox = false; f.MaximizeBox = false;
-                f.ClientSize = new Size(440, 380);
+                f.ClientSize = new Size(460, 400);
+                Panel body = new Panel();
+                body.Padding = new Padding(16);
+                body.AutoScroll = true;
                 ComboBox result = Ui.Combo();
-                result.Dock = DockStyle.Top;
                 result.Items.Add("conforme");
                 result.Items.Add("non conforme");
                 result.Items.Add("retouche");
                 result.SelectedIndex = 0;
-                f.Controls.Add(result);
-                Label lr = Ui.Muted("Résultat :");
-                lr.Dock = DockStyle.Top;
-                f.Controls.Add(lr);
                 TextBox points = new TextBox();
                 points.Multiline = true;
-                points.Dock = DockStyle.Top;
                 points.Height = 120;
                 points.Font = new Font("Segoe UI", 9.5f);
                 points.Text = ControlPointsText(t);
-                f.Controls.Add(points);
-                Label lp = Ui.Muted("Points contrôlés (un par ligne) :");
-                lp.Dock = DockStyle.Top;
-                f.Controls.Add(lp);
                 CheckBox incident = new CheckBox();
-                incident.Dock = DockStyle.Top;
+                incident.AutoSize = true;
                 incident.Text = "Enregistrer une non-conformité (incident)";
-                f.Controls.Add(incident);
-                FlowLayoutPanel row = new FlowLayoutPanel();
-                row.Dock = DockStyle.Bottom;
-                row.Height = 46;
-                row.FlowDirection = FlowDirection.RightToLeft;
-                row.Padding = new Padding(8);
-                f.Controls.Add(row);
+                Ui.Form(body,
+                    Ui.Field("Résultat :", result),
+                    Ui.Field("Points contrôlés (un par ligne) :", points),
+                    incident);
+
+                FlowLayoutPanel row = Ui.ButtonsRow();
                 FlatButton ok = FlatButton.PrimaryBtn("Enregistrer");
                 ok.Click += delegate
                 {
@@ -725,6 +697,9 @@ namespace Etabli
                 cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
                 row.Controls.Add(ok);
                 row.Controls.Add(cancel);
+                f.AcceptButton = ok;
+                f.CancelButton = cancel;
+                Ui.Stack(f, body, null, new Control[] { row });
                 f.ShowDialog(this);
             }
             catch (Exception ex)
@@ -860,37 +835,23 @@ namespace Etabli
             f.StartPosition = FormStartPosition.CenterParent;
             f.ShowInTaskbar = false;
             f.MinimizeBox = false; f.MaximizeBox = false;
-            f.ClientSize = new Size(460, 320);
+            f.ClientSize = new Size(480, 340);
             f.Font = new Font("Segoe UI", 9.5f);
+            Panel body = new Panel();
+            body.Padding = new Padding(16);
+            body.AutoScroll = true;
             Label warn = Ui.Muted("Texte fourni à titre d'aide ; il appartient au fabricant de le valider (voir docs/mdr.md).");
-            warn.Dock = DockStyle.Top;
-            warn.Height = 40;
-            f.Controls.Add(warn);
+            warn.AutoSize = true;
             TextBox login = Ui.Input();
-            login.Dock = DockStyle.Top;
-            f.Controls.Add(login);
-            Label ll = Ui.Muted("Identifiant du gérant ou du responsable MDR :");
-            ll.Dock = DockStyle.Top;
-            f.Controls.Add(ll);
             TextBox pass = Ui.Input();
             pass.UseSystemPasswordChar = true;
-            pass.Dock = DockStyle.Top;
-            f.Controls.Add(pass);
-            Label lp2 = Ui.Muted("Mot de passe :");
-            lp2.Dock = DockStyle.Top;
-            f.Controls.Add(lp2);
             TextBox motif = Ui.Input();
-            motif.Dock = DockStyle.Top;
-            f.Controls.Add(motif);
-            Label lm = Ui.Muted("Motif (obligatoire si nouvelle version d'une déclaration signée) :");
-            lm.Dock = DockStyle.Top;
-            f.Controls.Add(lm);
-            FlowLayoutPanel row = new FlowLayoutPanel();
-            row.Dock = DockStyle.Bottom;
-            row.Height = 46;
-            row.FlowDirection = FlowDirection.RightToLeft;
-            row.Padding = new Padding(8);
-            f.Controls.Add(row);
+            Ui.Form(body,
+                warn,
+                Ui.Field("Identifiant du gérant ou du responsable MDR :", login),
+                Ui.Field("Mot de passe :", pass),
+                Ui.Field("Motif (obligatoire si nouvelle version d'une déclaration signée) :", motif));
+            FlowLayoutPanel row = Ui.ButtonsRow();
             FlatButton ok = FlatButton.PrimaryBtn("Signer");
             ok.Click += delegate
             {
@@ -913,6 +874,9 @@ namespace Etabli
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
             row.Controls.Add(ok);
             row.Controls.Add(cancel);
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            Ui.Stack(f, body, null, new Control[] { row });
             f.ShowDialog(this);
             RefreshAll();
         }
@@ -1015,6 +979,10 @@ namespace Etabli
             RefreshData();
             UpdateHeader();
             BuildActionButtons();
+            bool canEditLines = _t != null && !Locked && _t.Statut != "livre" && Store.Can("work.edit");
+            if (_addLineBtn != null) _addLineBtn.Enabled = canEditLines;
+            if (_editLineBtn != null) _editLineBtn.Enabled = canEditLines;
+            if (_delLineBtn != null) _delLineBtn.Enabled = canEditLines;
             if (_t != null)
             {
                 _instructions.Text = _t.Instructions;

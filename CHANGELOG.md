@@ -1,5 +1,37 @@
 # Journal des modifications
 
+## 1.0.1 — 16/12/2026
+
+Correctif de stabilisation et d'interface après la 1.0.0 (assistant de premier lancement, chiffrement multi-postes, PDF WinAnsi, comptabilité/FEC, restauration à chaud, refonte de tous les écrans 100 % et 150 % DPI).
+
+### Corrigé
+
+- **Assistant — mot de passe maître (B1)** : validation de la robustesse du mot de passe corrigée (ne rejette plus les mots de passe forts contenant des chiffres et symboles) et jauge en direct protégée contre toute exception.
+- **Assistant — finalisation et catalogue d'exemple (B2)** : l'ouverture de la session gérant se fait avant l'installation du catalogue d'exemple, les initiales techniques sont conservées, et une erreur en cours de finalisation ne laisse plus de compte orphelin bloquant une seconde tentative.
+- **Assistant — création différée du coffre (B3)** : le dossier de données n'est plus écrit avant le clic final sur « Terminer » ; un abandon aux étapes 1 à 5 ne laisse aucun fichier orphelin ni état bloqué.
+- **Documents PDF WinAnsi (B4)** : tous les octets supérieurs ou égaux à 128 et les caractères spéciaux (`\`, `(`, `)`) sont encodés en échappement octal conforme, éliminant les libellés tronqués ou corrompus dans les factures, BL, déclarations MDR et étiquettes.
+- **Restauration de sauvegarde en direct (B5)** : la restauration recharge immédiatement le conteneur en mémoire sans nécessiter de redémarrage, vérifie l'archive avant toute modification, rejette les chemins hostiles, crée un instantané de sécurité avant remplacement et ne supprime jamais les pièces référencées, archivées ou récentes (< 24 h).
+- **Exports comptables FEC et ventes CSV (M1)** : code client auxiliaire `CompAuxNum` généré et stable (`C00001`, …), avoirs passés en sens comptable inverse (Crédit 411 / Débit 701 / Débit 445710), totaux équilibrés débit = crédit, ventes CSV avec avoirs en négatif.
+- **Avoirs et arrondis (M2, m4)** : interdiction d'émettre un avoir sur un avoir ou dépassant le montant restant de la facture d'origine, passage automatique de la facture au statut « avoirée » (exclue des relances), arrondi half-up cohérent sur les remises.
+- **Contrôle d'accès à la restauration (M3)** : la restauration exige un utilisateur gérant authentifié et un poste détenteur du verrou d'écriture ; l'intégrité cryptographique de l'archive est vérifiée avant déchiffrement.
+- **Période de courtoisie de 15 jours et pluriels (M4, m8)** : ajout de la période de courtoisie de 15 jours après les 14 jours d'essai avant passage en lecture seule, et accord grammatical correct des jours restants dans la barre d'état.
+- **Ancres d'essai et détection de recul d'horloge (M5)** : cohérence vérifiée sur trois ancres locales (conteneur, fichier DPAPI, registre utilisateur) avec passage en lecture seule en cas d'horloge incohérente.
+- **Verrouillage en lecture seule licence (M6)** : `Store.Save()` refuse toute écriture métier en mode lecture seule (`ReadOnlyException`) ; seules les écritures techniques autorisées (connexion, espace de travail, changement de son propre mot de passe, installation de licence) restent possibles.
+- **Clé locale par poste et chiffrement v2 (M7)** : la clé DPAPI est enregistrée dans un fichier local par poste et compte Windows (la phrase de récupération n'est demandée qu'une seule fois sur un nouveau poste) ; normalisation tolérante de la phrase (casse/espaces), sel aléatoire sans biais et enveloppe `AesBox` v2 avec taille chiffrée authentifiée.
+- **Verrou mono-écrivain atomique (M8)** : acquisition atomique via `FileMode.CreateNew` et détection fiable d'une seconde instance sur la même machine tant que le processus détenteur est actif.
+- **Conteneur illisible protégé (M9)** : un conteneur corrompu ou chiffré avec une mauvaise clé bascule immédiatement en état protégé sans jamais écraser le fichier sur disque, et propose la récupération depuis une sauvegarde.
+- **Déclaration MDR Annexe XIII (M10)** : caractéristiques prescrites pré-remplies depuis les lignes du travail et obligatoires à la signature, date de déclaration enregistrée, retour à la ligne et pagination multi-pages des PDF.
+- **Anti-rejeu `.dentpack` sur paquets refusés (M11)** : un paquet précédemment refusé (clé changée, erreur de rattachement) reste ré-importable après approbation de la clé ; seuls les imports acceptés alimentent l'anti-rejeu.
+- **Quantité par dent, travail facturé et tâches d'exemple (m1, m2, m3)** : décompte automatique du nombre de dents FDI distinctes sur les produits facturés « par dent », désactivation de l'ajout/retrait de lignes sur un travail facturé, et modèles d'étapes installés avec le catalogue d'exemple pour que la génération des tâches fonctionne dès le premier jour.
+- **Écriture atomique de `boot.cfg` et ergonomie (m5, m6, m7, m9, m10, m11)** : remplacement atomique sans suppression préalable de `boot.cfg`, utilisation de `Path.Combine` pour le dossier par défaut, fenêtres de connexion centrées sur l'écran, journal de plantage pseudonymisé (nom de machine haché, message tronqué à 300 caractères, mention prudente, retrait de `&attach=`), suppression des variables inutilisées et harmonisation de la documentation.
+- **Refonte complète de l'interface WinForms (U1–U14)** : nouvel empilement déterministe `Ui.Stack` / `Ui.Form` éliminant tous les chevauchements et ordres inversés (assistant 6 étapes, connexion, phrase de récupération, poste d'atelier, fiche travail, page Aujourd'hui, barre latérale, réglages), boutons `FlatButton` auto-dimensionnés sans ellipse, barres d'outils fluides, visionneuse 3D plein cadre en vue simple avec centrage automatique, filtre visible « Tous / À livrer / Livrés » dans Livraisons, avoirs affichés en négatif et colonnes de grilles dimensionnées sans troncature à 100 % et 150 % DPI.
+
+### Ajouté
+
+- **Option en ligne de commande `--root <dossier>`** : permet de fixer un dossier racine dédié (usage portable, profils multiples, tests).
+- **Suite de non-régression et harnais de layout (T55–T80)** : vérification automatique de tous les écrans et onglets à 100 % et 150 % DPI (avec test négatif T76), parcours UI en processus T77–T79 (dont aller-retour `.dentpack` entre deux profils indépendants) et contrôle de cohérence de version T80.
+- **Fumée graphique UI Automation sans vol de focus (`tools/smoke-ui.ps1`)** : pilote `Etabli.exe` sans aucune frappe synthétique ni activation de fenêtre (assistant 6 étapes, connexion, 12 pages, création client/travail, relance et persistance).
+
 ## 1.0.0
 
 Première version publiée. C# 5 / .NET Framework 4.x, WinForms, exécutable unique portable, interface entièrement en français, local-first, hors ligne par défaut, aucune dépendance externe. Toutes les données sont chiffrées au repos (conteneur AES-256-CBC + HMAC-SHA256, pièces chiffrées une à une).
