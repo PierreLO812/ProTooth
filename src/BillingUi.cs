@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Facturation (M11) : facture mensuelle par cabinet (brouillon puis émission
 // immuable), avoirs liés, règlements imputés et contre-passés, relances,
 // exports comptables CSV / FEC / ZIP. Le logiciel n'envoie rien : les PDF
@@ -204,12 +204,13 @@ namespace Etabli
             foreach (Facture f in Store.Data.Factures
                 .OrderByDescending(x => x.DateEmission).ThenByDescending(x => x.Numero))
             {
+                long sign = (f.TypeFacture == "avoir") ? -1L : 1L;
                 int i = _grid.Rows.Add(f.Numero,
                     f.TypeFacture == "avoir" ? "Avoir" : "Facture",
                     Store.ClientName(f.ClientId), f.Periode,
                     FmtDate(f.DateEmission), FmtDate(f.DateEcheance),
-                    Eur(f.TotalHt), Eur(f.TotalTva), Eur(f.TotalTtc),
-                    Eur(Store.InvoicePaidCents(f)), PayStatusLabel(f));
+                    Eur(sign * f.TotalHt), Eur(sign * f.TotalTva), Eur(sign * f.TotalTtc),
+                    f.TypeFacture == "avoir" ? "—" : Eur(Store.InvoicePaidCents(f)), PayStatusLabel(f));
                 _grid.Rows[i].Tag = f;
             }
 
@@ -217,7 +218,7 @@ namespace Etabli
             long totalDue = 0;
             foreach (Facture f in Store.OverdueInvoices())
             {
-                long reste = f.TotalTtc - Store.InvoicePaidCents(f);
+                long reste = Store.InvoiceBalanceCents(f);
                 totalDue += reste;
                 int i = _overdueGrid.Rows.Add(f.Numero, Store.ClientName(f.ClientId),
                     FmtDate(f.DateEcheance), Eur(reste));
@@ -230,7 +231,7 @@ namespace Etabli
             {
                 if (seen.Contains(f.ClientId)) continue;
                 seen.Add(f.ClientId);
-                long due = Store.ClientTotalDue(f.ClientId);
+                long due = Store.ClientOverdue(f.ClientId);
                 if (due > 0) dues.Append("  —  ").Append(Store.ClientName(f.ClientId)).Append(" : ").Append(Eur(due));
             }
             _dueLabel.Text = dues.ToString();
@@ -308,7 +309,18 @@ namespace Etabli
             }
             try
             {
-                string montantS = AskText(this, "Avoir sur " + f.Numero, "Montant HT de l'avoir (€) :", "0,00");
+                Dictionary<string, string> regimes;
+                Dictionary<string, long> remByRate = Store.CreditableHtByRate(f, out regimes);
+                long maxHt = 0;
+                foreach (long v in remByRate.Values) maxHt += v;
+                if (maxHt <= 0)
+                {
+                    Ui.NotifyError("Cette facture a déjà été entièrement couverte par des avoirs.");
+                    return;
+                }
+                string defMontant = (maxHt / 100m).ToString("0.00", CultureInfo.GetCultureInfo("fr-FR"));
+                string montantS = AskText(this, "Avoir sur " + f.Numero,
+                    "Montant HT de l'avoir (€ — max " + defMontant + " €) :", defMontant);
                 if (montantS == null) return;
                 long cents = Store.ParseDecimalCents(montantS);
                 if (cents <= 0) { Ui.NotifyError("Montant de l'avoir invalide."); return; }
@@ -318,16 +330,41 @@ namespace Etabli
                     Ui.NotifyError("Motif de l'avoir obligatoire (3 caractères minimum).");
                     return;
                 }
-                FactureLigne l = new FactureLigne();
-                l.Designation = "Avoir sur facture " + f.Numero;
-                l.Quantite = 1;
-                l.PrixHtCents = cents;
-                l.RemiseBp = 0;
-                l.TvaBp = f.Lignes.Count > 0 ? f.Lignes[0].TvaBp : 2000;
-                l.RegimeTva = f.Lignes.Count > 0 ? f.Lignes[0].RegimeTva : "normal";
-                l.TravailNumero = f.Numero;
+                // Repartit le montant HT proportionnellement aux taux de TVA creditables de la facture (M2).
                 List<FactureLigne> lignes = new List<FactureLigne>();
-                lignes.Add(l);
+                List<KeyValuePair<string, long>> buckets = remByRate.OrderByDescending(x => x.Value).ToList();
+                long remaining = cents;
+                for (int bi = 0; bi < buckets.Count && remaining > 0; bi++)
+                {
+                    string rateKey = buckets[bi].Key;
+                    long cap = buckets[bi].Value;
+                    long part;
+                    if (cents >= maxHt) part = cap;
+                    else if (bi == buckets.Count - 1) part = Math.Min(cap, remaining);
+                    else
+                    {
+                        decimal share = (decimal)cents * cap / maxHt;
+                        part = Math.Min(cap, Math.Min(remaining, (long)Math.Floor(share + 0.5m)));
+                    }
+                    if (part <= 0) continue;
+                    int bp;
+                    int.TryParse(rateKey, out bp);
+                    string reg;
+                    if (!regimes.TryGetValue(rateKey, out reg)) reg = bp > 0 ? "normal" : "exonere_261_4_1";
+                    FactureLigne l = new FactureLigne();
+                    l.Designation = "Avoir sur facture " + f.Numero;
+                    l.Quantite = 1;
+                    l.PrixHtCents = part;
+                    l.RemiseBp = 0;
+                    l.TvaBp = bp;
+                    l.RegimeTva = reg;
+                    l.MentionTva = Store.RegimeMention(reg, "");
+                    l.TravailNumero = f.Numero;
+                    lignes.Add(l);
+                    remaining -= part;
+                }
+                if (remaining > 0 && lignes.Count > 0)
+                    lignes[0].PrixHtCents += remaining; // laisse Store.CreateCreditNote rejeter proprement si depassement
                 Facture av = Store.CreateCreditNote(f.Id, lignes, motif);
                 Ui.Notify("Avoir " + av.Numero + " émis sur " + f.Numero + ".");
                 RefreshData();
@@ -428,7 +465,7 @@ namespace Etabli
                             .OrderBy(x => x.DateEmission).ThenBy(x => x.Numero))
                         {
                             if (left <= 0) break;
-                            long reste = fa.TotalTtc - Store.InvoicePaidCents(fa);
+                            long reste = Store.InvoiceBalanceCents(fa);
                             if (reste <= 0) continue;
                             long imput = Math.Min(reste, left);
                             Imputation im = new Imputation();
@@ -496,7 +533,7 @@ namespace Etabli
         {
             Facture f = SelectedInvoice();
             if (f == null) { Ui.NotifyError("Sélectionnez une facture émise impayée."); return; }
-            if (f.Statut != "emise" || f.TypeFacture == "avoir" || Store.InvoicePayStatus(f) == "payee")
+            if (f.Statut != "emise" || f.TypeFacture == "avoir" || Store.InvoiceBalanceCents(f) <= 0)
             {
                 Ui.NotifyError("La relance concerne une facture émise non payée.");
                 return;

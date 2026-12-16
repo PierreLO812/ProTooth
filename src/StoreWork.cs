@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Travaux (M3) : creation, lignes, prix figes, transitions de statut
 // verifiees, refait lie, annulation motivee, retention MDR, saisie rapide.
 using System;
@@ -55,6 +55,62 @@ namespace Etabli
             return due.ToString("yyyy-MM-dd");
         }
 
+        // Compte le nombre de dents FDI distinctes (11..48, 51..85, separateurs , ; espace, plages 36-38).
+        public static int ParseToothCount(string dents)
+        {
+            if (string.IsNullOrEmpty(dents)) return 0;
+            HashSet<int> teeth = new HashSet<int>();
+            string[] tokens = dents.Split(new char[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string raw in tokens)
+            {
+                string tok = raw.Trim();
+                if (tok.Length == 0) continue;
+                int dash = tok.IndexOf('-');
+                if (dash > 0 && dash < tok.Length - 1)
+                {
+                    int a, b;
+                    if (int.TryParse(tok.Substring(0, dash), System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out a) &&
+                        int.TryParse(tok.Substring(dash + 1), System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out b) &&
+                        QuickEntry.IsValidToothNum(a) && QuickEntry.IsValidToothNum(b) &&
+                        a / 10 == b / 10)
+                    {
+                        int lo = Math.Min(a, b);
+                        int hi = Math.Max(a, b);
+                        for (int n = lo; n <= hi; n++)
+                        {
+                            if (QuickEntry.IsValidToothNum(n)) teeth.Add(n);
+                        }
+                    }
+                    continue;
+                }
+                int single;
+                if (int.TryParse(tok, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out single) &&
+                    QuickEntry.IsValidToothNum(single))
+                {
+                    teeth.Add(single);
+                }
+            }
+            return teeth.Count;
+        }
+
+        private static void ApplyPerToothQuantity(LigneTravail l, Produit prod)
+        {
+            if (l == null) return;
+            if (prod != null && prod.UnitePar == "dent")
+            {
+                int tc = ParseToothCount(l.Dents);
+                if (l.Quantite <= 1 && tc > 1) l.Quantite = tc;
+                else if (l.Quantite < 1) l.Quantite = tc > 0 ? tc : 1;
+            }
+            else if (l.Quantite < 1)
+            {
+                l.Quantite = 1;
+            }
+        }
+
         // Creation d'un travail. Les lignes figent le prix a cet instant.
         public static Travail CreateWork(string clientId, string patientId, string prescripteurId,
             List<LigneTravail> lignes, DateTime reception, string instructions, string origine)
@@ -73,7 +129,7 @@ namespace Etabli
             t.PatientId = patientId;
             t.PrescripteurId = prescripteurId ?? "";
             t.Statut = "recu";
-            t.DateReception = reception.ToString("yyyy-MM-dd");
+            t.DateReception = reception.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             t.Instructions = instructions ?? "";
             t.Origine = string.IsNullOrEmpty(origine) ? "manuel" : origine;
             t.CreatedBy = CurrentUser != null ? CurrentUser.Id : "";
@@ -96,6 +152,7 @@ namespace Etabli
                     l.RegimeTva = prod.RegimeTva;
                     l.MentionTva = prod.MentionTva;
                     if (string.IsNullOrEmpty(l.Designation)) l.Designation = prod.Libelle;
+                    ApplyPerToothQuantity(l, prod);
                     pids.Add(l.ProduitId);
                 }
                 else
@@ -103,6 +160,7 @@ namespace Etabli
                     // ligne libre "a qualifier" : aucun prix repris du paquet
                     if (l.PrixHtCents != 0)
                         throw new Exception("Une ligne libre doit être qualifiée avant d'être payante (aucun prix repris).");
+                    ApplyPerToothQuantity(l, null);
                 }
                 Data.Lignes.Add(l);
             }
@@ -281,6 +339,11 @@ namespace Etabli
                 ligne.RegimeTva = prod.RegimeTva;
                 ligne.MentionTva = prod.MentionTva;
                 if (string.IsNullOrEmpty(ligne.Designation)) ligne.Designation = prod.Libelle;
+                ApplyPerToothQuantity(ligne, prod);
+            }
+            else
+            {
+                ApplyPerToothQuantity(ligne, null);
             }
             Data.Lignes.Add(ligne);
             Audit("work.line.add", "ligne", ligne.Id, "Ligne ajoutée au travail " + t.Numero + " : " +

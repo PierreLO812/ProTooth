@@ -505,6 +505,9 @@ namespace Etabli.Tests
             int dpapiLen = BitConverter.ToInt32(key, 22);
             for (int i = 0; i < dpapiLen; i++) key[26 + i] ^= 0xA5;
             File.WriteAllBytes(Path.Combine(dir, AppInfo.KeyFile), key);
+            // 1.0.1 : M7 — supprimer aussi le blob DPAPI local du poste pour simuler un autre poste
+            string sp = Vault.StationDpapiPath(dir);
+            if (File.Exists(sp)) File.Delete(sp);
             Vault.MasterKey = null;
             Vault.Unlocked = false;
             Check(!Vault.UnlockWithDpapi(dir), "T02 DPAPI absent/illisible => echec");
@@ -783,17 +786,19 @@ namespace Etabli.Tests
             whitelist.Add("EnsureWritable"); whitelist.Add("NowISO"); whitelist.Add("NewId");
             whitelist.Add("HashPassword"); whitelist.Add("CheckPassword"); whitelist.Add("FindUser"); whitelist.Add("Users");
             whitelist.Add("IsValidRole"); whitelist.Add("PasswordIssue"); whitelist.Add("Normalize");
-            whitelist.Add("SearchWorks"); whitelist.Add("ClientName"); whitelist.Add("ProductName");
+            whitelist.Add("SearchWorks"); whitelist.Add("ClientName"); whitelist.Add("ClientCode"); whitelist.Add("ProductName");
             whitelist.Add("GetTravail"); whitelist.Add("GetTravailByNumero"); whitelist.Add("GetPatient");
             whitelist.Add("GetClient"); whitelist.Add("GetProduit"); whitelist.Add("GetLot"); whitelist.Add("GetMateriau");
             whitelist.Add("LinesFor"); whitelist.Add("TasksFor"); whitelist.Add("LotUsesFor"); whitelist.Add("FilesFor");
             whitelist.Add("GetTravailByExternalRef"); whitelist.Add("FilePath"); whitelist.Add("MaterializeFile");
             whitelist.Add("FileRetentionExpired"); whitelist.Add("Sha256Hex");
             whitelist.Add("WorkCanTransition"); whitelist.Add("PriceFor"); whitelist.Add("DefaultDueDate");
+            whitelist.Add("ParseToothCount");
             whitelist.Add("RetentionYears"); whitelist.Add("RetentionUntil"); whitelist.Add("WorkRetentionExpired");
             whitelist.Add("CanUndo"); whitelist.Add("UndoDescription");
             whitelist.Add("LateWorks"); whitelist.Add("DueWorks"); whitelist.Add("UnplannedWorks");
             whitelist.Add("IncompleteMdrWorks"); whitelist.Add("HasSurMesure");
+            whitelist.Add("NextClientCode");
             whitelist.Add("DuplicateClient"); whitelist.Add("SearchClients"); whitelist.Add("PrescripteursFor");
             whitelist.Add("NextPatientCode"); whitelist.Add("MatchPatient"); whitelist.Add("SearchPatients");
             whitelist.Add("WorksFor"); whitelist.Add("BonsFor"); whitelist.Add("ClientBalance");
@@ -812,9 +817,10 @@ namespace Etabli.Tests
             whitelist.Add("BonsForTournee"); whitelist.Add("UndeliveredBons"); whitelist.Add("UnbilledBons");
             whitelist.Add("TvaOfLine"); whitelist.Add("LineTotalHt"); whitelist.Add("TvaLabel");
             whitelist.Add("RegimeMention"); whitelist.Add("ComputeInvoiceTotals"); whitelist.Add("InvoiceLegalMentions");
-            whitelist.Add("AssertInvoiceMutable"); whitelist.Add("InvoicePaidCents"); whitelist.Add("InvoicePayStatus");
-            whitelist.Add("OverdueInvoices"); whitelist.Add("ClientTotalDue"); whitelist.Add("ExportSalesCsv");
-            whitelist.Add("ExportFec");
+            whitelist.Add("AssertInvoiceMutable"); whitelist.Add("InvoicePaidCents"); whitelist.Add("InvoiceCreditedCents");
+            whitelist.Add("InvoiceBalanceCents"); whitelist.Add("InvoicePayStatus");
+            whitelist.Add("OverdueInvoices"); whitelist.Add("ClientOverdue"); whitelist.Add("ClientTotalDue");
+            whitelist.Add("ExportSalesCsv"); whitelist.Add("ExportFec");
             whitelist.Add("ArchivePath"); whitelist.Add("LoadArchive"); whitelist.Add("ArchiveOf");
             whitelist.Add("KeyFingerprint"); whitelist.Add("FormatFingerprint"); whitelist.Add("IdentityPrivateKey");
             whitelist.Add("ExportDentkey"); whitelist.Add("SignManifest"); whitelist.Add("VerifyManifest");
@@ -1061,6 +1067,7 @@ namespace Etabli.Tests
             CheckThrowsMsg(delegate { Store.GenerateDeclaration(t.Id, ""); }, "ne permet pas", "T11 secretaire refuse mdr.generate");
             CheckThrowsMsg(delegate { Store.RecallLot(lot.Id, "motif test"); }, "ne permet pas", "T11 secretaire refuse lots.recall");
             CheckThrowsMsg(delegate { Store.RunAnnualArchive(2026, true); }, "ne permet pas", "T11 secretaire refuse archive.run");
+            CheckThrowsMsg(delegate { Store.CreateCreditNote("any", new List<FactureLigne>(), "motif"); }, "ne permet pas", "T11 secretaire refuse billing.credit (gerant seul)");
             // gerant : tout
             As(_uGerant);
             CheckNoThrow(delegate { Store.SignDeclaration(dec, Store.CurrentUser); }, "T11 gerant signe la declaration");
@@ -2423,7 +2430,7 @@ namespace Etabli.Tests
             CheckEq("BL-2026-00001", bl.Numero, "T33 numerotation BL");
             CheckEq(2, bl.Lignes.Count, "T33 regroupement des travaux prets");
             CheckEq(9000L, bl.Lignes[0].PrixHtCents, "T33 prix figes au BL (ligne 1)");
-            CheckEq(9000L, bl.Lignes[1].PrixHtCents, "T33 prix figes au BL (ligne 2)");
+            CheckEq(18000L, bl.Lignes[1].PrixHtCents, "T33 prix figes au BL (ligne 2)"); // 1.0.1 : m1
             // mode tournee + feuille de route
             Tournee tr = new Tournee();
             tr.Nom = "Tournee du jeudi";
@@ -4501,8 +4508,12 @@ namespace Etabli.Tests
             Run("T56 B2 Assistant complet", T56WizardCompleteB2);
             Run("T57 B3 Coffre differe", T57VaultDeferredB3);
             Run("T58 B4 PDF octal WinAnsi", T58PdfOctalEncodingB4);
+            Run("T60 M1 Export FEC et ventes", T60ExportFecAndSalesM1);
+            Run("T61 M2 m4 Avoirs et arrondis", T61CreditNotesAndRoundingM2M4);
             Run("T66 M7 Coffre par poste et crypto", T66VaultStationKeyM7);
             Run("T69 M10 Declaration MDR et pagination", T69MdrDeclarationWrapM10);
+            Run("T71 m1 Quantite par dent", T71PerToothQuantityM1);
+            Run("T72 m2 m3 Travail facture et taches exemple", T72InvoicedWorkAndSampleTasksM2M3);
             Run("T73 m5-m7 Boot et CLI", T73BootAndCliM5M7);
         }
     }

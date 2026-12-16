@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Facturation (M11) : mensuelle par client, TVA calculee ligne par ligne en
 // centimes avec arrondi half-up au centime, totaux par taux, facture emise
 // immuable (corrections par avoir lie), reglements, relances, exports
@@ -24,7 +24,13 @@ namespace Etabli
         public static long LineTotalHt(FactureLigne l)
         {
             long total = l.PrixHtCents * l.Quantite;
-            if (l.RemiseBp > 0) total = total - total * l.RemiseBp / 10000;
+            if (l.RemiseBp > 0)
+            {
+                // m4 : arrondi half-up au centime comme la TVA
+                decimal rem = total * (l.RemiseBp / 10000m);
+                long remCents = (long)Math.Floor(rem + 0.5m);
+                total = total - remCents;
+            }
             return total;
         }
 
@@ -102,6 +108,13 @@ namespace Etabli
             return f;
         }
 
+        private static string LineRateKey(FactureLigne l)
+        {
+            if (l.RegimeTva == "exonere_261_4_1" || l.RegimeTva == "franchise_293b" || l.TvaBp <= 0)
+                return "0";
+            return l.TvaBp.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         public static void ComputeInvoiceTotals(Facture f)
         {
             f.TotauxParTaux = new Dictionary<string, long>();
@@ -115,7 +128,7 @@ namespace Etabli
                     lineTva = TvaOfLine(lineHt, l.TvaBp);
                 ht += lineHt;
                 tva += lineTva;
-                string key = (lineTva > 0) ? l.TvaBp.ToString() : "0";
+                string key = (lineTva > 0) ? l.TvaBp.ToString(System.Globalization.CultureInfo.InvariantCulture) : "0";
                 long cur;
                 f.TotauxParTaux.TryGetValue(key, out cur);
                 f.TotauxParTaux[key] = cur + lineHt;
@@ -156,41 +169,127 @@ namespace Etabli
         }
 
         // Emission : fige les montants, numero unique, statut immuable.
+        // En cas d'echec de Save(), l'etat et le compteur Seq sont restaures (aucun trou de numerotation).
         public static Facture IssueInvoice(Facture f)
         {
             EnsureCan("billing.invoice");
             if (f == null) throw new Exception("Aucune facture désignée.");
             if (f.Statut == "emise") throw new Exception("Facture déjà émise : immuable.");
             if (f.Lignes.Count == 0) throw new Exception("Facture vide.");
-            ComputeInvoiceTotals(f);
-            f.Numero = NextNumber(f.TypeFacture == "avoir" ? "AV" : "FA");
-            f.Statut = "emise";
-            f.DateEmission = Clock.Today();
-            Client c = GetClient(f.ClientId);
-            int jours = c != null && c.JoursPaiement > 0 ? c.JoursPaiement : Data.Settings.JoursPaiementDefaut;
-            f.DateEcheance = Clock.Now().AddDays(jours).ToString("yyyy-MM-dd");
-            f.MentionsLegales = InvoiceLegalMentions(f);
-            if (!Data.Factures.Contains(f)) Data.Factures.Add(f);
-            // rattache les BL
-            foreach (BonLivraison bl in Data.Bons)
+
+            string prevNumero = f.Numero;
+            string prevStatut = f.Statut;
+            string prevDateEm = f.DateEmission;
+            string prevDateEch = f.DateEcheance;
+            string prevMentions = f.MentionsLegales;
+            bool wasInList = Data.Factures.Contains(f);
+            Dictionary<string, int> prevSeq = new Dictionary<string, int>(Data.Seq);
+            List<BonLivraison> attachedBons = new List<BonLivraison>();
+            List<Travail> updatedWorks = new List<Travail>();
+            int prevAuditCount = Data.Audit.Count;
+
+            try
             {
-                if (bl.ClientId == f.ClientId && string.IsNullOrEmpty(bl.FactureId) &&
-                    f.Lignes.Any(l => l.BlNumero == bl.Numero))
+                ComputeInvoiceTotals(f);
+                f.Numero = NextNumber(f.TypeFacture == "avoir" ? "AV" : "FA");
+                f.Statut = "emise";
+                f.DateEmission = Clock.Today();
+                Client c = GetClient(f.ClientId);
+                int jours = c != null && c.JoursPaiement > 0 ? c.JoursPaiement : Data.Settings.JoursPaiementDefaut;
+                f.DateEcheance = Clock.Now().AddDays(jours).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                f.MentionsLegales = InvoiceLegalMentions(f);
+                if (!wasInList) Data.Factures.Add(f);
+                // rattache les BL (uniquement pour une facture, pas pour un avoir)
+                if (f.TypeFacture != "avoir")
                 {
-                    bl.FactureId = f.Id;
+                    foreach (BonLivraison bl in Data.Bons)
+                    {
+                        if (bl.ClientId == f.ClientId && string.IsNullOrEmpty(bl.FactureId) &&
+                            f.Lignes.Any(l => l.BlNumero == bl.Numero))
+                        {
+                            bl.FactureId = f.Id;
+                            attachedBons.Add(bl);
+                        }
+                    }
+                    // passe les travaux concernes a facture
+                    foreach (FactureLigne l in f.Lignes)
+                    {
+                        Travail t = Data.Travaux.FirstOrDefault(x => x.Numero == l.TravailNumero);
+                        if (t != null && t.Statut == "livre")
+                        {
+                            t.Statut = "facture";
+                            updatedWorks.Add(t);
+                        }
+                    }
                 }
+                Audit(f.TypeFacture == "avoir" ? "facture.avoir" : "facture.issue", "facture", f.Id,
+                    (f.TypeFacture == "avoir" ? "Avoir " : "Facture ") + f.Numero + " émis(e) pour " +
+                    (c != null ? c.Nom : "?") + " — total " + (f.TotalTtc / 100m).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " EUR TTC.");
+                Save();
+                if (!LastSaveSucceeded)
+                    throw new IOException("Enregistrement impossible sur le dossier de données : émission annulée.");
+                return f;
             }
-            // passe les travaux concernes a facture
+            catch
+            {
+                Data.Seq = prevSeq;
+                f.Numero = prevNumero;
+                f.Statut = prevStatut;
+                f.DateEmission = prevDateEm;
+                f.DateEcheance = prevDateEch;
+                f.MentionsLegales = prevMentions;
+                if (!wasInList) Data.Factures.Remove(f);
+                foreach (BonLivraison bl in attachedBons) bl.FactureId = "";
+                foreach (Travail t in updatedWorks) t.Statut = "livre";
+                if (Data.Audit.Count > prevAuditCount)
+                    Data.Audit.RemoveRange(prevAuditCount, Data.Audit.Count - prevAuditCount);
+                throw;
+            }
+        }
+
+        private static void AccumulateRates(Facture f, Dictionary<string, long> htByRate, Dictionary<string, long> tvaByRate)
+        {
             foreach (FactureLigne l in f.Lignes)
             {
-                Travail t = Data.Travaux.FirstOrDefault(x => x.Numero == l.TravailNumero);
-                if (t != null && t.Statut == "livre") t.Statut = "facture";
+                long lineHt = LineTotalHt(l);
+                long lineTva = 0;
+                if (l.RegimeTva != "exonere_261_4_1" && l.RegimeTva != "franchise_293b")
+                    lineTva = TvaOfLine(lineHt, l.TvaBp);
+                string key = LineRateKey(l);
+                long cur;
+                htByRate.TryGetValue(key, out cur); htByRate[key] = cur + lineHt;
+                tvaByRate.TryGetValue(key, out cur); tvaByRate[key] = cur + lineTva;
             }
-            Audit(f.TypeFacture == "avoir" ? "facture.avoir" : "facture.issue", "facture", f.Id,
-                (f.TypeFacture == "avoir" ? "Avoir " : "Facture ") + f.Numero + " émis(e) pour " +
-                (c != null ? c.Nom : "?") + " — total " + (f.TotalTtc / 100m).ToString("0.00") + " EUR TTC.");
-            Save();
-            return f;
+        }
+
+        // Reste creditable HT par taux de TVA pour une facture emise (utilise par M2 et BillingUi).
+        internal static Dictionary<string, long> CreditableHtByRate(Facture src, out Dictionary<string, string> regimeByRate)
+        {
+            regimeByRate = new Dictionary<string, string>();
+            Dictionary<string, long> srcHt = new Dictionary<string, long>();
+            Dictionary<string, long> srcTva = new Dictionary<string, long>();
+            AccumulateRates(src, srcHt, srcTva);
+            foreach (FactureLigne l in src.Lignes)
+            {
+                string key = LineRateKey(l);
+                if (!regimeByRate.ContainsKey(key)) regimeByRate[key] = l.RegimeTva;
+            }
+            Dictionary<string, long> usedHt = new Dictionary<string, long>();
+            Dictionary<string, long> usedTva = new Dictionary<string, long>();
+            foreach (Facture existing in Data.Factures)
+            {
+                if (existing.Statut == "emise" && existing.TypeFacture == "avoir" && existing.AvoirDe == src.Id)
+                    AccumulateRates(existing, usedHt, usedTva);
+            }
+            Dictionary<string, long> rem = new Dictionary<string, long>();
+            foreach (KeyValuePair<string, long> kv in srcHt)
+            {
+                long u;
+                usedHt.TryGetValue(kv.Key, out u);
+                long left = kv.Value - u;
+                if (left > 0) rem[kv.Key] = left;
+            }
+            return rem;
         }
 
         // Avoir lie a une facture emise (seule correction possible).
@@ -200,6 +299,8 @@ namespace Etabli
             Facture src = Data.Factures.FirstOrDefault(f => f.Id == factureId);
             if (src == null) throw new Exception("Facture source introuvable.");
             if (src.Statut != "emise") throw new Exception("Seule une facture émise peut être corrigée par avoir.");
+            if (src.TypeFacture == "avoir") throw new Exception("Impossible de créer un avoir sur un avoir.");
+            if (lignes == null || lignes.Count == 0) throw new Exception("L'avoir doit contenir au moins une ligne.");
             if (string.IsNullOrEmpty(motif) || motif.Trim().Length < 3)
                 throw new Exception("Motif de l'avoir obligatoire.");
             Facture av = new Facture();
@@ -226,6 +327,51 @@ namespace Etabli
                 av.Lignes.Add(copy);
             }
             ComputeInvoiceTotals(av);
+            if (av.TotalTtc <= 0) throw new Exception("Le montant de l'avoir doit être positif.");
+
+            // Plafond par taux de TVA (HT et TVA) + plafond global TTC (M2).
+            Dictionary<string, long> srcHt = new Dictionary<string, long>();
+            Dictionary<string, long> srcTva = new Dictionary<string, long>();
+            AccumulateRates(src, srcHt, srcTva);
+
+            Dictionary<string, long> usedHt = new Dictionary<string, long>();
+            Dictionary<string, long> usedTva = new Dictionary<string, long>();
+            long usedTtc = 0;
+            foreach (Facture existing in Data.Factures)
+            {
+                if (existing.Statut == "emise" && existing.TypeFacture == "avoir" && existing.AvoirDe == src.Id)
+                {
+                    AccumulateRates(existing, usedHt, usedTva);
+                    usedTtc += existing.TotalTtc;
+                }
+            }
+
+            Dictionary<string, long> avHt = new Dictionary<string, long>();
+            Dictionary<string, long> avTva = new Dictionary<string, long>();
+            AccumulateRates(av, avHt, avTva);
+
+            System.Globalization.CultureInfo fr = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+            foreach (string key in avHt.Keys)
+            {
+                long sh, uh, st, ut;
+                srcHt.TryGetValue(key, out sh);
+                usedHt.TryGetValue(key, out uh);
+                srcTva.TryGetValue(key, out st);
+                usedTva.TryGetValue(key, out ut);
+                long remHt = Math.Max(0, sh - uh);
+                long remTva = Math.Max(0, st - ut);
+                if (avHt[key] > remHt || avTva[key] > remTva)
+                {
+                    throw new Exception("Montant supérieur au reste créditable (" +
+                        (remHt / 100m).ToString("0.00", fr) + " € HT sur ce taux).");
+                }
+            }
+            long remTtc = Math.Max(0, src.TotalTtc - usedTtc);
+            if (av.TotalTtc > remTtc)
+            {
+                throw new Exception("Montant supérieur au reste créditable (" +
+                    (remTtc / 100m).ToString("0.00", fr) + " € TTC).");
+            }
             return IssueInvoice(av);
         }
 
@@ -261,7 +407,7 @@ namespace Etabli
                 if (string.IsNullOrEmpty(r.Date)) r.Date = Clock.Today();
                 Data.Reglements.Add(r);
                 Audit("reglement.create", "reglement", r.Id, "Règlement " + r.Numero + " de " +
-                    (r.MontantCents / 100m).ToString("0.00") + " EUR enregistré pour " + c.Nom +
+                    (r.MontantCents / 100m).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " EUR enregistré pour " + c.Nom +
                     " (" + r.Imputations.Count + " imputation(s)).");
             }
             else
@@ -287,7 +433,7 @@ namespace Etabli
             Save();
         }
 
-        // Statut de paiement d'une facture.
+        // Statut de paiement et avoirs d'une facture.
         public static long InvoicePaidCents(Facture f)
         {
             long paid = 0;
@@ -302,12 +448,34 @@ namespace Etabli
             return paid;
         }
 
+        public static long InvoiceCreditedCents(Facture f)
+        {
+            if (f == null || f.TypeFacture == "avoir") return 0;
+            long credited = 0;
+            foreach (Facture av in Data.Factures)
+            {
+                if (av.Statut == "emise" && av.TypeFacture == "avoir" && av.AvoirDe == f.Id)
+                    credited += av.TotalTtc;
+            }
+            return credited;
+        }
+
+        public static long InvoiceBalanceCents(Facture f)
+        {
+            if (f == null || f.Statut != "emise" || f.TypeFacture == "avoir") return 0;
+            long bal = f.TotalTtc - InvoiceCreditedCents(f) - InvoicePaidCents(f);
+            return bal > 0 ? bal : 0;
+        }
+
         public static string InvoicePayStatus(Facture f)
         {
             if (f.Statut != "emise") return f.Statut;
+            if (f.TypeFacture == "avoir") return "avoir";
+            long credited = InvoiceCreditedCents(f);
+            if (credited >= f.TotalTtc) return "avoirée";
             long paid = InvoicePaidCents(f);
-            if (paid >= f.TotalTtc) return "payee";
-            if (paid > 0) return "partiel";
+            if (credited + paid >= f.TotalTtc) return "payee";
+            if (credited + paid > 0) return "partiel";
             return "impayee";
         }
 
@@ -320,79 +488,112 @@ namespace Etabli
             foreach (Facture f in Data.Factures)
             {
                 if (f.Statut != "emise" || f.TypeFacture == "avoir") continue;
-                if (InvoicePayStatus(f) == "payee") continue;
-                if (string.Compare(f.DateEcheance, today) < 0) res.Add(f);
+                if (InvoiceBalanceCents(f) <= 0) continue;
+                if (string.Compare(f.DateEcheance, today, StringComparison.Ordinal) < 0) res.Add(f);
             }
             return res.OrderByDescending(f => f.DateEcheance).ToList();
         }
 
-        public static long ClientTotalDue(string clientId)
+        // Part echue due par un client (factures echues - avoirs - reglements).
+        public static long ClientOverdue(string clientId)
         {
             long due = 0;
             foreach (Facture f in OverdueInvoices())
             {
-                if (f.ClientId == clientId) due += f.TotalTtc - InvoicePaidCents(f);
+                if (f.ClientId == clientId) due += InvoiceBalanceCents(f);
             }
             return due;
+        }
+
+        public static long ClientTotalDue(string clientId)
+        {
+            return ClientOverdue(clientId);
         }
 
         // ---------------- exports comptables ----------------
 
         // Journal des ventes CSV (separateur ;, decimales a virgule).
+        // Intervalle inclusif sur les deux bornes ; avoirs affiches en negatif.
         public static string ExportSalesCsv(DateTime from, DateTime to)
         {
+            System.Globalization.CultureInfo fr = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("Date;Piece;Client;TotalHT;TotalTVA;TotalTTC");
             foreach (Facture f in Data.Factures.Where(x => x.Statut == "emise")
-                .OrderBy(x => x.DateEmission))
+                .OrderBy(x => x.DateEmission).ThenBy(x => x.Numero))
             {
                 DateTime d;
-                if (!DateTime.TryParse(f.DateEmission, out d)) continue;
-                if (d < from || d > to) continue;
+                if (!DateTime.TryParseExact(f.DateEmission, "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out d)) continue;
+                if (d.Date < from.Date || d.Date > to.Date) continue;
+                long sign = (f.TypeFacture == "avoir") ? -1L : 1L;
                 sb.AppendLine(f.DateEmission + ";" + f.Numero + ";" + CsvQuote(ClientName(f.ClientId)) + ";" +
-                    (f.TotalHt / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) + ";" +
-                    (f.TotalTva / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) + ";" +
-                    (f.TotalTtc / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")));
+                    ((sign * f.TotalHt) / 100m).ToString("0.00", fr) + ";" +
+                    ((sign * f.TotalTva) / 100m).ToString("0.00", fr) + ";" +
+                    ((sign * f.TotalTtc) / 100m).ToString("0.00", fr));
             }
             return sb.ToString();
         }
 
         // Export FEC : format regulatoire a 18 colonnes, JournalCode=VT,
-        // separateur tabulation, UTF-8. Equilibre debit/credit par ecriture.
-        // "Genere a partir des factures du logiciel, a controler avec votre
-        // comptable."
+        // separateur tabulation, UTF-8 (avec BOM a l'enregistrement).
+        // Equilibre debit/credit par ecriture. Avoirs inverses (C 411 / D 701 / D 445710).
+        // Intervalle inclusif sur les deux bornes (from.Date <= d <= to.Date).
+        // "Genere a partir des factures du logiciel, a controler avec votre comptable."
         public static string ExportFec(DateTime from, DateTime to)
         {
+            EnsureClientCodes();
+            System.Globalization.CultureInfo fr = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("JournalCode\tJournalLib\tEcritureNum\tEcritureDate\tCompteNum\tCompteLib\tCompAuxNum\tCompAuxLib\tPieceRef\tPieceDate\tEcritureLib\tDebit\tCredit\tEcritureLet\tDateLet\tValidDate\tMontantdevise\tIdevise");
             int ecriture = 0;
-            foreach (Facture f in Data.Factures.Where(x => x.Statut == "emise").OrderBy(x => x.DateEmission))
+            foreach (Facture f in Data.Factures.Where(x => x.Statut == "emise")
+                .OrderBy(x => x.DateEmission).ThenBy(x => x.Numero))
             {
                 DateTime d;
-                if (!DateTime.TryParse(f.DateEmission, out d)) continue;
-                if (d < from || d > to) continue;
+                if (!DateTime.TryParseExact(f.DateEmission, "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out d)) continue;
+                if (d.Date < from.Date || d.Date > to.Date) continue;
                 if (f.TotalTtc == 0) continue;
                 ecriture++;
-                string num = ecriture.ToString("00000");
-                string lib = "Facture " + f.Numero + " " + ClientName(f.ClientId);
+                bool isAvoir = (f.TypeFacture == "avoir");
+                string num = ecriture.ToString("00000", System.Globalization.CultureInfo.InvariantCulture);
+                string cname = ClientName(f.ClientId);
+                string ccode = ClientCode(f.ClientId);
+                if (string.IsNullOrEmpty(ccode)) ccode = "C00000";
+                string lib = (isAvoir ? "Avoir " : "Facture ") + f.Numero + " " + cname;
                 string dd = f.DateEmission.Replace("-", "");
-                // ligne de vente (debit client)
-                sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t411000\tClients\t\t" +
-                    ClientName(f.ClientId) + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t" +
-                    (f.TotalTtc / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) +
-                    "\t0,00\t\t\t" + dd + "\t\t");
-                // ligne produit (credit HT)
-                sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t701000\tVentes de produits\t\t" +
-                    ClientName(f.ClientId) + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t0,00\t" +
-                    (f.TotalHt / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) +
-                    "\t\t\t" + dd + "\t\t");
-                // ligne TVA (credit)
-                if (f.TotalTva != 0)
+                string ttcS = (f.TotalTtc / 100m).ToString("0.00", fr);
+                string htS = (f.TotalHt / 100m).ToString("0.00", fr);
+                string tvaS = (f.TotalTva / 100m).ToString("0.00", fr);
+
+                if (!isAvoir)
                 {
-                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t445710\tTVA collectée\t\t" +
-                        ClientName(f.ClientId) + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t0,00\t" +
-                        (f.TotalTva / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) +
-                        "\t\t\t" + dd + "\t\t");
+                    // facture : D 411000 TTC / C 701000 HT / C 445710 TVA
+                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t411000\tClients\t" + ccode + "\t" +
+                        cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t" + ttcS + "\t0,00\t\t\t" + dd + "\t\t");
+                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t701000\tVentes de produits\t" + ccode + "\t" +
+                        cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t0,00\t" + htS + "\t\t\t" + dd + "\t\t");
+                    if (f.TotalTva != 0)
+                    {
+                        sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t445710\tTVA collectée\t" + ccode + "\t" +
+                            cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t0,00\t" + tvaS + "\t\t\t" + dd + "\t\t");
+                    }
+                }
+                else
+                {
+                    // avoir : C 411000 TTC / D 701000 HT / D 445710 TVA
+                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t411000\tClients\t" + ccode + "\t" +
+                        cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t0,00\t" + ttcS + "\t\t\t" + dd + "\t\t");
+                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t701000\tVentes de produits\t" + ccode + "\t" +
+                        cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t" + htS + "\t0,00\t\t\t" + dd + "\t\t");
+                    if (f.TotalTva != 0)
+                    {
+                        sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t445710\tTVA collectée\t" + ccode + "\t" +
+                            cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t" + tvaS + "\t0,00\t\t\t" + dd + "\t\t");
+                    }
                 }
             }
             return sb.ToString();
@@ -407,7 +608,7 @@ namespace Etabli
             if (periode == null || periode.Length != 7 || !int.TryParse(periode.Substring(0, 4), out year) || !int.TryParse(periode.Substring(5, 2), out month))
                 throw new Exception("Période illisible (format attendu AAAA-MM) : " + periode);
             DateTime from = new DateTime(year, month, 1);
-            DateTime to = from.AddMonths(1);
+            DateTime to = from.AddMonths(1).AddDays(-1);
             string csv = ExportSalesCsv(from, to);
             using (System.IO.MemoryStream ms = new System.IO.MemoryStream())
             {

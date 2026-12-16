@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Travaux : schema dentaire cliquable, editeur de ligne, liste des
 // travaux (recherche instantanee, grille virtualisee pour 20 000 items).
 using System;
@@ -130,6 +130,8 @@ namespace Etabli
         private TeethPicker _teeth;
         private Label _produitHint;
         private Produit _resolved;
+        private bool _qtyManual;
+        private bool _updatingQty;
 
         // Nouvelle ligne : retourne la LigneTravail non encore ajoutee.
         public static LigneTravail AddNew(IWin32Window owner)
@@ -179,6 +181,9 @@ namespace Etabli
             BackColor = Theme.Bg;
             Font = new Font("Segoe UI", 9.5f);
 
+            if (existing != null && !string.IsNullOrEmpty(existing.ProduitId))
+                _resolved = Store.GetProduit(existing.ProduitId);
+
             Panel body = new Panel();
             body.Dock = DockStyle.Fill;
             body.Padding = new Padding(16);
@@ -208,6 +213,7 @@ namespace Etabli
 
             _teeth = new TeethPicker();
             if (existing != null) _teeth.SetSelected(existing.Dents);
+            _teeth.SelectionChanged += delegate { UpdateAutoQty(); };
             Panel ft = Ui.Field("Dents (FDI, cliquables)", _teeth);
             ft.Dock = DockStyle.Top;
             ft.Height = 220;
@@ -227,7 +233,10 @@ namespace Etabli
             body.Controls.Add(fma);
 
             _qty = Ui.Input();
-            _qty.Text = existing == null ? "1" : existing.Quantite.ToString();
+            _updatingQty = true;
+            _qty.Text = existing == null ? "1" : existing.Quantite.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _updatingQty = false;
+            _qty.TextChanged += delegate { if (!_updatingQty) _qtyManual = true; };
             Panel fq = Ui.Field("Quantité", _qty);
             fq.Dock = DockStyle.Top;
             body.Controls.Add(fq);
@@ -254,6 +263,21 @@ namespace Etabli
             if (existing == null) ActiveControl = _produit;
         }
 
+        private void UpdateAutoQty()
+        {
+            if (_qtyManual || _qty == null || _teeth == null) return;
+            if (_resolved != null && _resolved.UnitePar == "dent")
+            {
+                int tc = Store.ParseToothCount(_teeth.SelectedTeeth);
+                if (tc > 0)
+                {
+                    _updatingQty = true;
+                    _qty.Text = tc.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    _updatingQty = false;
+                }
+            }
+        }
+
         private void Resolve()
         {
             string term = _produit.Text.Trim();
@@ -262,6 +286,7 @@ namespace Etabli
             _produitHint.Text = _resolved != null
                 ? _resolved.Libelle + " - " + UiGrid.Eur(_resolved.PrixHtCents) + " HT"
                 : "Produit inconnu (ligne libre « à qualifier »).";
+            UpdateAutoQty();
         }
 
         private void Ok(LigneTravail existing)

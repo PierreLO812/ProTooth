@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Fiche travail : statuts, lignes, production, materiaux/lots, dossier
 // MDR, fichiers, livraison, historique. Un travail facture ou archive
 // est en lecture seule (sauf notes).
@@ -24,6 +24,7 @@ namespace Etabli
         private List<Tache> _taskList = new List<Tache>();
         private List<Declaration> _declList = new List<Declaration>();
         private Declaration _prepared;
+        private FlatButton _addLineBtn, _editLineBtn, _delLineBtn;
 
         public event Action<Travail> OpenWork;
 
@@ -87,15 +88,15 @@ namespace Etabli
             tabLines.Controls.Add(lineBar);
             _lines.BringToFront();
 
-            FlatButton addLine = FlatButton.PrimaryBtn("Ajouter une ligne");
-            addLine.Click += delegate { AddLine(); };
-            FlatButton editLineBtn = FlatButton.SecondaryBtn("Modifier (F2)");
-            editLineBtn.Click += delegate { EditLine(); };
-            FlatButton delLine = FlatButton.DangerBtn("Retirer");
-            delLine.Click += delegate { RemoveLine(); };
-            lineBar.Controls.Add(addLine);
-            lineBar.Controls.Add(editLineBtn);
-            lineBar.Controls.Add(delLine);
+            _addLineBtn = FlatButton.PrimaryBtn("Ajouter une ligne");
+            _addLineBtn.Click += delegate { AddLine(); };
+            _editLineBtn = FlatButton.SecondaryBtn("Modifier (F2)");
+            _editLineBtn.Click += delegate { EditLine(); };
+            _delLineBtn = FlatButton.DangerBtn("Retirer");
+            _delLineBtn.Click += delegate { RemoveLine(); };
+            lineBar.Controls.Add(_addLineBtn);
+            lineBar.Controls.Add(_editLineBtn);
+            lineBar.Controls.Add(_delLineBtn);
 
             Panel notesPanel = new Panel();
             notesPanel.Dock = DockStyle.Bottom;
@@ -1015,6 +1016,10 @@ namespace Etabli
             RefreshData();
             UpdateHeader();
             BuildActionButtons();
+            bool canEditLines = _t != null && !Locked && _t.Statut != "livre" && Store.Can("work.edit");
+            if (_addLineBtn != null) _addLineBtn.Enabled = canEditLines;
+            if (_editLineBtn != null) _editLineBtn.Enabled = canEditLines;
+            if (_delLineBtn != null) _delLineBtn.Enabled = canEditLines;
             if (_t != null)
             {
                 _instructions.Text = _t.Instructions;

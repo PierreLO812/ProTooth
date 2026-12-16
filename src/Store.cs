@@ -422,6 +422,7 @@ namespace Etabli
                 AppData loaded = FastJsonReader.Deserialize<AppData>(Encoding.UTF8.GetString(plain));
                 if (loaded == null) return false;
                 Data = loaded;
+                EnsureClientCodes();
                 TouchData();
                 _searchIndex = BuildSearchIndex();
                 if (Data.Version > ContainerVersion)
@@ -451,8 +452,11 @@ namespace Etabli
             // v1 : premiere version publiee, rien a migrer.
         }
 
+        internal static bool LastSaveSucceeded;
+
         public static void Save()
         {
+            LastSaveSucceeded = false;
             if (UnreadableContainer) return;
             TouchData();
             if (WritesBlocked)
@@ -486,6 +490,7 @@ namespace Etabli
             try
             {
                 AtomicWrite(ContainerPath, boxed);
+                LastSaveSucceeded = true;
             }
             catch (IOException) { OnWriteFailure(); }
             catch (UnauthorizedAccessException) { OnWriteFailure(); }
@@ -1138,6 +1143,12 @@ namespace Etabli
         {
             Client c = Data.Clients.FirstOrDefault(x => x.Id == clientId);
             return c != null ? c.Nom : "";
+        }
+
+        public static string ClientCode(string clientId)
+        {
+            Client c = Data.Clients.FirstOrDefault(x => x.Id == clientId);
+            return c != null ? (c.Code ?? "") : "";
         }
 
         public static string ProductName(string produitId)
