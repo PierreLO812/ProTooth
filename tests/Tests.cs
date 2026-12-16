@@ -854,6 +854,8 @@ namespace Etabli.Tests
             whitelist.Add("ReadTextSmart"); whitelist.Add("ParseMilli"); whitelist.Add("ParseImportCsv");
             // 1.0.1 : B5, M6, M9 — utilitaires systeme / lecture seule
             whitelist.Add("SystemWrite"); whitelist.Add("ListRecoveryCandidates"); whitelist.Add("AllReferencedFileKeys");
+            // 1.0.2 : N5 — changement de son propre mot de passe (delegue a SaveUserPassword)
+            whitelist.Add("ChangeOwnPassword");
 
             // concatene les sources Store*.cs
             StringBuilder src = new StringBuilder();
@@ -1001,6 +1003,9 @@ namespace Etabli.Tests
             Prepare("t11");
             AddUsers();
             As(_uGerant);
+            Store.Data.Settings.Adresse = "1 rue du Labo";
+            Store.Data.Settings.CodePostal = "69001";
+            Store.Data.Settings.Ville = "Lyon";
             string[] roles = new string[] { "gerant", "secretariat", "technicien", "lecture" };
             // matrice attendue (spec §6) : 1 = autorise
             Dictionary<string, int[]> matrix = new Dictionary<string, int[]>();
@@ -3154,7 +3159,6 @@ namespace Etabli.Tests
         private static string _cabPriv;
         private static string _cabPub;
         private static string _cabFp;
-        private static string _rivalPriv;
         private static string _rivalPub;
         private static string _rivalFp;
 
@@ -3163,6 +3167,9 @@ namespace Etabli.Tests
             string dir = Prepare("t38");
             AddUsers();
             As(_uGerant);
+            Store.Data.Settings.Adresse = "1 rue du Labo";
+            Store.Data.Settings.CodePostal = "69001";
+            Store.Data.Settings.Ville = "Lyon";
             Store.EnsureIdentity("Labo Test SARL", "12345678900123");
             MakeCabinetKey(out _cabPriv, out _cabPub, out _cabFp);
             // cabinet connu : empreinte enregistree via son .dentkey
@@ -3380,7 +3387,8 @@ namespace Etabli.Tests
             tampered.Add(new KeyValuePair<string, byte[]>("payload.bin", sen["payload.bin"]));
             ExpectRefused(dir, "T39 MAC falsifie", DetZip(tampered), "Scellement invalide");
             // scelle pour un autre destinataire
-            MakeCabinetKey(out _rivalPriv, out _rivalPub, out _rivalFp);
+            string rivalPriv;
+            MakeCabinetKey(out rivalPriv, out _rivalPub, out _rivalFp);
             Client rival = new Client();
             rival.Nom = "Cabinet Rival";
             Store.SaveClient(rival);
@@ -3544,7 +3552,8 @@ namespace Etabli.Tests
                 StdLines(), pay, "");
             ExpectRefused(dir, "T40 empreinte incoherente", fpFake, "Incohérence");
             // 14. cle modifiee : cabinet connu, empreinte differente
-            MakeCabinetKey(out _rivalPriv, out _rivalPub, out _rivalFp);
+            string rivalPriv;
+            MakeCabinetKey(out rivalPriv, out _rivalPub, out _rivalFp);
             Client usrp = new Client();
             usrp.Nom = "Cabinet Usurpe";
             Store.SaveClient(usrp);

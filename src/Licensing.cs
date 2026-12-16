@@ -165,6 +165,7 @@ namespace Etabli
         public static bool ClockInconsistent = false;
         public static bool ClockAhead = false;
         public static string ClockAheadMessage = "";
+        public static string ClockAheadDateStr = "";
         public static string SharedClockWarning = "";
         public static LicenseInfo Current = null;
 
@@ -204,19 +205,47 @@ namespace Etabli
 
         public static string StatusText()
         {
+            if (ClockAhead)
+            {
+                if (!string.IsNullOrEmpty(ClockAheadDateStr))
+                    return "Horloge en avance (" + ClockAheadDateStr + ") - lecture";
+                return "Horloge en avance - lecture seule";
+            }
+            if (ClockInconsistent)
+                return "Horloge système incohérente - lecture seule";
+            switch (Mode)
+            {
+                case "licensed":
+                    return Current != null ? ("Licence active (exp. " + Current.Expiry + ")") : "Licence active";
+                case "trial":
+                    return "Essai : " + JoursRestants(DaysLeft);
+                case "grace":
+                    return "Délai de courtoisie : " + JoursRestants(DaysLeft);
+                default:
+                    return "Lecture seule : licence expirée";
+            }
+        }
+
+        public static string StatusDetail()
+        {
             if (ClockAhead && !string.IsNullOrEmpty(ClockAheadMessage))
                 return ClockAheadMessage;
             if (ClockInconsistent)
-                return "Horloge système incohérente - mode lecture seule (données et export accessibles)";
+                return "Horloge système incohérente - mode lecture seule (données et export accessibles).";
             switch (Mode)
             {
-                case "licensed": return "Licence valide (" + Current.Cabinet + ", plan " + Current.Plan + ", expire le " + Current.Expiry + ")";
-                case "trial": return "Période d'essai - " + JoursRestants(DaysLeft);
+                case "licensed":
+                    return Current != null
+                        ? ("Licence valide (" + Current.Cabinet + ", plan " + Current.Plan + ", expire le " + Current.Expiry + ")")
+                        : "Licence valide";
+                case "trial":
+                    return "Période d'essai - " + JoursRestants(DaysLeft) + " (toutes fonctions actives).";
                 case "grace":
                     if (Current != null)
                         return "Licence expirée - délai de courtoisie " + JoursRestants(DaysLeft);
                     return "Essai terminé - délai de courtoisie " + JoursRestants(DaysLeft);
-                default: return "Licence expirée - mode lecture seule (données et export accessibles)";
+                default:
+                    return "Licence expirée - mode lecture seule (données et export accessibles).";
             }
         }
 
@@ -453,6 +482,7 @@ namespace Etabli
             ClockInconsistent = false;
             ClockAhead = false;
             ClockAheadMessage = "";
+            ClockAheadDateStr = "";
             SharedClockWarning = "";
             Current = null;
 
@@ -482,8 +512,8 @@ namespace Etabli
                 ReadOnly = true;
                 ClockInconsistent = true;
                 ClockAhead = true;
-                ClockAheadMessage = "L'horloge de ce poste semble en avance (" +
-                    clockToday.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) +
+                ClockAheadDateStr = clockToday.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+                ClockAheadMessage = "L'horloge de ce poste semble en avance (" + ClockAheadDateStr +
                     "). Corrigez la date et l'heure de Windows puis relancez Établi.";
                 // Ecrit localement comme suspect ; n'ecrit jamais dans le conteneur partage
                 WriteLocalAnchors(earliestStart, clockToday, true);
@@ -660,9 +690,8 @@ namespace Etabli
         }
     }
 
-    // Vérification RSA-SHA256 des licences. La cle publique est integree au
-    // logiciel ; la cle privee de signature n'existe que chez l'editeur,
-    // hors de l'application et hors de ce depot.
+    // Vérification RSA-SHA256 des licences. La clé publique de vérification est intégrée au logiciel ;
+    // les fichiers de licence sont émis et signés par l'éditeur (hors de l'application et hors de ce dépôt).
     public static class LicenseCrypto
     {
         // Cle publique de verification des licences. VIDE dans la version

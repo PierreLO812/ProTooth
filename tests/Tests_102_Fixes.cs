@@ -107,7 +107,7 @@ namespace Etabli.Tests
             LicenseState.Evaluate();
             Check(LicenseState.ReadOnly, "T82 J+31 => lecture seule temporaire");
             string st = LicenseState.StatusText();
-            Check(st.Contains("horloge") && st.Contains(j31.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)),
+            Check(st.IndexOf("horloge", StringComparison.OrdinalIgnoreCase) >= 0 && st.Contains(j31.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)),
                 "T82 message horloge en avance explicite : " + st);
 
             // Retour de l'horloge a J+5 => redevient inscriptible automatiquement, essai non prolonge
@@ -757,9 +757,9 @@ namespace Etabli.Tests
         {
             string repo = FindRepo();
             string lic = Store.Normalize(File.ReadAllText(Path.Combine(repo, "src", "Licensing.cs")));
-            Check(!lic.Contains("cle privee de signature"),
+            Check(!lic.Contains("clepriveedesignature"),
                 "T96 Licensing.cs ne mentionne plus 'cle privee de signature'");
-            Check(lic.Contains("la cle publique de verification est integree au logiciel"),
+            Check(lic.Contains("laclepubliquedeverificationestintegreeaulogiciel"),
                 "T96 Licensing.cs porte la nouvelle formulation sur la cle publique");
         }
 
@@ -779,23 +779,37 @@ namespace Etabli.Tests
             {
                 mf.CreateControl();
                 FieldInfo licFld = typeof(MainForm).GetField("_licLabel", BindingFlags.Instance | BindingFlags.NonPublic);
-                ToolStripStatusLabel lbl = licFld != null ? licFld.GetValue(mf) as ToolStripStatusLabel : null;
-                Check(lbl != null && !string.IsNullOrEmpty(lbl.ToolTipText),
-                    "T97 ToolTipText complet present sur _licLabel");
+                FieldInfo tipFld = typeof(MainForm).GetField("_licTip", BindingFlags.Instance | BindingFlags.NonPublic);
+                Label lbl = licFld != null ? licFld.GetValue(mf) as Label : null;
+                ToolTip tip = tipFld != null ? tipFld.GetValue(mf) as ToolTip : null;
+                string tipTxt = (lbl != null && tip != null) ? tip.GetToolTip(lbl) : "";
+                Check(lbl != null && !string.IsNullOrEmpty(tipTxt),
+                    "T97 ToolTip complet present sur _licLabel (" + tipTxt + ")");
             }
 
             float[] scales = new float[] { 1.0f, 1.25f, 1.5f, 2.0f };
             foreach (float sc in scales)
             {
                 using (SettingsPage sp = new SettingsPage())
+                using (Panel host = new Panel())
                 {
+                    host.Bounds = new Rectangle(0, 0, 1280, 800);
+                    sp.Dock = DockStyle.Fill;
+                    host.Controls.Add(sp);
                     TabControl tc = null;
                     foreach (Control child in sp.Controls) { tc = child as TabControl; if (tc != null) break; }
-                    if (tc != null && tc.TabPages.Count > 0) tc.SelectedIndex = tc.TabPages.Count - 1;
-                    ApplyTestScale(sp, sc);
-                    List<string> iss = LayoutAudit.Audit(sp, "T97-Settings-" + (int)(sc * 100));
-                    CheckEq(0, iss.Count, "T97 Parametres/Atelier sans debordement a " + (int)(sc * 100) + "% : " +
-                        (iss.Count > 0 ? iss[0] : "OK"));
+                    if (tc != null && tc.TabPages.Count >= 2)
+                    {
+                        foreach (int idx in new int[] { tc.TabPages.Count - 2, tc.TabPages.Count - 1 })
+                        {
+                            tc.SelectedIndex = idx;
+                            ApplyTestScale(host, sc);
+                            host.Bounds = new Rectangle(0, 0, (int)(1280 * sc), (int)(800 * sc));
+                            List<string> iss = LayoutAudit.Audit(host, "T97-Settings-" + idx + "-" + (int)(sc * 100));
+                            CheckEq(0, iss.Count, "T97 Parametres/Atelier[" + idx + "] sans debordement a " + (int)(sc * 100) + "% : " +
+                                (iss.Count > 0 ? iss[0] : "OK"));
+                        }
+                    }
                 }
             }
         }

@@ -14,6 +14,7 @@ namespace Etabli
         private Panel _side;
         private TabControl _tabs;
         private Label _licLabel, _lockLabel, _userLabel, _dataLabel, _alertLabel;
+        private ToolTip _licTip = new ToolTip();
         private FlatButton _askLock;
         private Dictionary<string, UserControl> _pages = new Dictionary<string, UserControl>();
         private Dictionary<string, Button> _navButtons = new Dictionary<string, Button>();
@@ -589,6 +590,7 @@ namespace Etabli
             if (_licLabel == null) return;
             _licLabel.Text = LicenseState.StatusText();
             _licLabel.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
+            if (_licTip != null) _licTip.SetToolTip(_licLabel, LicenseState.StatusDetail());
             bool writer = NasLock.IsWriter;
             _lockLabel.Text = writer ? "Poste écrivain" : "Lecture seule (verrou d'un autre poste)";
             _lockLabel.ForeColor = writer ? Theme.Ok : Theme.Warn;
@@ -751,6 +753,11 @@ namespace Etabli
             if (disposing)
             {
                 StopRuntimeHooks();
+                if (_licTip != null)
+                {
+                    try { _licTip.Dispose(); } catch { }
+                    _licTip = null;
+                }
                 if (_tabMenu != null)
                 {
                     try { _tabMenu.Dispose(); } catch { }

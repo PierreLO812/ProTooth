@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Point d'entree : mutex mono-instance, mode atelier (--atelier),
 // assistant de premier lancement, deverrouillage du coffre (DPAPI ou
 // phrase de recuperation), chargement du conteneur, licence, connexion,
@@ -126,12 +126,10 @@ namespace Etabli
                 LicenseState.Evaluate();
 
                 // connexion (echecs comptes, delai progressif dans Store.Login)
-                User user;
                 using (LoginForm login = new LoginForm(false))
                 {
                     DialogResult r = login.ShowDialog();
                     if (r != DialogResult.OK || login.Authenticated == null) return;
-                    user = login.Authenticated;
                 }
 
                 // verrou mono-ecrivain : sans le verrou, lecture seule claire
