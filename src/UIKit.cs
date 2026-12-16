@@ -44,10 +44,42 @@ namespace Etabli
     // ------------------------------------------------------------------
     public class TvForm : Form
     {
+        private const int WM_DPICHANGED = 0x02E0;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct DpiRect
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
         public TvForm()
         {
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_DPICHANGED)
+            {
+                try
+                {
+                    DpiRect r = (DpiRect)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(DpiRect));
+                    if (r.Right > r.Left && r.Bottom > r.Top)
+                    {
+                        SetBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+                    }
+                    OnDpiChangedRefresh();
+                }
+                catch { }
+            }
+            base.WndProc(ref m);
+        }
+
+        protected virtual void OnDpiChangedRefresh()
+        {
+            PerformLayout();
+            Invalidate(true);
         }
 
         protected override void OnLayout(LayoutEventArgs levent)

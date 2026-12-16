@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Connexion (compteur d'echecs, delai progressif), deverrouillage par
 // phrase de recuperation, assistant de premier lancement (fiche labo,
 // mot de passe maitre avec jauge, phrase de recuperation 12 mots
@@ -478,8 +478,8 @@ namespace Etabli
                 _noted.Name = "wiz.noted";
                 _noted.Text = "J'ai noté la phrase de récupération en lieu sûr";
                 _noted.ForeColor = Theme.Text;
-                _noted.Height = 34;
-                _noted.Padding = new Padding(0, 6, 0, 0);
+                _noted.AutoSize = true;
+                _noted.Margin = new Padding(0, 6, 0, 4);
 
                 Ui.Form(_body, warn, _phrase, copyRow, _noted);
             }
@@ -524,8 +524,8 @@ namespace Etabli
                 _sample.Text = "Installer le catalogue d'exemple (25 produits courants, prix à 0 € à renseigner)";
                 _sample.Checked = true;
                 _sample.ForeColor = Theme.Text;
-                _sample.Height = 42;
-                _sample.Padding = new Padding(0, 8, 0, 0);
+                _sample.AutoSize = true;
+                _sample.Margin = new Padding(0, 8, 0, 4);
 
                 Label fin = Ui.Muted("« Terminer » crée le coffre chiffré, le compte gérant et enregistre les réglages.");
                 fin.Padding = new Padding(0, 12, 0, 0);

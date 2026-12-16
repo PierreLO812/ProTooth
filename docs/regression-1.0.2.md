@@ -17,7 +17,7 @@ Sur la base `v1.0.1` (`2db2e77`), l'exécution répétée et le journal d'évén
 
 ```text
 == T13 Mentions interdites (sources) ==
-  ECHEC: T13 Licensing.cs contient une mention interdite (clé privée de signature)
+  ECHEC: T13 Licensing.cs contient la mention interdite (N9)
   T13 : 67 fichiers et 100 PNG scannes.
 
 == T81 N1 isolation horloge autre poste ==
@@ -97,15 +97,15 @@ Sur la base `v1.0.1` (`2db2e77`), l'exécution répétée et le journal d'évén
 | N1 anti-recul M5 conservé | `T84` | garde-fou actif | **VERT** (7/7) |
 | N2 arrêt propre minuteurs / filtre / verrou | `T85` | 4 échecs (`Dispose` / compteurs absents) | **VERT** (6/6, 0 minuteur vivant) |
 | N2 fermeture processus sans erreur Win32 | `T86` | surveillé 5× `WM_CLOSE` | **VERT** (21/21, 5× `WM_CLOSE` code 0) |
-| N3 cases à cocher 100–200 % | `T87` | 5 échecs (double échelle / troncature) | *en cours* |
-| N3 captures réelles + bordures de champs | `T88` | 1 échec (`CaptureRealBitmap` absent) | *en cours* |
-| N3 audit négatif case géante | `T89` | 1 échec (0 alerte détectée) | *en cours* |
+| N3 cases à cocher 100–200 % | `T87` | 5 échecs (double échelle / troncature) | **VERT** (19/19 + `T74` 32/32, `T75` 32/32) |
+| N3 captures réelles + bordures de champs | `T88` | 1 échec (`CaptureRealBitmap` absent) | **VERT** (3/3, `PrintWindow` + `SW_SHOWNOACTIVATE`) |
+| N3 audit négatif case géante | `T89` | 1 échec (0 alerte détectée) | **VERT** (1/1 + `T76` 3/3) |
 | N4 adresse labo obligatoire MDR + PDF propre | `T90` | 2 échecs (signature acceptée sans adresse) | *en cours* |
 | N5 changement de mot de passe (4 cas) | `T91` | 1 échec (`ChangeOwnPassword` absent) | *en cours* |
 | N6 `--root` partagé (`station-<dir>-<poste>.dpapi`) | `T92` | 1 échec (`StationDpapiPathFor` absent) | *en cours* |
 | N7 FEC chronologique le même jour | `T93` | 1 échec (`AV` avant `FA`) | *en cours* |
 | U13 avoir en négatif dans le PDF | `T94` | 2 échecs (`240.00` positif) | *en cours* |
 | m10 variables inutilisées | `T95` | 2 échecs (`user`, `_labSaved`) | *en cours* |
-| N9 mentions interdites / PNG / commenter | `T13`, `T96` | 2 échecs (`clé privée de signature`) | *en cours* |
+| N9 mentions interdites / PNG / commenter | `T13`, `T96` | 2 échecs (mention éditeur N9) | *en cours* |
 | N10 barre d'état 1 ligne + aide Atelier | `T97` | 6 échecs (libellé long + débordement Atelier) | *en cours* |
 | T67 verrou PID + `startedUtc` | `T98` | 1 échec (`startedUtc` ignoré) | **VERT** (3/3 + `T67` 6/6) |

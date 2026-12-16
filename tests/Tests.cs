@@ -175,6 +175,23 @@ namespace Etabli.Tests
 
         private static void Cleanup()
         {
+            try
+            {
+                if (_shell != null) { _shell.Dispose(); _shell = null; }
+            }
+            catch { }
+            try
+            {
+                List<Form> open = new List<Form>();
+                foreach (Form f in Application.OpenForms) open.Add(f);
+                foreach (Form f in open)
+                {
+                    try { if (!f.IsDisposed) { f.Close(); f.Dispose(); } }
+                    catch { }
+                }
+                Application.DoEvents();
+            }
+            catch { }
             try { NasLock.Release(); } catch { }
             try { Store.CleanupTempFiles(); } catch { }
             try
@@ -3968,18 +3985,18 @@ namespace Etabli.Tests
             Travail t = MkWork(c, prod, "36");
             FichierRef f = Store.ImportFileBytes("scan.stl", BuildBinaryStl(1), t.Id, "scan");
             LigneTravail ligne = Store.LinesFor(t.Id)[0];
-            CheckNoThrow(delegate { new TodayPage(); }, "T45 TodayPage construit");
-            CheckNoThrow(delegate { new WorkListPage(); }, "T45 WorkListPage construit");
-            CheckNoThrow(delegate { new ProductionPage(); }, "T45 ProductionPage construit");
-            CheckNoThrow(delegate { new ReceptionPage(); }, "T45 ReceptionPage construit");
-            CheckNoThrow(delegate { new ClientsPage(); }, "T45 ClientsPage construit");
-            CheckNoThrow(delegate { new CatalogPage(); }, "T45 CatalogPage construit");
-            CheckNoThrow(delegate { new MaterialsPage(); }, "T45 MaterialsPage construit");
-            CheckNoThrow(delegate { new DeliveryPage(); }, "T45 DeliveryPage construit");
-            CheckNoThrow(delegate { new BillingPage(); }, "T45 BillingPage construit");
-            CheckNoThrow(delegate { new StatsPage(); }, "T45 StatsPage construit");
-            CheckNoThrow(delegate { new ExchangePage(); }, "T45 ExchangePage construit");
-            CheckNoThrow(delegate { new SettingsPage(); }, "T45 SettingsPage construit");
+            CheckNoThrow(delegate { using (TodayPage x = new TodayPage()) { } }, "T45 TodayPage construit");
+            CheckNoThrow(delegate { using (WorkListPage x = new WorkListPage()) { } }, "T45 WorkListPage construit");
+            CheckNoThrow(delegate { using (ProductionPage x = new ProductionPage()) { } }, "T45 ProductionPage construit");
+            CheckNoThrow(delegate { using (ReceptionPage x = new ReceptionPage()) { } }, "T45 ReceptionPage construit");
+            CheckNoThrow(delegate { using (ClientsPage x = new ClientsPage()) { } }, "T45 ClientsPage construit");
+            CheckNoThrow(delegate { using (CatalogPage x = new CatalogPage()) { } }, "T45 CatalogPage construit");
+            CheckNoThrow(delegate { using (MaterialsPage x = new MaterialsPage()) { } }, "T45 MaterialsPage construit");
+            CheckNoThrow(delegate { using (DeliveryPage x = new DeliveryPage()) { } }, "T45 DeliveryPage construit");
+            CheckNoThrow(delegate { using (BillingPage x = new BillingPage()) { } }, "T45 BillingPage construit");
+            CheckNoThrow(delegate { using (StatsPage x = new StatsPage()) { } }, "T45 StatsPage construit");
+            CheckNoThrow(delegate { using (ExchangePage x = new ExchangePage()) { } }, "T45 ExchangePage construit");
+            CheckNoThrow(delegate { using (SettingsPage x = new SettingsPage()) { } }, "T45 SettingsPage construit");
             CheckNoThrow(delegate { using (LoginForm x = new LoginForm(false)) { } }, "T45 LoginForm construit");
             CheckNoThrow(delegate { using (FirstRunWizard x = new FirstRunWizard()) { } }, "T45 FirstRunWizard construit sans effet de bord de session");
             CheckNoThrow(delegate { using (WorkForm x = new WorkForm(t.Id)) { } }, "T45 WorkForm construit pour un travail");
@@ -4031,6 +4048,7 @@ namespace Etabli.Tests
                 "T46 fenetre detachee construite");
             CheckNoThrow(delegate { shell.Reattach(wf, Store.GetTravailByNumero(numeros[0]).Id); },
                 "T46 rattachement sans erreur");
+            if (det != null) { det.Dispose(); det = null; }
             // espace de travail : persistance par utilisateur, distincte
             Store.SetWorkspace(_uGerant.Id, numeros, numeros[0]);
             WorkspaceState ws = Store.GetWorkspace(_uGerant.Id);
@@ -4044,6 +4062,8 @@ namespace Etabli.Tests
                 "T46 espace de travail distinct par utilisateur");
             WorkspaceState ws2 = Store.GetWorkspace(_uGerant.Id);
             Check(ws2 != null && ws2.OpenTabs.Count == 5, "T46 l'espace du gerant n'est pas ecrase");
+            if (_shell != null) { _shell.Dispose(); _shell = null; }
+            Application.DoEvents();
         }
 
         // --------------------------------------------------------------

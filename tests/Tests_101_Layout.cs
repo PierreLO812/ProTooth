@@ -1,12 +1,15 @@
-﻿// Établi v1.0.1 — Harnais de layout automatique (T74 100%, T75 150%, T76 negatif)
-// et export de captures sans focus (--shots <dir>) via DrawToBitmap.
+// Établi — AGPL-3.0
+// Harnais de layout automatique (T74 100%, T75 150%, T76 negatif, T87-T89)
+// et export de captures reelles sans vol de focus (--shots <dir>) via PrintWindow.
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using Etabli;
@@ -15,6 +18,196 @@ namespace Etabli.Tests
 {
     internal static class LayoutAudit
     {
+        private const int SW_HIDE = 0;
+        private const int SW_SHOWNOACTIVATE = 4;
+        private const uint PW_RENDERFULLCONTENT = 2;
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        private sealed class NoActivateHostForm : Form
+        {
+            private const int WM_GETMINMAXINFO = 0x0024;
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct POINT { public int x, y; }
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct MINMAXINFO
+            {
+                public POINT ptReserved;
+                public POINT ptMaxSize;
+                public POINT ptMaxPosition;
+                public POINT ptMinTrackSize;
+                public POINT ptMaxTrackSize;
+            }
+
+            public NoActivateHostForm()
+            {
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                StartPosition = FormStartPosition.Manual;
+                Location = new Point(20, 20);
+            }
+
+            protected override bool ShowWithoutActivation { get { return true; } }
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    CreateParams cp = base.CreateParams;
+                    cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+                    return cp;
+                }
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WM_GETMINMAXINFO)
+                {
+                    try
+                    {
+                        MINMAXINFO mmi = (MINMAXINFO)Marshal.PtrToStructure(m.LParam, typeof(MINMAXINFO));
+                        mmi.ptMaxSize.x = 4096;
+                        mmi.ptMaxSize.y = 4096;
+                        mmi.ptMaxTrackSize.x = 4096;
+                        mmi.ptMaxTrackSize.y = 4096;
+                        Marshal.StructureToPtr(mmi, m.LParam, true);
+                    }
+                    catch { }
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        private static readonly List<KeyValuePair<WeakReference, float>> _scaleState = new List<KeyValuePair<WeakReference, float>>();
+
+        private static float GetAppliedScale(Control c)
+        {
+            for (int i = _scaleState.Count - 1; i >= 0; i--)
+            {
+                object target = _scaleState[i].Key.Target;
+                if (target == null)
+                {
+                    _scaleState.RemoveAt(i);
+                    continue;
+                }
+                if (object.ReferenceEquals(target, c)) return _scaleState[i].Value;
+            }
+            return 1.0f;
+        }
+
+        private static void SetAppliedScale(Control c, float factor)
+        {
+            for (int i = _scaleState.Count - 1; i >= 0; i--)
+            {
+                object target = _scaleState[i].Key.Target;
+                if (target == null)
+                {
+                    _scaleState.RemoveAt(i);
+                    continue;
+                }
+                if (object.ReferenceEquals(target, c))
+                {
+                    _scaleState[i] = new KeyValuePair<WeakReference, float>(_scaleState[i].Key, factor);
+                    return;
+                }
+            }
+            _scaleState.Add(new KeyValuePair<WeakReference, float>(new WeakReference(c), factor));
+        }
+
+        public static uint GetWindowDpi(Form f)
+        {
+            if (f == null) return 96;
+            try
+            {
+                uint dpi = GetDpiForWindow(f.Handle);
+                if (dpi > 0) return dpi;
+            }
+            catch { }
+            return 96;
+        }
+
+        public static Bitmap CaptureRealBitmap(Form f)
+        {
+            if (f == null) return null;
+            ForceLayout(f);
+            bool wasVisible = f.Visible;
+            if (!f.TopLevel)
+            {
+                // Si le formulaire est heberge en enfant (PrepareForm), passer par un hote NoActivate
+                Control origParent = f.Parent;
+                DockStyle origDock = f.Dock;
+                Rectangle origBounds = f.Bounds;
+                FormBorderStyle origBorder = f.FormBorderStyle;
+                using (NoActivateHostForm host = new NoActivateHostForm())
+                {
+                    host.ClientSize = new Size(Math.Max(1, f.Width), Math.Max(1, f.Height));
+                    if (origParent != null) origParent.Controls.Remove(f);
+                    f.Dock = DockStyle.Fill;
+                    host.Controls.Add(f);
+                    Bitmap bmp = CaptureTopLevelBitmap(host);
+                    host.Controls.Remove(f);
+                    f.FormBorderStyle = origBorder;
+                    f.Dock = origDock;
+                    f.Bounds = origBounds;
+                    if (origParent != null) origParent.Controls.Add(f);
+                    f.Visible = wasVisible;
+                    return bmp;
+                }
+            }
+            return CaptureTopLevelBitmap(f);
+        }
+
+        private static Bitmap CaptureTopLevelBitmap(Form f)
+        {
+            IntPtr h = f.Handle;
+            bool wasVis = f.Visible;
+            FormStartPosition origStart = f.StartPosition;
+            if (!wasVis)
+            {
+                f.StartPosition = FormStartPosition.Manual;
+                if (f.Left < -1000 || f.Top < -1000) f.Location = new Point(20, 20);
+                ShowWindow(h, SW_SHOWNOACTIVATE);
+            }
+            f.PerformLayout();
+            f.Invalidate(true);
+            f.Update();
+            Application.DoEvents();
+
+            int w = Math.Max(1, f.Width);
+            int hPx = Math.Max(1, f.Height);
+            Bitmap bmp = new Bitmap(w, hPx);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                IntPtr hdc = g.GetHdc();
+                bool ok = false;
+                try
+                {
+                    ok = PrintWindow(h, hdc, PW_RENDERFULLCONTENT);
+                    if (!ok) ok = PrintWindow(h, hdc, 0);
+                }
+                finally
+                {
+                    g.ReleaseHdc(hdc);
+                }
+                if (!ok) f.DrawToBitmap(bmp, new Rectangle(0, 0, w, hPx));
+            }
+            if (!wasVis)
+            {
+                ShowWindow(h, SW_HIDE);
+                f.StartPosition = origStart;
+            }
+            return bmp;
+        }
+
         public static void ForceLayout(Control root)
         {
             if (root == null) return;
@@ -40,49 +233,103 @@ namespace Etabli.Tests
 
         public static void ApplyScale150(Control root)
         {
-            if (root == null) return;
-            ScaleFontsRecursive(root, 1.5f);
-            root.Scale(new SizeF(1.5f, 1.5f));
+            ApplyScale(root, 1.5f);
+        }
+
+        public static void ApplyScale(Control root, float factor)
+        {
+            if (root == null || factor <= 0.05f) return;
+            List<ScaleSnapshot> snaps = new List<ScaleSnapshot>();
+            CollectScaleSnapshots(root, root, snaps);
+
+            // 1) Mettre a l'echelle uniquement les polices explicites (et la racine si 1.0x),
+            //    a partir du snapshot pris AVANT toute mutation, pour ne jamais multiplier
+            //    en cascade une police heritee.
+            foreach (ScaleSnapshot s in snaps)
+            {
+                float delta = factor / s.CurrentScale;
+                if (Math.Abs(delta - 1.0f) < 0.01f) continue;
+                bool scaleOwnFont = s.IsExplicitFont || object.ReferenceEquals(s.Ctrl, root) || s.Ctrl.Parent == null;
+                if (scaleOwnFont && s.SnapshotFont != null)
+                {
+                    try
+                    {
+                        s.Ctrl.Font = new Font(s.SnapshotFont.FontFamily, s.SnapshotFont.Size * delta, s.SnapshotFont.Style, s.SnapshotFont.Unit);
+                    }
+                    catch { }
+                }
+                DataGridView g = s.Ctrl as DataGridView;
+                if (g != null)
+                {
+                    try
+                    {
+                        if (g.DefaultCellStyle.Font != null)
+                            g.DefaultCellStyle.Font = new Font(g.DefaultCellStyle.Font.FontFamily, g.DefaultCellStyle.Font.Size * delta, g.DefaultCellStyle.Font.Style);
+                        if (g.ColumnHeadersDefaultCellStyle.Font != null)
+                            g.ColumnHeadersDefaultCellStyle.Font = new Font(g.ColumnHeadersDefaultCellStyle.Font.FontFamily, g.ColumnHeadersDefaultCellStyle.Font.Size * delta, g.ColumnHeadersDefaultCellStyle.Font.Style);
+                        g.ColumnHeadersHeight = (int)Math.Ceiling(g.ColumnHeadersHeight * delta);
+                        g.RowTemplate.Height = (int)Math.Ceiling(g.RowTemplate.Height * delta);
+                    }
+                    catch { }
+                }
+            }
+
+            // 2) Mettre a l'echelle les dimensions des sous-arbres pas encore a 'factor'
+            ScaleUnscaledSubtrees(root, factor);
+
+            // 3) Enregistrer l'echelle appliquee
+            foreach (ScaleSnapshot s in snaps) SetAppliedScale(s.Ctrl, factor);
             ForceLayout(root);
         }
 
         public static void ScaleChildren150(Control parent)
         {
             if (parent == null) return;
-            foreach (Control ch in parent.Controls)
-            {
-                ScaleFontsRecursive(ch, 1.5f);
-                ch.Scale(new SizeF(1.5f, 1.5f));
-            }
-            ForceLayout(parent);
+            ApplyScale(parent, 1.5f);
         }
 
-        private static void ScaleFontsRecursive(Control c, float factor)
+        private sealed class ScaleSnapshot
+        {
+            public Control Ctrl;
+            public Font SnapshotFont;
+            public bool IsExplicitFont;
+            public float CurrentScale;
+        }
+
+        private static bool HasExplicitFont(Control c)
+        {
+            try
+            {
+                PropertyDescriptor pd = TypeDescriptor.GetProperties(c)["Font"];
+                if (pd != null) return pd.ShouldSerializeValue(c);
+            }
+            catch { }
+            return c.Parent == null || !object.ReferenceEquals(c.Font, c.Parent.Font);
+        }
+
+        private static void CollectScaleSnapshots(Control c, Control root, List<ScaleSnapshot> acc)
         {
             if (c == null) return;
-            if (c.Font != null)
+            ScaleSnapshot s = new ScaleSnapshot();
+            s.Ctrl = c;
+            s.SnapshotFont = c.Font;
+            s.IsExplicitFont = HasExplicitFont(c);
+            s.CurrentScale = GetAppliedScale(c);
+            acc.Add(s);
+            foreach (Control ch in c.Controls) CollectScaleSnapshots(ch, root, acc);
+        }
+
+        private static void ScaleUnscaledSubtrees(Control c, float factor)
+        {
+            if (c == null) return;
+            float cur = GetAppliedScale(c);
+            float delta = factor / cur;
+            if (Math.Abs(delta - 1.0f) >= 0.01f)
             {
-                try
-                {
-                    c.Font = new Font(c.Font.FontFamily, c.Font.Size * factor, c.Font.Style, c.Font.Unit);
-                }
-                catch { }
+                c.Scale(new SizeF(delta, delta));
+                return;
             }
-            DataGridView g = c as DataGridView;
-            if (g != null)
-            {
-                try
-                {
-                    if (g.DefaultCellStyle.Font != null)
-                        g.DefaultCellStyle.Font = new Font(g.DefaultCellStyle.Font.FontFamily, g.DefaultCellStyle.Font.Size * factor, g.DefaultCellStyle.Font.Style);
-                    if (g.ColumnHeadersDefaultCellStyle.Font != null)
-                        g.ColumnHeadersDefaultCellStyle.Font = new Font(g.ColumnHeadersDefaultCellStyle.Font.FontFamily, g.ColumnHeadersDefaultCellStyle.Font.Size * factor, g.ColumnHeadersDefaultCellStyle.Font.Style);
-                    g.ColumnHeadersHeight = (int)Math.Ceiling(g.ColumnHeadersHeight * factor);
-                    g.RowTemplate.Height = (int)Math.Ceiling(g.RowTemplate.Height * factor);
-                }
-                catch { }
-            }
-            foreach (Control ch in c.Controls) ScaleFontsRecursive(ch, factor);
+            foreach (Control ch in c.Controls) ScaleUnscaledSubtrees(ch, factor);
         }
 
         public static Control HostControl(UserControl uc, bool scale150)
@@ -179,31 +426,66 @@ namespace Etabli.Tests
         public static List<string> Audit(Control root, string screenName)
         {
             List<string> issues = new List<string>();
-            ForceLayout(root);
-            AuditRecursive(root, root, screenName, issues);
-            // (h) boutons de dialogue visibles dans la ClientSize du Form
             Form form = root as Form;
-            if (form != null)
+            bool tempHosted = false;
+            bool origTopLevel = true;
+            bool origVisible = false;
+            Rectangle origBounds = Rectangle.Empty;
+            FormBorderStyle origBorder = FormBorderStyle.Sizable;
+            Panel tempStage = null;
+            if (form != null && !form.Visible && form.Parent == null)
             {
-                if (form.AcceptButton is Control)
+                tempHosted = true;
+                origTopLevel = form.TopLevel;
+                origVisible = form.Visible;
+                origBounds = form.Bounds;
+                origBorder = form.FormBorderStyle;
+                tempStage = new Panel();
+                tempStage.Size = new Size(Math.Max(2400, form.Width), Math.Max(1600, form.Height));
+                form.TopLevel = false;
+                form.FormBorderStyle = FormBorderStyle.None;
+                tempStage.Controls.Add(form);
+                form.Visible = true;
+            }
+            try
+            {
+                ForceLayout(root);
+                AuditRecursive(root, root, screenName, issues);
+                // (h) boutons de dialogue visibles dans la ClientSize du Form
+                if (form != null)
                 {
-                    Control btn = (Control)form.AcceptButton;
-                    if (IsEffectivelyVisible(btn, form))
+                    if (form.AcceptButton is Control)
                     {
-                        Rectangle rb = RelativeBounds(btn, form);
-                        if (rb.Left < -1 || rb.Top < -1 || rb.Right > form.ClientSize.Width + 2 || rb.Bottom > form.ClientSize.Height + 2)
-                            issues.Add(screenName + " [dialog-btn] AcceptButton hors ClientSize : " + btn.Text + " " + rb + " vs " + form.ClientSize);
+                        Control btn = (Control)form.AcceptButton;
+                        if (IsEffectivelyVisible(btn, form))
+                        {
+                            Rectangle rb = RelativeBounds(btn, form);
+                            if (rb.Left < -1 || rb.Top < -1 || rb.Right > form.ClientSize.Width + 2 || rb.Bottom > form.ClientSize.Height + 2)
+                                issues.Add(screenName + " [dialog-btn] AcceptButton hors ClientSize : " + btn.Text + " " + rb + " vs " + form.ClientSize);
+                        }
+                    }
+                    if (form.CancelButton is Control)
+                    {
+                        Control btn = (Control)form.CancelButton;
+                        if (IsEffectivelyVisible(btn, form))
+                        {
+                            Rectangle rb = RelativeBounds(btn, form);
+                            if (rb.Left < -1 || rb.Top < -1 || rb.Right > form.ClientSize.Width + 2 || rb.Bottom > form.ClientSize.Height + 2)
+                                issues.Add(screenName + " [dialog-btn] CancelButton hors ClientSize : " + btn.Text + " " + rb + " vs " + form.ClientSize);
+                        }
                     }
                 }
-                if (form.CancelButton is Control)
+            }
+            finally
+            {
+                if (tempHosted && form != null)
                 {
-                    Control btn = (Control)form.CancelButton;
-                    if (IsEffectivelyVisible(btn, form))
-                    {
-                        Rectangle rb = RelativeBounds(btn, form);
-                        if (rb.Left < -1 || rb.Top < -1 || rb.Right > form.ClientSize.Width + 2 || rb.Bottom > form.ClientSize.Height + 2)
-                            issues.Add(screenName + " [dialog-btn] CancelButton hors ClientSize : " + btn.Text + " " + rb + " vs " + form.ClientSize);
-                    }
+                    form.Visible = origVisible;
+                    if (tempStage != null) tempStage.Controls.Remove(form);
+                    form.FormBorderStyle = origBorder;
+                    form.TopLevel = origTopLevel;
+                    form.Bounds = origBounds;
+                    if (tempStage != null) tempStage.Dispose();
                 }
             }
             return issues;
@@ -284,6 +566,30 @@ namespace Etabli.Tests
                         {
                             issues.Add(screenName + " [trunc-lbl] label tronque : '" + lbl.Text + "' requis=" + measured.Width + "px dispo=" + avail + "px");
                         }
+                    }
+                }
+                else if (c is CheckBox && !string.IsNullOrEmpty(c.Text) && c.Width > 0)
+                {
+                    CheckBox cb = (CheckBox)c;
+                    int lineH = Math.Max(1, TextRenderer.MeasureText("Mg", cb.Font).Height);
+                    int glyphSz = 16;
+                    try
+                    {
+                        using (Graphics cg = cb.CreateGraphics())
+                        {
+                            glyphSz = CheckBoxRenderer.GetGlyphSize(cg, System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal).Height;
+                        }
+                    }
+                    catch { }
+                    if (cb.Font.Size > 26f || cb.Height > (lineH * 2) + 12 || glyphSz > (int)Math.Ceiling(lineH * 1.6))
+                    {
+                        issues.Add(screenName + " [checkbox-size] CheckBox géante : '" + cb.Text + "' font=" + cb.Font.Size + "pt h=" + cb.Height + " glyph=" + glyphSz);
+                    }
+                    Size measured = TextRenderer.MeasureText(cb.Text.Trim(), cb.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
+                    int avail = cb.Width - cb.Padding.Horizontal - 14;
+                    if (measured.Width > avail && cb.Height < lineH * 2 + 4)
+                    {
+                        issues.Add(screenName + " [checkbox-trunc] CheckBox tronquée : '" + cb.Text + "' requis=" + measured.Width + "px dispo=" + avail + "px");
                     }
                 }
 
@@ -429,13 +735,35 @@ namespace Etabli.Tests
         public static void SaveShot(Control root, string path)
         {
             ForceLayout(root);
-            int w = Math.Max(1, root.Width);
-            int h = Math.Max(1, root.Height);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            using (Bitmap bmp = new Bitmap(w, h))
+            Form form = root as Form;
+            if (form != null)
             {
-                root.DrawToBitmap(bmp, new Rectangle(0, 0, w, h));
-                bmp.Save(path, ImageFormat.Png);
+                using (Bitmap bmp = CaptureRealBitmap(form))
+                {
+                    if (bmp != null) { bmp.Save(path, ImageFormat.Png); return; }
+                }
+            }
+            Control origParent = root.Parent;
+            DockStyle origDock = root.Dock;
+            Rectangle origBounds = root.Bounds;
+            bool origVis = root.Visible;
+            using (NoActivateHostForm host = new NoActivateHostForm())
+            {
+                host.ClientSize = new Size(Math.Max(1, root.Width), Math.Max(1, root.Height));
+                if (origParent != null) origParent.Controls.Remove(root);
+                root.Dock = DockStyle.Fill;
+                root.Visible = true;
+                host.Controls.Add(root);
+                using (Bitmap bmp = CaptureTopLevelBitmap(host))
+                {
+                    if (bmp != null) bmp.Save(path, ImageFormat.Png);
+                }
+                host.Controls.Remove(root);
+                root.Dock = origDock;
+                root.Bounds = origBounds;
+                root.Visible = origVis;
+                if (origParent != null) origParent.Controls.Add(root);
             }
         }
     }

@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Page Catalogue (M4) : produits, tarifs par client, paliers de remise,
 // kits (matériaux + modèles d'étapes) et modèles d'étapes. Les prix sont
 // des listes locales saisies par le laboratoire (aucun prix "officiel").
@@ -746,14 +746,17 @@ namespace Etabli
                 _surMesure = new CheckBox();
                 _surMesure.Text = "Dispositif sur mesure";
                 _surMesure.Checked = p.DispositifSurMesure;
+                _surMesure.AutoSize = true;
                 _surMesure.Font = new Font("Segoe UI", 9.5f);
                 _implantable = new CheckBox();
                 _implantable.Text = "Implantable (conservation 15 ans)";
                 _implantable.Checked = p.Implantable;
+                _implantable.AutoSize = true;
                 _implantable.Font = new Font("Segoe UI", 9.5f);
                 _actif = new CheckBox();
                 _actif.Text = "Actif";
                 _actif.Checked = p.Actif;
+                _actif.AutoSize = true;
                 _actif.Font = new Font("Segoe UI", 9.5f);
                 opts.Controls.Add(_surMesure);
                 opts.Controls.Add(_implantable);
@@ -1236,6 +1239,7 @@ namespace Etabli
                 _sousTraitable = new CheckBox();
                 _sousTraitable.Text = "Étape sous-traitable";
                 _sousTraitable.Checked = m.SousTraitable;
+                _sousTraitable.AutoSize = true;
                 _sousTraitable.Font = new Font("Segoe UI", 9.5f);
                 AddRow(g, "Sous-traitance", _sousTraitable);
                 Controls.Add(g);
