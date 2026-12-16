@@ -30,7 +30,7 @@ namespace Etabli
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             _grid.AutoScroll = true;
-            _grid.Padding = new Padding(8);
+            _grid.Padding = new Padding(6);
 
             Ui.Stack(this, _grid, new Control[] { top }, null);
 
@@ -181,8 +181,8 @@ namespace Etabli
         {
             Panel card = Ui.Card();
             card.Dock = DockStyle.Fill;
-            card.Margin = new Padding(6);
-            card.Padding = new Padding(12, 10, 12, 10);
+            card.Margin = new Padding(4);
+            card.Padding = new Padding(10, 8, 10, 8);
             int cardH = 54 + Math.Min(6, Math.Max(1, s.Items.Count)) * 22;
             card.Height = cardH;
             card.MinimumSize = new Size(0, cardH);
@@ -191,7 +191,7 @@ namespace Etabli
             title.Text = s.Title + (s.Items.Count > 0 ? " (" + s.Items.Count + ")" : " (0)");
             title.AutoSize = false;
             title.Height = 26;
-            title.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+            title.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             title.ForeColor = s.TitleColor;
             title.TextAlign = ContentAlignment.MiddleLeft;
 
