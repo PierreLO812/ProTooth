@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Travaux : schema dentaire cliquable, editeur de ligne, liste des
 // travaux (recherche instantanee, grille virtualisee pour 20 000 items).
 using System;
@@ -351,10 +351,12 @@ namespace Etabli
             l1.Padding = new Padding(0, 6, 4, 0);
             _search = Ui.Input();
             _search.Name = "work.search";
+            _search.AccessibleName = "Rechercher un travail";
             _search.Width = 240;
             Ui.SetPlaceholder(_search, "N°, cabinet, patient, produit, lot…");
             _search.TextChanged += delegate { RefreshData(); };
             _statut = Ui.Combo();
+            _statut.AccessibleName = "Filtrer par statut";
             _statut.Width = 140;
             _statut.Items.Add("Tous");
             foreach (string s in StatutLabels) _statut.Items.Add(s);
@@ -377,7 +379,9 @@ namespace Etabli
 
             _grid = new DataGridView();
             _grid.Name = "work.grid";
+            _grid.AccessibleName = "Liste des travaux";
             UiGrid.Setup(_grid);
+            _grid.Dock = DockStyle.Fill;
             _grid.VirtualMode = true;
             _grid.ColumnCount = 6;
             _grid.Columns[0].Name = "numero"; _grid.Columns[0].HeaderText = "N°";

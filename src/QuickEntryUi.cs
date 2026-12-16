@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Saisie rapide (Ctrl+N) : analyse en direct de la ligne de commande
 // métier, aperçu avant validation, Entrée valide, Tab ouvre le formulaire
 // détaillé, Échap annule. Palette de commandes groupée (Ctrl+K).

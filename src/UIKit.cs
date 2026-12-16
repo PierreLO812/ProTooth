@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Composants UI réutilisables : fenêtre DPI, boutons 4 variantes, cartes avec ombre,
 // champs UiFieldBox (placeholder + erreur en ligne + anneau de focus),
 // états vides illustrés GDI+, toasts empilables non bloquants.
@@ -34,12 +34,26 @@ namespace Etabli
     // ------------------------------------------------------------------
     public class TvForm : Form
     {
+        private const int WM_GETMINMAXINFO = 0x0024;
         private const int WM_DPICHANGED = 0x02E0;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct DpiRect
         {
             public int Left, Top, Right, Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WinPoint { public int x, y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WinMinMaxInfo
+        {
+            public WinPoint ptReserved;
+            public WinPoint ptMaxSize;
+            public WinPoint ptMaxPosition;
+            public WinPoint ptMinTrackSize;
+            public WinPoint ptMaxTrackSize;
         }
 
         public TvForm()
@@ -51,6 +65,19 @@ namespace Etabli
 
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == WM_GETMINMAXINFO && !TopLevel)
+            {
+                try
+                {
+                    WinMinMaxInfo mmi = (WinMinMaxInfo)Marshal.PtrToStructure(m.LParam, typeof(WinMinMaxInfo));
+                    mmi.ptMaxSize.x = 4096;
+                    mmi.ptMaxSize.y = 4096;
+                    mmi.ptMaxTrackSize.x = 4096;
+                    mmi.ptMaxTrackSize.y = 4096;
+                    Marshal.StructureToPtr(mmi, m.LParam, true);
+                }
+                catch { }
+            }
             if (m.Msg == WM_DPICHANGED)
             {
                 try
@@ -79,6 +106,20 @@ namespace Etabli
             SyncAccessibleIds(this);
         }
 
+        private static string InferSiblingLabel(Control c)
+        {
+            if (c == null || c.Parent == null) return "";
+            int idx = c.Parent.Controls.IndexOf(c);
+            for (int i = idx - 1; i >= 0; i--)
+            {
+                Control prev = c.Parent.Controls[i];
+                if (prev is Label && !string.IsNullOrEmpty(prev.Text))
+                    return prev.Text.Trim().TrimEnd(':', ' ');
+                if (!(prev is Label)) break;
+            }
+            return "";
+        }
+
         public static void SyncAccessibleIds(Control c)
         {
             if (c == null) return;
@@ -88,6 +129,29 @@ namespace Etabli
             {
                 if (string.IsNullOrEmpty(c.AccessibleName) && !string.IsNullOrEmpty(c.Text))
                     c.AccessibleName = c.Text.Trim();
+            }
+            else if (c is DataGridView && string.IsNullOrEmpty(c.AccessibleName))
+            {
+                DataGridView g = (DataGridView)c;
+                List<string> cols = new List<string>();
+                foreach (DataGridViewColumn col in g.Columns)
+                {
+                    if (col.Visible && !string.IsNullOrEmpty(col.HeaderText)) cols.Add(col.HeaderText);
+                    if (cols.Count >= 3) break;
+                }
+                c.AccessibleName = cols.Count > 0 ? ("Tableau " + string.Join(", ", cols.ToArray())) : "Tableau de données";
+            }
+            else if ((c is TextBox || c is ComboBox || c is ListBox || c is DateTimePicker || c is NumericUpDown) &&
+                     string.IsNullOrEmpty(c.AccessibleName))
+            {
+                string inferred = InferSiblingLabel(c);
+                if (!string.IsNullOrEmpty(inferred)) c.AccessibleName = inferred;
+                else if (!string.IsNullOrEmpty(c.Name)) c.AccessibleName = c.Name;
+                else if (c is ComboBox) c.AccessibleName = "Sélection";
+                else if (c is ListBox) c.AccessibleName = "Liste d'éléments";
+                else if (c is DateTimePicker) c.AccessibleName = "Date";
+                else if (c is NumericUpDown) c.AccessibleName = "Valeur numérique";
+                else c.AccessibleName = "Champ de saisie";
             }
             foreach (Control ch in c.Controls) SyncAccessibleIds(ch);
         }
@@ -1009,6 +1073,8 @@ namespace Etabli
 
             if (innerTarget != null)
             {
+                if (string.IsNullOrEmpty(innerTarget.AccessibleName) && !string.IsNullOrEmpty(label))
+                    innerTarget.AccessibleName = label.TrimEnd(':', ' ');
                 FieldErrorState st = new FieldErrorState();
                 st.Box = box;
                 st.ErrorLabel = err;
@@ -1075,6 +1141,8 @@ namespace Etabli
 
             if (control != null)
             {
+                if (string.IsNullOrEmpty(control.AccessibleName) && !string.IsNullOrEmpty(label))
+                    control.AccessibleName = label.TrimEnd(':', ' ');
                 FieldErrorState st = new FieldErrorState();
                 st.Box = box;
                 st.ErrorLabel = err;
@@ -1252,6 +1320,16 @@ namespace Etabli
 
         protected override bool ShowWithoutActivation { get { return true; } }
 
+        internal void SnapOpaque()
+        {
+            MainForm.DisposeTimer(ref _timer);
+            MainForm.DisposeTimer(ref _t2);
+            _op = 1.0;
+            _hold = 2;
+            Opacity = 1.0;
+            Invalidate();
+        }
+
         private static ToastKind KindFromColor(Color c)
         {
             if (c == Theme.Danger) return ToastKind.Danger;
@@ -1344,7 +1422,13 @@ namespace Etabli
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath p = Ui.RoundPath(new Rectangle(0, 0, Width - 1, Height - 1), 8))
+            int rad = Theme.Px(this, 8);
+            int padX = Theme.Px(this, 12);
+            int iconSz = Theme.Px(this, 18);
+            int txtX = Theme.Px(this, 38);
+            int txtRight = Theme.Px(this, 62);
+            int closeW = Theme.Px(this, 22);
+            using (GraphicsPath p = Ui.RoundPath(new Rectangle(0, 0, Width - 1, Height - 1), rad))
             using (SolidBrush bg = new SolidBrush(Color.FromArgb(15, 23, 42)))
             using (Pen pen = new Pen(_color, 2f))
             {
@@ -1353,16 +1437,16 @@ namespace Etabli
             }
 
             // Icône GDI+ par sévérité
-            Rectangle ir = new Rectangle(12, Height / 2 - 9, 18, 18);
+            Rectangle ir = new Rectangle(padX, (Height - iconSz) / 2, iconSz, iconSz);
             using (SolidBrush br = new SolidBrush(_color)) g.FillEllipse(br, ir);
             string glyph = _kind == ToastKind.Danger ? "!" : (_kind == ToastKind.Warn ? "!" : (_kind == ToastKind.Info ? "i" : "✓"));
             TextRenderer.DrawText(g, glyph, Theme.SmallBoldFont, ir, Color.FromArgb(15, 23, 42),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
-            TextRenderer.DrawText(g, _message, Theme.BodyFont, new Rectangle(38, 4, Width - 62, Height - 8),
+            TextRenderer.DrawText(g, _message, Theme.BodyFont, new Rectangle(txtX, 4, Width - txtRight, Height - 8),
                 Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
-            TextRenderer.DrawText(g, "×", Theme.SmallBoldFont, new Rectangle(Width - 26, 0, 20, Height),
+            TextRenderer.DrawText(g, "×", Theme.SmallBoldFont, new Rectangle(Width - closeW - 4, 0, closeW, Height),
                 Color.FromArgb(148, 163, 184), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 

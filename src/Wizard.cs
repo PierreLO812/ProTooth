@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Connexion (compteur d'echecs, delai progressif), deverrouillage par
 // phrase de recuperation, assistant de premier lancement (fiche labo,
 // mot de passe maitre avec jauge, phrase de recuperation 12 mots
@@ -273,7 +273,7 @@ namespace Etabli
         public WizardStepper()
         {
             Name = "wiz.stepper";
-            Height = 46;
+            Height = 52;
             BackColor = Theme.Panel;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
@@ -292,15 +292,17 @@ namespace Etabli
             base.OnPaint(e);
             Graphics g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             int n = StepLabels.Length;
-            int padX = Math.Max(24, Width / 14);
+            float sc = Math.Max(1.0f, Height / 52.0f);
+            int r = Math.Max(8, (int)Math.Round(10 * sc));
+            int padX = Math.Max((int)Math.Round(48 * sc), Width / 13);
             int availW = Math.Max(120, Width - padX * 2);
             int stepW = availW / Math.Max(1, n - 1);
-            int circleY = 16;
-            int r = 10;
+            int circleY = Math.Max(r + 4, (int)Math.Round(15 * sc));
 
-            using (Pen baseLine = new Pen(Theme.Border, 2f))
-            using (Pen doneLine = new Pen(Theme.Ok, 2f))
+            using (Pen baseLine = new Pen(Theme.Border, 2f * sc))
+            using (Pen doneLine = new Pen(Theme.Ok, 2f * sc))
             {
                 for (int i = 0; i < n - 1; i++)
                 {
@@ -320,14 +322,22 @@ namespace Etabli
                 Color border = done ? Theme.Ok : (active ? Theme.Primary : Theme.Border);
                 Color numFg = (done || active) ? Color.White : Theme.Muted;
                 using (SolidBrush br = new SolidBrush(fill)) g.FillEllipse(br, cr);
-                using (Pen pn = new Pen(border, 1.5f)) g.DrawEllipse(pn, cr);
+                using (Pen pn = new Pen(border, 1.5f * sc)) g.DrawEllipse(pn, cr);
                 string num = done ? "✓" : (i + 1).ToString();
                 TextRenderer.DrawText(g, num, Theme.SmallBoldFont, cr, numFg,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
-                Rectangle lr = new Rectangle(cx - 42, circleY + r + 2, 84, 16);
+                Font lblFont = active ? Theme.SmallBoldFont : Theme.SmallFont;
+                Size lblSz = TextRenderer.MeasureText(StepLabels[i], lblFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
+                int lblW = Math.Max((int)Math.Round(84 * sc), lblSz.Width + (int)Math.Round(12 * sc));
+                int lx = cx - lblW / 2;
+                if (lx < 2) lx = 2;
+                if (lx + lblW > Width - 2) lx = Math.Max(2, Width - 2 - lblW);
+                int lblTop = circleY + r + Math.Max(2, (int)Math.Round(3 * sc));
+                int lblH = Math.Max(lblSz.Height + 2, Height - lblTop - 2);
+                Rectangle lr = new Rectangle(lx, lblTop, lblW, lblH);
                 Color lblFg = active ? Theme.PrimaryText : (done ? Theme.Text : Theme.Muted);
-                TextRenderer.DrawText(g, StepLabels[i], active ? Theme.SmallBoldFont : Theme.SmallFont, lr, lblFg,
+                TextRenderer.DrawText(g, StepLabels[i], lblFont, lr, lblFg,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.SingleLine);
             }
 
@@ -344,6 +354,7 @@ namespace Etabli
     public class FirstRunWizard : TvForm
     {
         private int _step = 0;
+        private float _formScale = 1.0f;
         private Panel _body;
         private Label _stepTitle;
         private WizardStepper _stepper;
@@ -369,6 +380,22 @@ namespace Etabli
 
         public bool Done;
 
+        protected override void ScaleControl(SizeF factor, BoundsSpecified specified)
+        {
+            base.ScaleControl(factor, specified);
+            if (factor.Height > 0.05f && Math.Abs(factor.Height - 1.0f) >= 0.01f)
+                _formScale *= factor.Height;
+        }
+
+        private void ScaleNewBodyIfNeeded()
+        {
+            if (_body == null || Math.Abs(_formScale - 1.0f) < 0.01f) return;
+            _body.SuspendLayout();
+            foreach (Control ch in _body.Controls)
+                ch.Scale(new SizeF(_formScale, _formScale));
+            _body.ResumeLayout(true);
+        }
+
         public FirstRunWizard()
         {
             Text = "Premier lancement - " + AppInfo.ProductName;
@@ -383,7 +410,7 @@ namespace Etabli
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (e.KeyCode == Keys.Enter) { NextStep(); e.Handled = true; e.SuppressKeyPress = true; }
-                else if (e.KeyCode == Keys.Escape && _step > 0) { _step--; ShowStep(); e.Handled = true; }
+                else if (e.KeyCode == Keys.Escape && _step > 0) { _step--; ShowStep(); ScaleNewBodyIfNeeded(); e.Handled = true; }
             };
 
             Label brand = new Label();
@@ -423,7 +450,7 @@ namespace Etabli
             _next.Click += delegate { NextStep(); };
             _back = FlatButton.SecondaryBtn("Précédent");
             _back.Name = "wiz.back";
-            _back.Click += delegate { _step--; ShowStep(); };
+            _back.Click += delegate { _step--; ShowStep(); ScaleNewBodyIfNeeded(); };
             FlatButton quit = FlatButton.DangerBtn("Quitter");
             quit.Name = "wiz.quit";
             quit.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
@@ -473,7 +500,8 @@ namespace Etabli
                     "Licence AGPL-3.0 — logiciel local, hors ligne : aucune donnée ne quitte votre poste.\r\n\r\n" +
                     "Choisissez le dossier des données chiffrées (poste local ou dossier réseau). Ce dossier peut être créé.";
                 intro.AutoSize = false;
-                intro.Height = 96;
+                intro.Height = 114;
+                intro.Padding = new Padding(0, 0, 0, Theme.S2);
                 intro.Font = Theme.BodyFont;
                 intro.ForeColor = Theme.Muted;
 
@@ -569,7 +597,8 @@ namespace Etabli
                     "Ils permettent de rouvrir les données si la clé de ce poste est perdue.\r\n" +
                     "Ils ne seront plus jamais affichés par le logiciel.";
                 warn.AutoSize = false;
-                warn.Height = 68;
+                warn.Height = 78;
+                warn.Padding = new Padding(0, 0, 0, Theme.S2);
                 warn.Font = Theme.BodyFont;
                 warn.ForeColor = Theme.Danger;
 
@@ -764,6 +793,7 @@ namespace Etabli
             }
             _step++;
             ShowStep();
+            ScaleNewBodyIfNeeded();
         }
 
         private void Finish()

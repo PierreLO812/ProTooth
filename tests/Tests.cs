@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // tests/Tests.cs — suite d'acceptation autonome (spec §10) : mini-framework
 // d'assertions sans dependance externe, code de sortie non nul en cas
 // d'echec, ligne finale "N assertions, 0 échec".
@@ -17,6 +17,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
@@ -131,6 +132,23 @@ namespace Etabli.Tests
 
         private static string _pwHash;
 
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
+        private static void EnablePerMonitorV2Dpi()
+        {
+            try
+            {
+                if (SetProcessDpiAwarenessContext((IntPtr)(-4))) return;
+            }
+            catch { }
+            try { SetProcessDPIAware(); }
+            catch { }
+        }
+
         // --------------------------------------------------------------
         // Point d'entree
         // --------------------------------------------------------------
@@ -141,6 +159,16 @@ namespace Etabli.Tests
             {
                 string a = args[ai];
                 if (a == "--gen-vector") return GenVectorDoc();
+                if (a == "--shots-150-real" && ai + 1 < args.Length)
+                {
+                    EnablePerMonitorV2Dpi();
+                    return RunShots150Real(args[ai + 1]);
+                }
+                if (a.StartsWith("--shots-150-real:", StringComparison.Ordinal))
+                {
+                    EnablePerMonitorV2Dpi();
+                    return RunShots150Real(a.Substring(17));
+                }
                 if (a == "--shots" && ai + 1 < args.Length) return RunShots(args[ai + 1]);
                 if (a.StartsWith("--shots:", StringComparison.Ordinal)) return RunShots(a.Substring(8));
                 if (a.StartsWith("--only:", StringComparison.Ordinal)) _only = a.Substring(7);

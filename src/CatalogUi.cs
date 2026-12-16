@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Page Catalogue (M4) : produits, tarifs par client, paliers de remise,
 // kits (matériaux + modèles d'étapes) et modèles d'étapes. Les prix sont
 // des listes locales saisies par le laboratoire (aucun prix "officiel").

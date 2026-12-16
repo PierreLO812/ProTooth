@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Statistiques (M15) : travaux par mois et statut, chiffre d'affaires par
 // mois (factures émises, avoirs déduits), top cabinets, délai moyen
 // réception→livraison, charge à venir. Un graphique à barres simple en

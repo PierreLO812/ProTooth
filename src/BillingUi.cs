@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Facturation (M11) : facture mensuelle par cabinet (brouillon puis émission
 // immuable), avoirs liés, règlements imputés et contre-passés, relances,
 // exports comptables CSV / FEC / ZIP. Le logiciel n'envoie rien : les PDF

@@ -1,4 +1,4 @@
-// Licence hors-ligne : fichier signe RSA (SHA-256), essai de 14 jours,
+﻿// Licence hors-ligne : fichier signe RSA (SHA-256), essai de 14 jours,
 // delai de courtoisie de 15 jours après expiration, puis mode lecture
 // seule -- jamais de verrouillage des données, l'export reste possible.
 using System;

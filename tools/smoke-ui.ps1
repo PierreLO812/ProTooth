@@ -357,8 +357,36 @@ function Set-UiaChecked {
 
 function Close-UiaWindow {
     param([System.Windows.Automation.AutomationElement]$Window)
-    $pat = $Window.GetCurrentPattern($WP)
-    $pat.Close()
+    $target = $Window
+    try {
+        $hwnd = [IntPtr]$Window.Current.NativeWindowHandle
+        if ($hwnd -ne [IntPtr]::Zero) {
+            $target = $AE::FromHandle($hwnd)
+        }
+    } catch {}
+    $lastErr = $null
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        try {
+            $pat = $target.GetCurrentPattern($WP)
+            $pat.Close()
+            return
+        } catch {
+            $lastErr = $_
+            Start-Sleep -Milliseconds 300
+            try {
+                $hwnd = [IntPtr]$Window.Current.NativeWindowHandle
+                if ($hwnd -ne [IntPtr]::Zero) { $target = $AE::FromHandle($hwnd) }
+            } catch {}
+        }
+    }
+    $openWins = @()
+    try {
+        $pidVal = $Window.Current.ProcessId
+        $pidCond = New-Object $Cond($AE::ProcessIdProperty, $pidVal)
+        $wins = $AE::RootElement.FindAll($TS::Children, $pidCond)
+        foreach ($w in $wins) { $openWins += ("'" + $w.Current.Name + "'") }
+    } catch {}
+    throw ("Close-UiaWindow echec (fenetres ouvertes: " + ($openWins -join ", ") + ") : " + $lastErr.Exception.Message)
 }
 
 function Test-GridContainsText {
@@ -439,10 +467,12 @@ try {
     Invoke-UiaButton -Root $wiz -Id "wiz.next"
     Check-FocusStable "assistant-etape-1"
 
-    # Etape 2 : laboratoire
+    # Etape 2 : laboratoire (avec adresse et code postal complets, N4)
     Set-UiaValue -Root $wiz -Id "wiz.rs" -Value "Laboratoire Fumee UIA"
     Set-UiaValue -Root $wiz -Id "wiz.forme" -Value "SARL"
     Set-UiaValue -Root $wiz -Id "wiz.siret" -Value "12345678900011"
+    Set-UiaValue -Root $wiz -Id "wiz.adresse" -Value "12 rue Bellecour"
+    Set-UiaValue -Root $wiz -Id "wiz.cp" -Value "69002"
     Set-UiaValue -Root $wiz -Id "wiz.ville" -Value "Lyon"
     Invoke-UiaButton -Root $wiz -Id "wiz.next"
     Check-FocusStable "assistant-etape-2"
@@ -456,7 +486,7 @@ try {
     Invoke-UiaButton -Root $wiz -Id "wiz.next"
     Check-FocusStable "assistant-etape-3"
 
-    # Etape 4 : phrase de recuperation (lecture sans presse-papiers, case cochee)
+    # Etape 4 : phrase de recuperation (case cochee)
     $phraseRaw = Get-UiaValue -Root $wiz -Id "wiz.phrase"
     $words = ($phraseRaw -replace '\s+', ' ').Trim().Split(' ')
     if ($words.Length -ne 12) {
@@ -502,7 +532,7 @@ try {
     Check-FocusStable "connexion-1"
     Write-Host "[OK] Connexion gerant reussie"
 
-    # ---------------- Phase 3 : Parcours des 12 pages ----------------
+    # ---------------- Phase 3 : Parcours des 12 pages (barre laterale) ----------------
     $mainWin = Wait-TopWindow -ProcessId $proc1.Id -MustContainId "nav.today" -TimeoutSec 30
     $mainHwnd = [IntPtr]$mainWin.Current.NativeWindowHandle
     $mainDpi = 0
@@ -510,18 +540,18 @@ try {
     Write-Host ("DPI MainForm (GetDpiForWindow) : {0} ({1} %)" -f $mainDpi, [Math]::Round($mainDpi * 100.0 / 96.0))
 
     $pages = @(
-        @{ Key = "today";     Grid = "today.grid" },
-        @{ Key = "works";     Grid = "work.grid" },
-        @{ Key = "prod";      Grid = "" },
-        @{ Key = "recep";     Grid = "" },
-        @{ Key = "clients";   Grid = "clients.grid" },
-        @{ Key = "catalog";   Grid = "catalog.grid" },
-        @{ Key = "materials"; Grid = "materials.grid" },
-        @{ Key = "delivery";  Grid = "delivery.grid" },
-        @{ Key = "billing";   Grid = "bill.grid" },
-        @{ Key = "stats";     Grid = "" },
-        @{ Key = "exchange";  Grid = "" },
-        @{ Key = "settings";  Grid = "" }
+        @{ Key = "today";     Grid = "today.grid";    Alt = "" },
+        @{ Key = "works";     Grid = "work.grid";     Alt = "work.empty" },
+        @{ Key = "prod";      Grid = "";              Alt = "" },
+        @{ Key = "recep";     Grid = "";              Alt = "" },
+        @{ Key = "clients";   Grid = "clients.grid";  Alt = "" },
+        @{ Key = "catalog";   Grid = "catalog.grid";  Alt = "" },
+        @{ Key = "materials"; Grid = "materials.grid"; Alt = "" },
+        @{ Key = "delivery";  Grid = "delivery.grid"; Alt = "" },
+        @{ Key = "billing";   Grid = "bill.grid";     Alt = "" },
+        @{ Key = "stats";     Grid = "";              Alt = "" },
+        @{ Key = "exchange";  Grid = "";              Alt = "" },
+        @{ Key = "settings";  Grid = "";              Alt = "" }
     )
 
     foreach ($p in $pages) {
@@ -533,17 +563,56 @@ try {
             throw "Page '$k' BoundingRectangle trop petit : ${r}"
         }
         if ($p.Grid -ne "") {
-            $gEl = Wait-ChildById -Root $mainWin -AutomationId $p.Grid -TimeoutSec 10
+            $gEl = $null
+            if ($p.Alt -ne "") {
+                $deadlineG = (Get-Date).AddSeconds(10)
+                while ((Get-Date) -lt $deadlineG) {
+                    $gEl = Find-ChildByIdOnce -Root $mainWin -Id $p.Grid
+                    if ($null -ne $gEl) { break }
+                    $gEl = Find-ChildByIdOnce -Root $mainWin -Id $p.Alt
+                    if ($null -ne $gEl) { break }
+                    Start-Sleep -Milliseconds 120
+                }
+                if ($null -eq $gEl) { throw "Timeout (10s) en attente de '$($p.Grid)' ou '$($p.Alt)'." }
+            } else {
+                $gEl = Wait-ChildById -Root $mainWin -AutomationId $p.Grid -TimeoutSec 10
+            }
             $gr = $gEl.Current.BoundingRectangle
             if ($gr.Width -le 60 -or $gr.Height -le 60) {
-                throw "Grille '$($p.Grid)' sur page '$k' trop petite : ${gr}"
+                throw "Controle '$($gEl.Current.Name)' sur page '$k' trop petit : ${gr}"
             }
         }
         Check-FocusStable ("page-" + $k)
     }
-    Write-Host "[OK] 12 pages parcourues et verifiees (root > 100 px, grilles > 60 px)"
+    Write-Host "[OK] 12 pages parcourues et verifiees (barre laterale + root > 100 px)"
 
-    # ---------------- Phase 4 : Creation d'un client et d'un travail ----------------
+    # ---------------- Phase 4 : Palette Ctrl+K & bascule de theme ----------------
+    Invoke-UiaButton -Root $mainWin -Id "header.search"
+    $palDlg1 = Wait-DialogInProcess -ProcessId $proc1.Id -ParentWindow $mainWin -MustContainId "palette.input" -TimeoutSec 10
+    Set-UiaValue -Root $palDlg1 -Id "palette.input" -Value "Basculer"
+    Start-Sleep -Milliseconds 150
+    Invoke-UiaButton -Root $palDlg1 -Id "palette.ok"
+    Start-Sleep -Milliseconds 250
+    Check-FocusStable "palette-theme-sombre"
+
+    Invoke-UiaButton -Root $mainWin -Id "header.search"
+    $palDlg2 = Wait-DialogInProcess -ProcessId $proc1.Id -ParentWindow $mainWin -MustContainId "palette.input" -TimeoutSec 10
+    Set-UiaValue -Root $palDlg2 -Id "palette.input" -Value "Basculer"
+    Start-Sleep -Milliseconds 150
+    Invoke-UiaButton -Root $palDlg2 -Id "palette.ok"
+    Start-Sleep -Milliseconds 250
+    Check-FocusStable "palette-theme-clair"
+
+    Invoke-UiaButton -Root $mainWin -Id "header.search"
+    $palDlg3 = Wait-DialogInProcess -ProcessId $proc1.Id -ParentWindow $mainWin -MustContainId "palette.input" -TimeoutSec 10
+    Set-UiaValue -Root $palDlg3 -Id "palette.input" -Value "Travaux"
+    $null = Wait-ChildById -Root $palDlg3 -AutomationId "palette.list" -TimeoutSec 5
+    Invoke-UiaButton -Root $palDlg3 -Id "palette.cancel"
+    Start-Sleep -Milliseconds 150
+    Check-FocusStable "palette-fermeture"
+    Write-Host "[OK] Palette Ctrl+K (recherche + bascule theme sombre/clair + fermeture) verifiee"
+
+    # ---------------- Phase 5 : Creation d'un client et d'un travail ----------------
     Invoke-UiaButton -Root $mainWin -Id "nav.clients"
     $null = Wait-ChildById -Root $mainWin -AutomationId "clients.new"
     Invoke-UiaButton -Root $mainWin -Id "clients.new"
@@ -562,11 +631,12 @@ try {
     Set-UiaValue -Root $qeDlg -Id "qe.input" -Value "durand @fumee 36 zir A2 liv=+5j"
     Start-Sleep -Milliseconds 250
     Invoke-UiaButton -Root $qeDlg -Id "qe.ok"
+    $null = Wait-ChildById -Root $mainWin -AutomationId "work.grid" -TimeoutSec 10
     Check-FocusStable "creation-travail-qe"
     Write-Host "[OK] Travail cree via saisie rapide (QuickEntryDialog)"
 
     # Fermer proprement par WindowPattern.Close()
-    Start-Sleep -Milliseconds 400
+    Start-Sleep -Milliseconds 300
     Close-UiaWindow -Window $mainWin
     if (-not $proc1.WaitForExit(15000)) {
         throw "Le processus 1 ne s'est pas termine dans les 15s apres WindowPattern.Close()."
@@ -576,7 +646,7 @@ try {
     }
     Write-Host "[OK] Fermeture propre session 1 (exit 0)"
 
-    # ---------------- Phase 5 : Relance et verification de la persistance ----------------
+    # ---------------- Phase 6 : Relance et verification de la persistance ----------------
     $proc2 = Start-EtabliMinimized -RootDir $tempRoot
     $login2 = Wait-TopWindow -ProcessId $proc2.Id -MustContainId "login.pass" -TimeoutSec 30
     Set-UiaValue -Root $login2 -Id "login.pass" -Value "Etabli-Smoke-2026!"

@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Poste d'atelier (mode --atelier) : fenetre plein ecran minimaliste.
 // Scanner/taper un numero de travail, choisir l'operateur (PIN 4
 // chiffres), Démarrer / Pause / Terminer / Problème. N'ecrit jamais dans
@@ -60,9 +60,10 @@ namespace Etabli
 
             Panel card = new Panel();
             card.Dock = DockStyle.Fill;
-            card.Padding = new Padding(28, 24, 28, 24);
+            card.Padding = new Padding(28, 20, 28, 20);
             card.BackColor = Color.FromArgb(30, 41, 59);
-            card.Height = 420;
+            card.AutoSize = true;
+            card.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             wrap.Controls.Add(card, 1, 1);
 
             Label title = new Label();
@@ -70,7 +71,7 @@ namespace Etabli
             title.Font = Theme.FontOf(16f, FontStyle.Bold);
             title.ForeColor = Color.White;
             title.AutoSize = false;
-            title.Height = 44;
+            title.Height = 40;
             title.TextAlign = ContentAlignment.MiddleCenter;
 
             Label info = new Label();
@@ -79,7 +80,7 @@ namespace Etabli
             info.Font = Theme.BodyFont;
             info.ForeColor = Color.FromArgb(148, 163, 184);
             info.AutoSize = false;
-            info.Height = 52;
+            info.Height = 48;
             info.TextAlign = ContentAlignment.MiddleCenter;
 
             Label pl = new Label();
@@ -87,11 +88,12 @@ namespace Etabli
             pl.Font = Theme.BodyFont;
             pl.ForeColor = Color.FromArgb(203, 213, 225);
             pl.AutoSize = false;
-            pl.Height = 28;
-            pl.Padding = new Padding(0, 8, 0, 0);
+            pl.Height = 26;
+            pl.Padding = new Padding(0, 6, 0, 0);
 
             TextBox pass = new TextBox();
             pass.Name = "atelier.pass";
+            pass.AccessibleName = "Phrase de protection";
             pass.Height = 34;
             pass.Font = Theme.FontOf(12f, FontStyle.Regular);
             pass.UseSystemPasswordChar = true;
@@ -102,8 +104,8 @@ namespace Etabli
             fl.Font = Theme.BodyFont;
             fl.ForeColor = Color.FromArgb(203, 213, 225);
             fl.AutoSize = false;
-            fl.Height = 32;
-            fl.Padding = new Padding(0, 12, 0, 0);
+            fl.Height = 28;
+            fl.Padding = new Padding(0, 8, 0, 0);
 
             TableLayoutPanel fileRow = new TableLayoutPanel();
             fileRow.ColumnCount = 2;
@@ -111,12 +113,13 @@ namespace Etabli
             fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             fileRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            fileRow.Height = 38;
+            fileRow.Height = 36;
             fileRow.Margin = new Padding(0);
             fileRow.Padding = new Padding(0);
 
             TextBox file = new TextBox();
             file.Name = "atelier.file";
+            file.AccessibleName = "Fichier de jumelage";
             file.Dock = DockStyle.Fill;
             file.Font = Theme.FontOf(11f, FontStyle.Regular);
             file.ReadOnly = true;

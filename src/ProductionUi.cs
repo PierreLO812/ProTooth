@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Page Production (M5) : vue Kanban des travaux par statut, file de
 // l'opérateur connecté (démarrer / terminer), affectation, sous-traitance,
 // contrôle qualité, génération des tâches d'un travail, retards
@@ -128,6 +128,7 @@ namespace Etabli
                 list.ForeColor = Theme.Text;
                 list.Font = Theme.SmallFont;
                 list.IntegralHeight = false;
+                list.AccessibleName = "Kanban : " + KanbanLabels[i];
                 list.DoubleClick += KanbanDoubleClick;
                 _kanbanLists[i] = list;
                 _kanbanTitles[i] = head;
@@ -161,11 +162,13 @@ namespace Etabli
             p.Margin = new Padding(0);
 
             Label caption = Cap("Ma file d'opérateur", true);
-            caption.Dock = DockStyle.Top;
-            caption.Margin = new Padding(2, 0, 0, 4);
+            caption.Dock = DockStyle.Fill;
+            caption.Margin = new Padding(0, 0, 0, 4);
+            caption.Padding = new Padding(2, 0, 0, 0);
             p.Controls.Add(caption, 0, 0);
 
             _queueGrid = Grid();
+            _queueGrid.AccessibleName = "Ma file d'opérateur";
             _queueGrid.Columns.Add("c1", "Travail");
             _queueGrid.Columns.Add("c2", "Étape");
             _queueGrid.Columns.Add("c3", "Poste");
@@ -207,6 +210,7 @@ namespace Etabli
             _operateurCombo = Ui.Combo();
             _operateurCombo.Width = 190;
             _operateurCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            _operateurCombo.AccessibleName = "Opérateur à affecter";
             _btnAssign = FlatButton.SecondaryBtn("Affecter");
             _btnAssign.Height = 28;
             _btnAssign.Click += AssignClick;
@@ -219,8 +223,10 @@ namespace Etabli
             Label lblS = FlowLabel("Sous-traiter :");
             _stNom = Ui.Input();
             _stNom.Width = 150;
+            _stNom.AccessibleName = "Nom du sous-traitant";
             _stPays = Ui.Input();
             _stPays.Width = 90;
+            _stPays.AccessibleName = "Pays du sous-traitant";
             Label lblP = FlowLabel("pays :");
             _btnSub = FlatButton.SecondaryBtn("Confier");
             _btnSub.Height = 28;
@@ -237,6 +243,7 @@ namespace Etabli
             _workCombo = Ui.Combo();
             _workCombo.Width = 250;
             _workCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            _workCombo.AccessibleName = "Travail pour génération des tâches";
             _btnGen = FlatButton.SecondaryBtn("Générer");
             _btnGen.Height = 28;
             _btnGen.Click += GenerateClick;
@@ -252,6 +259,7 @@ namespace Etabli
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             return p;
         }
 
@@ -264,11 +272,13 @@ namespace Etabli
             p.Margin = new Padding(10, 0, 0, 0);
 
             Label captionLate = Cap("Retards prévisionnels", true);
-            captionLate.Dock = DockStyle.Top;
-            captionLate.Margin = new Padding(2, 0, 0, 4);
+            captionLate.Dock = DockStyle.Fill;
+            captionLate.Margin = new Padding(0, 0, 0, 4);
+            captionLate.Padding = new Padding(2, 0, 0, 0);
             p.Controls.Add(captionLate, 0, 0);
 
             _lateGrid = Grid();
+            _lateGrid.AccessibleName = "Retards prévisionnels";
             _lateGrid.Columns.Add("c1", "Travail");
             _lateGrid.Columns.Add("c2", "Cabinet");
             _lateGrid.Columns.Add("c3", "Livraison promise");
@@ -281,11 +291,13 @@ namespace Etabli
             p.Controls.Add(GridCard(_lateGrid), 0, 1);
 
             Label captionLoad = Cap("Charge des opérateurs (capacité 8 h/jour)", true);
-            captionLoad.Dock = DockStyle.Top;
-            captionLoad.Margin = new Padding(2, 6, 0, 4);
+            captionLoad.Dock = DockStyle.Fill;
+            captionLoad.Margin = new Padding(0, 6, 0, 4);
+            captionLoad.Padding = new Padding(2, 0, 0, 0);
             p.Controls.Add(captionLoad, 0, 2);
 
             _loadGrid = Grid();
+            _loadGrid.AccessibleName = "Charge des opérateurs";
             _loadGrid.Columns.Add("c1", "Opérateur");
             _loadGrid.Columns.Add("c2", "Charge");
             _loadGrid.Columns.Add("c3", "État");
@@ -294,6 +306,7 @@ namespace Etabli
             _loadGrid.Columns["c3"].FillWeight = 24;
             p.Controls.Add(GridCard(_loadGrid), 0, 3);
 
+            p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             p.RowStyles.Add(new RowStyle(SizeType.Percent, 45f));
             p.RowStyles.Add(new RowStyle(SizeType.AutoSize));

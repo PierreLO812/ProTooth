@@ -1,4 +1,4 @@
-// Exploitation : verrou mono-ecrivain pour dossier réseau (NAS),
+﻿// Exploitation : verrou mono-ecrivain pour dossier réseau (NAS),
 // journal de plantage sans données patient, envoi au support.
 using System;
 using System.Diagnostics;

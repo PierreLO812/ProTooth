@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Livraisons et tournées (M10) : bons de livraison regroupant les travaux
 // prêts d'un même cabinet, modes tournée/transporteur/remise, passage à
 // livré (dossier MDR vérifié, forçage gérant motivé), feuille de route.

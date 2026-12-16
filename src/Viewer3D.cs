@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Visionneuse 3D : maillages STL / PLY / OBJ, orbite/zoom/pan, fil de fer,
 // mesure de distance, decimation d'affichage a 60 000 triangles, comparatif
 // de deux versions cote a cote, capture PNG. Reprise de Viewer3D.cs de

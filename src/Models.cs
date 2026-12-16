@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Modele de donnees persistees. Regles :
 //  - champs publics (compatibles FastJsonWriter / JavaScriptSerializer) ;
 //  - identifiants persistes 100% ASCII, sans accent ni espace ;

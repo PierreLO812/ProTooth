@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Parametres : laboratoire, utilisateurs, sauvegardes, licence, journal
 // d'audit, RGPD, archives, import de reprise, a propos.
 using System;
@@ -65,7 +65,7 @@ namespace Etabli
 
             FlowLayoutPanel saveBar = new FlowLayoutPanel();
             saveBar.Dock = DockStyle.Bottom;
-            saveBar.Height = 50;
+            saveBar.Height = 52;
             saveBar.Padding = new Padding(12, 8, 12, 8);
             saveBar.FlowDirection = FlowDirection.RightToLeft;
             saveBar.BackColor = Theme.Bg;

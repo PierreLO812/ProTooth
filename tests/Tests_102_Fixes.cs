@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Tests de non-régression v1.0.2 — Partie A (T81 à T98 : correctifs N1..N10, U13, m10, T67).
 using System;
 using System.Collections.Generic;
@@ -440,24 +440,28 @@ namespace Etabli.Tests
                     }
                 }
             }
-            // Aussi Travaux ("En retard") et Parametres a 150%
-            using (WorkListPage wp = new WorkListPage())
-            using (SettingsPage sp = new SettingsPage())
+            // Aussi Travaux ("En retard") et Parametres a 100 / 125 / 150 / 200 %
+            foreach (float sc in new float[] { 1.0f, 1.25f, 1.5f, 2.0f })
             {
-                ApplyTestScale(wp, 1.5f);
-                ApplyTestScale(sp, 1.5f);
-                List<CheckBox> all = new List<CheckBox>();
-                CollectControls(wp, all);
-                CollectControls(sp, all);
-                Check(all.Count > 0, "T87 CheckBox trouvees sur Travaux/Parametres");
-                foreach (CheckBox cb in all)
+                using (WorkListPage wp = new WorkListPage())
+                using (SettingsPage sp = new SettingsPage())
                 {
-                    int lineH = TextRenderer.MeasureText("Mg", cb.Font).Height;
-                    Size textSz = TextRenderer.MeasureText(cb.Text, cb.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
-                    Check(cb.Height <= lineH * 2 + 12,
-                        "T87 (150%) " + cb.Text + " hauteur=" + cb.Height + " <= " + (lineH * 2 + 12));
-                    Check(cb.Width >= textSz.Width + 20,
-                        "T87 (150%) " + cb.Text + " non tronquee (w=" + cb.Width + ", txt=" + textSz.Width + ")");
+                    ApplyTestScale(wp, sc);
+                    ApplyTestScale(sp, sc);
+                    List<CheckBox> all = new List<CheckBox>();
+                    CollectControls(wp, all);
+                    CollectControls(sp, all);
+                    Check(all.Count > 0, "T87 CheckBox trouvees sur Travaux/Parametres @" + (int)(sc * 100));
+                    foreach (CheckBox cb in all)
+                    {
+                        int lineH = TextRenderer.MeasureText("Mg", cb.Font).Height;
+                        Size textSz = TextRenderer.MeasureText(cb.Text, cb.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
+                        int maxH = (int)Math.Ceiling(lineH * 2.0) + 12;
+                        Check(cb.Height <= maxH,
+                            "T87 (" + (int)(sc * 100) + "%) " + cb.Text + " hauteur=" + cb.Height + " <= " + maxH);
+                        Check(cb.Width >= textSz.Width + (int)(18 * sc),
+                            "T87 (" + (int)(sc * 100) + "%) " + cb.Text + " non tronquee (w=" + cb.Width + ", txt=" + textSz.Width + ")");
+                    }
                 }
             }
         }
@@ -481,15 +485,19 @@ namespace Etabli.Tests
                 showStep.Invoke(wiz, null);
                 Bitmap bmp = capMi.Invoke(null, new object[] { wiz }) as Bitmap;
                 Check(bmp != null && bmp.Width > 200 && bmp.Height > 200, "T88 capture reelle assistant etape 2 produite");
+                Check(LayoutAudit.LastCapturedDpi >= 96, "T88 GetDpiForWindow retourne un DPI valide (" + LayoutAudit.LastCapturedDpi + ")");
                 if (bmp != null)
                 {
                     using (bmp)
                     {
-                        int borderRows = 0;
-                        for (int y = bmp.Height / 4; y < (bmp.Height * 3) / 4; y++)
+                        int surfaceRows = 0;
+                        int themeBorderRows = 0;
+                        for (int y = bmp.Height / 5; y < (bmp.Height * 4) / 5; y++)
                         {
                             int nonBgRun = 0;
                             int maxRun = 0;
+                            int bdrRun = 0;
+                            int maxBdrRun = 0;
                             for (int x = 30; x < bmp.Width - 30; x++)
                             {
                                 Color px = bmp.GetPixel(x, y);
@@ -498,10 +506,25 @@ namespace Etabli.Tests
                                 int db = Math.Abs(px.B - Theme.Bg.B);
                                 if (dr + dg + db > 18) { nonBgRun++; if (nonBgRun > maxRun) maxRun = nonBgRun; }
                                 else nonBgRun = 0;
+
+                                int br = Math.Abs(px.R - Theme.Border.R);
+                                int bg = Math.Abs(px.G - Theme.Border.G);
+                                int bb = Math.Abs(px.B - Theme.Border.B);
+                                int fr = Math.Abs(px.R - Theme.BorderFocus.R);
+                                int fg = Math.Abs(px.G - Theme.BorderFocus.G);
+                                int fb = Math.Abs(px.B - Theme.BorderFocus.B);
+                                if ((br + bg + bb <= 28) || (fr + fg + fb <= 28))
+                                {
+                                    bdrRun++;
+                                    if (bdrRun > maxBdrRun) maxBdrRun = bdrRun;
+                                }
+                                else bdrRun = 0;
                             }
-                            if (maxRun >= 80) borderRows++;
+                            if (maxRun >= 80) surfaceRows++;
+                            if (maxBdrRun >= 60) themeBorderRows++;
                         }
-                        Check(borderRows >= 8, "T88 bordures/surfaces de champs visibles dans capture etape 2 (" + borderRows + " lignes)");
+                        Check(surfaceRows >= 8, "T88 surfaces de champs visibles dans capture etape 2 (" + surfaceRows + " lignes)");
+                        Check(themeBorderRows >= 6, "T88 lignes horizontales couleur Theme.Border visibles dans capture etape 2 (" + themeBorderRows + " lignes)");
                     }
                 }
             }

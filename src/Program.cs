@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Point d'entree : mutex mono-instance, mode atelier (--atelier),
 // assistant de premier lancement, deverrouillage du coffre (DPAPI ou
 // phrase de recuperation), chargement du conteneur, licence, connexion,

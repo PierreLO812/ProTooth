@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Aides UI communes aux pages : grille moderne (34 px, zébrage, survol,
 // sans quadrillage vertical, pastilles de statut avec texte, montants EUR à droite).
 using System;

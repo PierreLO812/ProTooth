@@ -1,4 +1,4 @@
-// Établi v1.0.1 — Parcours graphique en processus sans focus (§6.1) :
+﻿// Établi v1.0.1 — Parcours graphique en processus sans focus (§6.1) :
 // T77 : Assistant 6 étapes -> Connexion -> 12 onglets MainForm (LayoutAudit + grilles > 60 px)
 // T78 : Bout en bout UI/Store (client, produit, matériau/lot, travail, MDR, BL, facture, avoir, sauvegarde, restauration B5, FEC)
 // T79 : Aller-retour .dentpack signé entre deux profils indépendants (deux Boot.RootDir) + anti-rejeu M11

@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Échange signé avec les cabinets (M14) : identité RSA-2048 (.dentkey),
 // export du paquet de conformité et des statuts (.dentpack, scellé si la
 // clé du cabinet est connue), import avec confiance TOFU (empreinte

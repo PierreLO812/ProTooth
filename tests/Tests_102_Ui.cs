@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Tests de non-régression v1.0.2 — Partie B (T99 à T110 : refonte UI/UX §5 et §6.3).
 using System;
 using System.Collections.Generic;
@@ -573,7 +573,7 @@ namespace Etabli.Tests
                         Check(groups != null && groups.Length >= 4,
                             "T106 palette groupee (Pages, Actions, Travaux, Clients)");
                     }
-                    // Verification raccourcis Ctrl+1..9 dans MainForm
+                    // Verification raccourcis docs/raccourcis.md dans MainForm
                     MethodInfo navKeyMi = typeof(MainForm).GetMethod("HandleShortcutForTest",
                         BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
                     PropertyInfo curKeyProp = typeof(MainForm).GetProperty("CurrentPageKey",
@@ -581,20 +581,111 @@ namespace Etabli.Tests
                     Check(navKeyMi != null, "T106 MainForm.HandleShortcutForTest existe pour Ctrl+1..9");
                     if (navKeyMi != null && curKeyProp != null)
                     {
-                        navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.D2 });
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.D2 }), "T106 Ctrl+2 repond");
                         CheckEq("works", curKeyProp.GetValue(mf, null), "T106 Ctrl+2 navigue vers Travaux");
-                        navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.D1 });
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.M }), "T106 Ctrl+M repond");
+                        CheckEq("prod", curKeyProp.GetValue(mf, null), "T106 Ctrl+M navigue vers Production");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.L }), "T106 Ctrl+L repond");
+                        CheckEq("materials", curKeyProp.GetValue(mf, null), "T106 Ctrl+L navigue vers Materiaux");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.F }), "T106 Ctrl+F repond");
+                        CheckEq("works", curKeyProp.GetValue(mf, null), "T106 Ctrl+F navigue vers Travaux");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.Oemcomma }), "T106 Ctrl+, repond");
+                        CheckEq("settings", curKeyProp.GetValue(mf, null), "T106 Ctrl+, navigue vers Parametres");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.D1 }), "T106 Ctrl+1 repond");
                         CheckEq("today", curKeyProp.GetValue(mf, null), "T106 Ctrl+1 navigue vers Aujourd'hui");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.Tab }), "T106 Ctrl+Tab repond");
+                        CheckEq("works", curKeyProp.GetValue(mf, null), "T106 Ctrl+Tab passe a la page suivante");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.Shift | Keys.Tab }), "T106 Ctrl+Maj+Tab repond");
+                        CheckEq("today", curKeyProp.GetValue(mf, null), "T106 Ctrl+Maj+Tab revient a Aujourd'hui");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.F5 }), "T106 F5 repond");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.F11 }), "T106 F11 active plein ecran");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.F11 }), "T106 F11 restaure fenetre");
+                        // Ctrl+W & Ctrl+Maj+T sur un onglet travail
+                        Travail tw = Store.Data.Travaux[0];
+                        mf.OpenWorkTab(tw);
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.W }), "T106 Ctrl+W ferme onglet travail");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Control | Keys.Shift | Keys.T }), "T106 Ctrl+Maj+T rouvre onglet travail");
+                        CheckEq(true, navKeyMi.Invoke(mf, new object[] { Keys.Escape }), "T106 Echap ferme onglet travail actif");
+                    }
+
+                    // Verification AccessibleName et ordre de tabulation sur les 12 pages
+                    string[] allPages = new string[]
+                    {
+                        "today", "works", "prod", "recep", "clients", "catalog",
+                        "materials", "delivery", "billing", "stats", "exchange", "settings"
+                    };
+                    CheckInteractiveAccessibility(mf, "T106 MainForm.shell");
+                    foreach (string pk in allPages)
+                    {
+                        mf.NavTo(pk);
+                        LayoutAudit.ForceLayout(mf);
+                        Control page = FindNamed<Control>(mf, "page." + pk);
+                        Check(page != null, "T106 page." + pk + " trouvee");
+                        if (page != null)
+                        {
+                            CheckInteractiveAccessibility(page, "T106 page." + pk);
+                            CheckVisualTabOrder(page, "T106 page." + pk);
+                        }
                     }
                 }
             }
 
-            // AccessibleName sur tous les controles interactifs de LoginForm et des pages
+            // AccessibleName et ordre TabIndex sur LoginForm
             using (LoginForm lf = new LoginForm(false))
             {
                 LayoutAudit.PrepareForm(lf, false);
                 CheckInteractiveAccessibility(lf, "T106 LoginForm");
+                CheckVisualTabOrder(lf, "T106 LoginForm");
             }
+
+            // AccessibleName et ordre TabIndex sur les 6 etapes de FirstRunWizard
+            string wizTmp = Path.Combine(_root, "wiz-acc-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            Directory.CreateDirectory(wizTmp);
+            string prevRoot = Boot.RootDir;
+            string prevData = Boot.DataFolder;
+            string prevStore = Store.DataDir;
+            try
+            {
+                Boot.RootDir = wizTmp;
+                Boot.DataFolder = wizTmp;
+                Store.DataDir = wizTmp;
+                using (FirstRunWizard wiz = new FirstRunWizard())
+                {
+                    LayoutAudit.PrepareForm(wiz, false);
+                    FieldInfo stepF = typeof(FirstRunWizard).GetField("_step", BindingFlags.Instance | BindingFlags.NonPublic);
+                    MethodInfo showStep = typeof(FirstRunWizard).GetMethod("ShowStep", BindingFlags.Instance | BindingFlags.NonPublic);
+                    FieldInfo phraseF = typeof(FirstRunWizard).GetField("_passphrase", BindingFlags.Instance | BindingFlags.NonPublic);
+                    FieldInfo phraseBoxF = typeof(FirstRunWizard).GetField("_phrase", BindingFlags.Instance | BindingFlags.NonPublic);
+                    if (phraseF != null && string.IsNullOrEmpty((string)phraseF.GetValue(wiz)))
+                    {
+                        string demoPhrase = "arbre beton calme dense email fibre galet herbe image jauge lacet marin";
+                        phraseF.SetValue(wiz, demoPhrase);
+                        TextBox pb = phraseBoxF != null ? phraseBoxF.GetValue(wiz) as TextBox : null;
+                        if (pb != null) pb.Text = demoPhrase;
+                    }
+                    for (int st = 0; st < 6; st++)
+                    {
+                        if (stepF != null) stepF.SetValue(wiz, st);
+                        if (showStep != null) showStep.Invoke(wiz, null);
+                        LayoutAudit.ForceLayout(wiz);
+                        CheckInteractiveAccessibility(wiz, "T106 Wizard-step" + (st + 1));
+                        CheckVisualTabOrder(wiz, "T106 Wizard-step" + (st + 1));
+                    }
+                }
+            }
+            finally
+            {
+                Boot.RootDir = prevRoot;
+                Boot.DataFolder = prevData;
+                Store.DataDir = prevStore;
+            }
+        }
+
+        private static bool IsInteractiveControl(Control c)
+        {
+            return (c is Button || c is TextBox || c is ComboBox || c is CheckBox ||
+                    c is RadioButton || c is DataGridView || c is DateTimePicker ||
+                    c is NumericUpDown || c is ListBox);
         }
 
         private static void CheckInteractiveAccessibility(Control root, string ctx)
@@ -606,7 +697,7 @@ namespace Etabli.Tests
             foreach (Control c in ctrls)
             {
                 if (!c.Visible || !c.Enabled) continue;
-                if (c is Button || c is TextBox || c is ComboBox || c is CheckBox || c is DataGridView)
+                if (IsInteractiveControl(c))
                 {
                     if (string.IsNullOrEmpty(c.AccessibleName))
                     {
@@ -616,6 +707,53 @@ namespace Etabli.Tests
                 }
             }
             CheckEq(0, missing, ctx + " tous les controles interactifs ont AccessibleName (" + firstMissing + ")");
+        }
+
+        private static void CheckVisualTabOrder(Control root, string ctx)
+        {
+            List<Control> containers = new List<Control>();
+            containers.Add(root);
+            CollectControls(root, containers);
+            int inversions = 0;
+            string firstInv = "";
+            foreach (Control parent in containers)
+            {
+                if (!parent.Visible || parent is DataGridView || parent is DateTimePicker || parent is NumericUpDown) continue;
+                List<Control> tabChildren = new List<Control>();
+                foreach (Control ch in parent.Controls)
+                {
+                    if (!ch.Visible || !ch.Enabled) continue;
+                    // Ignorer les boutons alignes a droite dans les barres de dialogue/navigation (Retour a gauche, Suivant/OK a droite)
+                    if (ch.TabStop || IsInteractiveControl(ch))
+                        tabChildren.Add(ch);
+                }
+                if (tabChildren.Count < 2) continue;
+                // Trier par ordre de tabulation effectif WinForms : TabIndex croissant, puis index dans Controls
+                tabChildren.Sort(delegate(Control a, Control b)
+                {
+                    int c = a.TabIndex.CompareTo(b.TabIndex);
+                    if (c != 0) return c;
+                    return parent.Controls.IndexOf(a).CompareTo(parent.Controls.IndexOf(b));
+                });
+                for (int i = 1; i < tabChildren.Count; i++)
+                {
+                    Control prev = tabChildren[i - 1];
+                    Control cur = tabChildren[i];
+                    // Verifier uniquement entre champs empiles ou freres directement interactifs
+                    if (!IsInteractiveControl(prev) && !IsInteractiveControl(cur)) continue;
+                    bool sameBand = Math.Abs(cur.Top - prev.Top) <= 10;
+                    if (cur.Top + 10 < prev.Top || (sameBand && cur.Left + 8 < prev.Left))
+                    {
+                        // Exception connue : barre de boutons bas de dialogue (bouton primaire / Suivant a droite, Annuler/Retour a gauche)
+                        bool bothBottomButtons = (prev is Button && cur is Button) && Math.Abs(prev.Top - cur.Top) <= 10;
+                        if (bothBottomButtons) continue;
+                        inversions++;
+                        if (firstInv.Length == 0)
+                            firstInv = prev.Name + "(" + prev.Left + "," + prev.Top + ") -> " + cur.Name + "(" + cur.Left + "," + cur.Top + ")";
+                    }
+                }
+            }
+            CheckEq(0, inversions, ctx + " ordre TabIndex = ordre visuel (" + firstInv + ")");
         }
 
         // --------------------------------------------------------------
@@ -754,7 +892,8 @@ namespace Etabli.Tests
                 Check(iss.Any(s => s.Contains("[contrast-aa]")), "T108 negatif detecte [contrast-aa]");
             }
 
-            // 2) Audit multi-DPI 100 / 125 / 150 / 200 % sur MainForm et LoginForm
+            // 2) Audit multi-DPI 100 / 125 / 150 / 200 % sur tous les ecrans (§5.5)
+            //    (100% couvert par T74 et 150% couvert par T75 ; ici 125% et 200% complets)
             StdSetup();
             foreach (float sc in new float[] { 1.0f, 1.25f, 1.5f, 2.0f })
             {
@@ -765,6 +904,8 @@ namespace Etabli.Tests
                     CheckEq(0, iss.Count, "T108 LoginForm propre a " + (int)(sc * 100) + "% (" + (iss.Count > 0 ? iss[0] : "OK") + ")");
                 }
             }
+            AuditAllScreens(1.25f, null, "T108-125");
+            AuditAllScreens(2.0f, null, "T108-200");
         }
 
         // --------------------------------------------------------------
@@ -783,19 +924,22 @@ namespace Etabli.Tests
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
 
-                IntPtr proc = Process.GetCurrentProcess().Handle;
-                uint gdiBefore = GetGuiResources(proc, 0);
-                for (int i = 0; i < 200; i++)
+                using (Process cur = Process.GetCurrentProcess())
                 {
-                    mf.NavTo(keys[i % keys.Length]);
+                    IntPtr proc = cur.Handle;
+                    uint gdiBefore = GetGuiResources(proc, 0);
+                    for (int i = 0; i < 200; i++)
+                    {
+                        mf.NavTo(keys[i % keys.Length]);
+                    }
+                    Application.DoEvents();
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    uint gdiAfter = GetGuiResources(proc, 0);
+                    long delta = (long)gdiAfter - (long)gdiBefore;
+                    Console.WriteLine("  T109 handles GDI : avant=" + gdiBefore + ", apres=" + gdiAfter + " (delta=" + delta + ")");
+                    Check(delta <= 30, "T109 aucune fuite GDI apres 200 changements de page (delta=" + delta + ")");
                 }
-                Application.DoEvents();
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                uint gdiAfter = GetGuiResources(proc, 0);
-                long delta = (long)gdiAfter - (long)gdiBefore;
-                Console.WriteLine("  T109 handles GDI : avant=" + gdiBefore + ", apres=" + gdiAfter + " (delta=" + delta + ")");
-                Check(delta <= 30, "T109 aucune fuite GDI apres 200 changements de page (delta=" + delta + ")");
             }
             CheckEq(0, MainForm.LiveTimerCount, "T109 aucun minuteur vivant apres fermeture MainForm");
         }

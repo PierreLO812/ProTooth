@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Coque principale moderne : barre latérale sombre avec icônes vectorielles GDI+
 // (repliable), en-tête unifié avec recherche globale (Ctrl+K), onglets de travaux
 // détachables, barre d'état 1 ligne, raccourcis Ctrl+1..9, palette et verrouillage.
@@ -664,6 +664,7 @@ namespace Etabli
                     if (wt.Id == _activeWorkId && wt.Form != null)
                     {
                         wt.Form.RefreshAll();
+                        TvForm.SyncAccessibleIds(wt.Form);
                         return;
                     }
                 }
@@ -678,6 +679,7 @@ namespace Etabli
                         null, page, null);
                 }
                 catch { }
+                TvForm.SyncAccessibleIds(page);
             }
         }
 
@@ -838,7 +840,8 @@ namespace Etabli
 
         public void ShowQuickEntry(string prefill)
         {
-            QuickEntryDialog.Run(this, prefill, delegate(Travail t) { OpenWorkTab(t); RefreshActive(); });
+            QuickEntryDialog.Run(this, prefill, delegate(Travail t) { OpenWorkTab(t); });
+            RefreshActive();
         }
 
         public void ShowPalette()

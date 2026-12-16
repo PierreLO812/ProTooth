@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Design system centralisé : palettes clair/sombre WCAG AA, typographie,
 // échelle d'espacements 4px, rayons, ombres, DPI et préférence locale poste.
 using System;

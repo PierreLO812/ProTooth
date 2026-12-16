@@ -1,16 +1,18 @@
-// Crypto : chiffrement au repos, gestion de cle, mots de passe.
+﻿// Crypto : chiffrement au repos, gestion de cle, mots de passe.
 // AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC), PBKDF2-HMAC-SHA256 (310 000 iterations),
 // DPAPI (CurrentUser) pour la cle maitresse + phrase de recuperation admin.
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace Etabli
 {
     // ------------------------------------------------------------------
-    // PBKDF2-HMAC-SHA256 implemente manuellement (Rfc2898DeriveBytes de
-    // .NET 4 ne propose que SHA-1). Format de stockage : pbkdf2s$310000$salt$hash.
+    // PBKDF2-HMAC-SHA256 accelere via CNG (bcrypt.dll) avec repli gere
+    // (Rfc2898DeriveBytes de .NET 4 ne propose que SHA-1).
+    // Format de stockage : pbkdf2s$310000$salt$hash.
     // Les anciens hashs "pbkdf2$..." (SHA-1) restent verifies et sont
     // re-haches au login suivant.
     // ------------------------------------------------------------------
@@ -20,12 +22,89 @@ namespace Etabli
         public const int SaltLen = 16;
         public const int HashLen = 32;
 
+        private const uint BcryptAlgHandleHmacFlag = 0x00000008u;
+        private static volatile bool _bcryptUnavailable;
+
+        [DllImport("bcrypt.dll", CharSet = CharSet.Unicode)]
+        private static extern int BCryptOpenAlgorithmProvider(
+            out IntPtr phAlgorithm, string pszAlgId, string pszImplementation, uint dwFlags);
+
+        [DllImport("bcrypt.dll")]
+        private static extern int BCryptCloseAlgorithmProvider(IntPtr hAlgorithm, uint dwFlags);
+
+        [DllImport("bcrypt.dll")]
+        private static extern int BCryptDeriveKeyPBKDF2(
+            IntPtr hPrf,
+            byte[] pbPassword, int cbPassword,
+            byte[] pbSalt, int cbSalt,
+            ulong cIterations,
+            byte[] pbDerivedKey, int cbDerivedKey,
+            uint dwFlags);
+
         public static byte[] Derive(string password, byte[] salt, int iterations, int dkLen)
         {
             if (string.IsNullOrEmpty(password)) throw new ArgumentException("Mot de passe vide.");
             if (salt == null || salt.Length == 0) throw new ArgumentException("Sel vide.");
             if (iterations < 1) throw new ArgumentException("Iterations invalides.");
-            using (HMACSHA256 hmac = new HMACSHA256(Encoding.UTF8.GetBytes(password)))
+            if (dkLen < 0) throw new ArgumentException("Longueur invalide.");
+            if (dkLen == 0) return new byte[0];
+            byte[] pwd = Encoding.UTF8.GetBytes(password);
+            try
+            {
+                byte[] native = TryDeriveBcrypt(pwd, salt, iterations, dkLen);
+                if (native != null) return native;
+                return DeriveManaged(pwd, salt, iterations, dkLen);
+            }
+            finally
+            {
+                Array.Clear(pwd, 0, pwd.Length);
+            }
+        }
+
+        private static byte[] TryDeriveBcrypt(byte[] pwd, byte[] salt, int iterations, int dkLen)
+        {
+            if (_bcryptUnavailable) return null;
+            IntPtr hAlg = IntPtr.Zero;
+            try
+            {
+                int status = BCryptOpenAlgorithmProvider(out hAlg, "SHA256", null, BcryptAlgHandleHmacFlag);
+                if (status != 0 || hAlg == IntPtr.Zero)
+                {
+                    _bcryptUnavailable = true;
+                    return null;
+                }
+                byte[] output = new byte[dkLen];
+                status = BCryptDeriveKeyPBKDF2(
+                    hAlg,
+                    pwd, pwd.Length,
+                    salt, salt.Length,
+                    (ulong)iterations,
+                    output, output.Length,
+                    0u);
+                if (status != 0)
+                {
+                    Array.Clear(output, 0, output.Length);
+                    return null;
+                }
+                return output;
+            }
+            catch
+            {
+                _bcryptUnavailable = true;
+                return null;
+            }
+            finally
+            {
+                if (hAlg != IntPtr.Zero)
+                {
+                    try { BCryptCloseAlgorithmProvider(hAlg, 0u); } catch { }
+                }
+            }
+        }
+
+        private static byte[] DeriveManaged(byte[] pwd, byte[] salt, int iterations, int dkLen)
+        {
+            using (HMACSHA256 hmac = new HMACSHA256(pwd))
             {
                 int hLen = hmac.HashSize / 8;
                 int blocks = (dkLen + hLen - 1) / hLen;

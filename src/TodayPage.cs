@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Page Aujourd'hui : tableau de bord calcule (aucune donnee inventee) :
 // livraisons du jour et du lendemain, retards, essayages, travaux sans
 // tache, lots, stock, BL non factures, factures en retard, sauvegarde,
@@ -223,7 +223,7 @@ namespace Etabli
                 ? "Sauvegarde du jour : OK"
                 : "Sauvegarde du jour : à faire";
             s.Items.Add(backup);
-            s.Items.Add("Licence : " + LicenseState.StatusText());
+            s.Items.Add("Licence — " + LicenseState.StatusText());
             s.Items.Add(NasLock.IsWriter ? "Verrou : poste écrivain" : "Verrou : lecture seule (autre poste)");
             if (Store.UiAlerts != null)
             {
@@ -297,6 +297,7 @@ namespace Etabli
                 list.ForeColor = Theme.Text;
                 list.Font = Theme.SmallFont;
                 list.IntegralHeight = false;
+                list.AccessibleName = s.Title;
                 foreach (string item in s.Items) list.Items.Add(item);
                 if (s.Works.Count > 0)
                 {

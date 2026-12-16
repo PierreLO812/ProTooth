@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Page Clients (M2 / M4) : cabinets dentaires, praticiens prescripteurs,
 // patients (identifiés par un code unique, jamais de données de sécurité
 // sociale) et historique des travaux. Toute écriture passe par le Store

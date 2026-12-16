@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Page Matériaux (M7 + M9) : matériaux et lots, réception (saisie ou scan
 // GS1), mouvements de stock justifiés, FEFO, alertes de péremption et de
 // seuil, rappel de lot avec export CSV ; onglet MDR — aide à la conformité :

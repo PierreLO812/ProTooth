@@ -1,4 +1,4 @@
-// Établi — AGPL-3.0
+﻿// Établi — AGPL-3.0
 // Fichiers : boite de reception des scans (dossier surveille) et panneau
 // des pieces jointes d'un travail (imports chiffres, versionnes, exports
 // CAO en clair avertis, visionneuse 3D).
