@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // tests/Tests.cs — suite d'acceptation autonome (spec §10) : mini-framework
 // d'assertions sans dependance externe, code de sortie non nul en cas
 // d'echec, ligne finale "N assertions, 0 échec".
@@ -221,6 +221,9 @@ namespace Etabli.Tests
             LicenseState.Current = null;
             LicenseState.DaysLeft = LicenseState.TrialDays;
             LicenseState.ClockInconsistent = false;
+            LicenseState.ClockAhead = false;
+            LicenseState.ClockAheadMessage = "";
+            LicenseState.SharedClockWarning = "";
             LicenseState.Anchors = LicenseState.CreateLocalAnchorsForTest();
             Store.WritesBlocked = false;
             Store.WritesBlockedReason = "";
@@ -1213,6 +1216,7 @@ namespace Etabli.Tests
         {
             string repo = FindRepo();
             // 1.0.1 : §1.3 / m11 — liste etendue, insensible a la casse et aux accents
+            // 1.0.2 : §1.4 / N9 — ajout "cle privee de signature", "private key", chemins C:\Users\<nom>, PNG
             string[] needles = new string[]
             {
                 "keygen",
@@ -1221,12 +1225,13 @@ namespace Etabli.Tests
                 "fabrication de clé",
                 "production de licence",
                 "outil de licence",
-                "clé privée de licence"
+                "clé privée de licence",
+                "clé privée de signature"
             };
             List<string> files = new List<string>();
             files.AddRange(Directory.GetFiles(Path.Combine(repo, "src"), "*.cs"));
             if (Directory.Exists(Path.Combine(repo, "docs")))
-                files.AddRange(Directory.GetFiles(Path.Combine(repo, "docs"), "*.md"));
+                files.AddRange(Directory.GetFiles(Path.Combine(repo, "docs"), "*.md", SearchOption.AllDirectories));
             if (Directory.Exists(Path.Combine(repo, "installer")))
                 files.AddRange(Directory.GetFiles(Path.Combine(repo, "installer"), "*"));
             if (Directory.Exists(Path.Combine(repo, "tools")))
@@ -1235,24 +1240,94 @@ namespace Etabli.Tests
             if (File.Exists(readme)) files.Add(readme);
             string changelog = Path.Combine(repo, "CHANGELOG.md");
             if (File.Exists(changelog)) files.Add(changelog);
+
             int scanned = 0;
             foreach (string file in files)
             {
                 string fn = Path.GetFileName(file);
-                if (fn.StartsWith("PROMPT_", StringComparison.OrdinalIgnoreCase)) continue;
+                if (fn.StartsWith("PROMPT_", StringComparison.OrdinalIgnoreCase) ||
+                    fn.StartsWith("REVIEW_", StringComparison.OrdinalIgnoreCase)) continue;
                 string ext = Path.GetExtension(file).ToLowerInvariant();
                 if (ext == ".png" || ext == ".ico" || ext == ".exe" || ext == ".zip" || ext == ".bin") continue;
                 scanned++;
-                string normText = Store.Normalize(File.ReadAllText(file));
+                string raw = File.ReadAllText(file);
+                string normText = Store.Normalize(raw);
                 foreach (string needle in needles)
                 {
                     string normNeedle = Store.Normalize(needle);
                     Check(!normText.Contains(normNeedle),
                         "T13 " + fn + " contient une mention interdite (" + needle + ")");
                 }
+                // "private key" (hors identifiants .dentpack autorises)
+                if (raw.IndexOf("private key", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    string stripped = System.Text.RegularExpressions.Regex.Replace(raw,
+                        @"ExchangeIdentity|PrivateKeyCipher|IdentityPrivateKey|dentpack|dentkey", "",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    Check(stripped.IndexOf("private key", StringComparison.OrdinalIgnoreCase) < 0,
+                        "T13 " + fn + " contient 'private key' hors echange dentpack");
+                }
+                // Chemins personnels C:\Users\<nom>
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                    raw, @"C:\\Users\\([A-Za-z0-9._-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                {
+                    string u = m.Groups[1].Value;
+                    if (!string.Equals(u, "Public", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(u, "utilisateur", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(u, "nom", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Check(false, "T13 " + fn + " contient un chemin personnel : " + m.Value);
+                    }
+                }
+            }
+            // Scan des metadonnees texte des PNG dans docs/qa-screens
+            string screensDir = Path.Combine(repo, "docs", "qa-screens");
+            int pngScanned = 0;
+            if (Directory.Exists(screensDir))
+            {
+                foreach (string png in Directory.GetFiles(screensDir, "*.png", SearchOption.AllDirectories))
+                {
+                    pngScanned++;
+                    string meta = ReadPngTextChunks(png);
+                    if (meta.Length > 0)
+                    {
+                        string normMeta = Store.Normalize(meta);
+                        foreach (string needle in needles)
+                            Check(!normMeta.Contains(Store.Normalize(needle)),
+                                "T13 PNG " + Path.GetFileName(png) + " contient mention interdite (" + needle + ")");
+                        Check(meta.IndexOf("C:\\Users\\", StringComparison.OrdinalIgnoreCase) < 0,
+                            "T13 PNG " + Path.GetFileName(png) + " contient chemin personnel dans metadonnees");
+                    }
+                }
             }
             Check(scanned >= 52, "T13 toutes les sources scannees (" + scanned + " fichiers)");
-            Console.WriteLine("  T13 : " + scanned + " fichiers scannes (mentions interdites : aucune).");
+            Console.WriteLine("  T13 : " + scanned + " fichiers et " + pngScanned + " PNG scannes.");
+        }
+
+        private static string ReadPngTextChunks(string path)
+        {
+            byte[] data = File.ReadAllBytes(path);
+            if (data.Length < 8) return "";
+            StringBuilder sb = new StringBuilder();
+            int pos = 8;
+            while (pos + 12 <= data.Length)
+            {
+                int len = (data[pos] << 24) | (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3];
+                if (len < 0 || pos + 12 + len > data.Length) break;
+                string type = Encoding.ASCII.GetString(data, pos + 4, 4);
+                if (type == "tEXt" || type == "iTXt")
+                {
+                    sb.Append(Encoding.UTF8.GetString(data, pos + 8, len)).Append('\n');
+                }
+                else if (type == "zTXt")
+                {
+                    int nul = Array.IndexOf(data, (byte)0, pos + 8, len);
+                    if (nul > pos + 8) sb.Append(Encoding.ASCII.GetString(data, pos + 8, nul - (pos + 8))).Append('\n');
+                }
+                if (type == "IEND") break;
+                pos += 12 + len;
+            }
+            return sb.ToString();
         }
 
         // ==============================================================
@@ -4562,6 +4637,24 @@ namespace Etabli.Tests
             Run("T78 Parcours bout en bout UI et Store", T78EndToEndUiWorkflow);
             Run("T79 Aller-retour dentpack deux profils", T79DentpackRoundTripTwoProfiles);
             Run("T80 Coherence version 1.0.1 et outils", T80ReleaseChecks);
+            Run("T81 N1 isolation horloge autre poste", T81N1Propagation);
+            Run("T82 N1 recuperation automatique horloge", T82N1AutoRecovery);
+            Run("T83 N1 sortie de secours phrase", T83N1EmergencyReset);
+            Run("T84 N1 anti-recul M5 conserve", T84N1AntiRollbackPreserved);
+            Run("T85 N2 arret propre minuteurs verrou", T85N2CleanShutdown);
+            Run("T86 N2 fermeture processus WM_CLOSE", T86N2ProcessCloseLoop);
+            Run("T87 N3 cases a cocher 100 a 200 pourcent", T87N3CheckBoxesDpi);
+            Run("T88 N3 captures reelles bordures champs", T88N3RealCaptureAndBorders);
+            Run("T89 N3 audit negatif case geante", T89N3NegativeAuditCheckBox);
+            Run("T90 N4 adresse labo obligatoire MDR", T90N4MdrLabAddress);
+            Run("T91 N5 changement mot de passe 4 cas", T91N5PasswordChange);
+            Run("T92 N6 station DPAPI par poste et migration", T92N6SharedRootStationDpapi);
+            Run("T93 N7 FEC chronologique meme jour", T93N7FecChronologicalOrder);
+            Run("T94 U13 avoir negatif dans PDF", T94U13CreditNoteNegativePdf);
+            Run("T95 m10 variables inutilisees", T95m10NoUnusedVariables);
+            Run("T96 N9 aucune mention interdite", T96N9NoPrivateKeyMentionOrPersonalPath);
+            Run("T97 N10 barre etat et aide Atelier", T97N10StatusBarAndAtelierLayout);
+            Run("T98 T67 verrou PID et heure demarrage", T98T67RobustProcessLock);
         }
     }
 }

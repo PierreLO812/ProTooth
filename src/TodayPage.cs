@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Page Aujourd'hui : tableau de bord calcule (aucune donnee inventee) :
 // livraisons du jour et du lendemain, retards, essayages, travaux sans
 // tache, lots, stock, BL non factures, factures en retard, sauvegarde,
@@ -184,6 +184,9 @@ namespace Etabli
             card.Margin = new Padding(4);
             card.Padding = new Padding(10, 8, 10, 8);
             int cardH = 54 + Math.Min(6, Math.Max(1, s.Items.Count)) * 22;
+            bool showResetBtn = s.Title == "État du poste" && LicenseState.ReadOnly &&
+                Store.CurrentUser != null && Store.CurrentUser.Role == "gerant";
+            if (showResetBtn) cardH += 36;
             card.Height = cardH;
             card.MinimumSize = new Size(0, cardH);
 
@@ -226,7 +229,31 @@ namespace Etabli
                 content = list;
             }
 
-            Ui.Stack(card, content, new Control[] { title }, null);
+            if (showResetBtn)
+            {
+                FlowLayoutPanel bottom = new FlowLayoutPanel();
+                bottom.FlowDirection = FlowDirection.LeftToRight;
+                bottom.Height = 34;
+                bottom.Padding = new Padding(0, 4, 0, 0);
+                bottom.BackColor = Theme.Panel;
+                FlatButton resetBtn = FlatButton.SecondaryBtn("Réinitialiser le suivi de dates…");
+                resetBtn.Name = "today.license.resetDates";
+                resetBtn.Click += delegate
+                {
+                    if (SettingsPage.PromptResetTrialTracking(this))
+                    {
+                        RefreshData();
+                        MainForm mf = FindForm() as MainForm;
+                        if (mf != null) mf.UpdateStatus();
+                    }
+                };
+                bottom.Controls.Add(resetBtn);
+                Ui.Stack(card, content, new Control[] { title }, new Control[] { bottom });
+            }
+            else
+            {
+                Ui.Stack(card, content, new Control[] { title }, null);
+            }
             return card;
         }
     }

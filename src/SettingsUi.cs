@@ -1,4 +1,4 @@
-﻿// Établi — AGPL-3.0
+// Établi — AGPL-3.0
 // Parametres : laboratoire, utilisateurs, sauvegardes, licence, journal
 // d'audit, RGPD, archives, import de reprise, a propos.
 using System;
@@ -503,11 +503,49 @@ namespace Etabli
             FlatButton buy = FlatButton.PrimaryBtn("Acheter une licence");
             buy.Visible = AppInfo.BuyUrl.Length > 0;
             buy.Click += delegate { Shell.Open(AppInfo.BuyUrl); };
+            FlatButton resetDates = FlatButton.SecondaryBtn("Réinitialiser le suivi de dates…");
+            resetDates.Name = "settings.license.resetDates";
+            resetDates.Visible = Store.CurrentUser != null && Store.CurrentUser.Role == "gerant";
+            resetDates.Click += delegate { PromptResetTrialTracking(); };
             bar.Controls.Add(install);
             bar.Controls.Add(fromFile);
             bar.Controls.Add(buy);
+            bar.Controls.Add(resetDates);
 
-            Ui.Form(body, status, price, installLbl, lic, bar);
+            if (!string.IsNullOrEmpty(LicenseState.SharedClockWarning))
+            {
+                Label warn = Ui.Muted(LicenseState.SharedClockWarning);
+                warn.ForeColor = Theme.Warn;
+                warn.AutoSize = true;
+                Ui.Form(body, status, warn, price, installLbl, lic, bar);
+            }
+            else
+            {
+                Ui.Form(body, status, price, installLbl, lic, bar);
+            }
+        }
+
+        private void PromptResetTrialTracking()
+        {
+            if (PromptResetTrialTracking(this)) RefreshData();
+        }
+
+        public static bool PromptResetTrialTracking(Control owner)
+        {
+            string phrase = WorkForm.PromptText(owner, "Réinitialiser le suivi de dates",
+                "Saisissez la phrase de récupération de 12 mots :");
+            if (string.IsNullOrEmpty(phrase)) return false;
+            try
+            {
+                LicenseState.ResetTrialTracking(phrase);
+                Ui.Notify("Suivi de dates réinitialisé.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Ui.Error(owner, ex.Message);
+                return false;
+            }
         }
 
         // ---------------- audit ----------------

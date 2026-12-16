@@ -1,4 +1,4 @@
-﻿// Crypto : chiffrement au repos, gestion de cle, mots de passe.
+// Crypto : chiffrement au repos, gestion de cle, mots de passe.
 // AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC), PBKDF2-HMAC-SHA256 (310 000 iterations),
 // DPAPI (CurrentUser) pour la cle maitresse + phrase de recuperation admin.
 using System;
@@ -565,6 +565,54 @@ namespace Etabli
                 // Enregistre la cle uniquement sur le disque local de ce poste (jamais key.etk).
                 WriteStationDpapi(dataDir, master, entropy);
                 return true;
+            }
+            catch { return false; }
+        }
+
+        // Verifie la phrase de recuperation contre key.etk sans modifier l'etat du coffre ni ecrire de fichier.
+        public static bool VerifyPassphrase(string dataDir, string passphrase)
+        {
+            string kp = KeyPathFor(dataDir);
+            string norm = NormalizePassphrase(passphrase);
+            if (!File.Exists(kp) || string.IsNullOrEmpty(norm)) return false;
+            try
+            {
+                byte[] passSalt;
+                int passIter;
+                byte[] passBlob;
+                byte[] checkBlob;
+                using (FileStream fs = new FileStream(kp, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (BinaryReader r = new BinaryReader(fs))
+                {
+                    byte[] magic = r.ReadBytes(5);
+                    if (magic.Length != 5 || magic[0] != 'E' || magic[1] != 'T' || magic[2] != 'K' || magic[3] != 'E' || magic[4] != 'Y') return false;
+                    byte ver = r.ReadByte();
+                    if (ver != 1) return false;
+                    r.ReadBytes(16); // entropy
+                    int dpapiLen = r.ReadInt32();
+                    if (dpapiLen < 0 || dpapiLen > 65536) return false;
+                    r.ReadBytes(dpapiLen);
+                    passSalt = r.ReadBytes(16);
+                    passIter = r.ReadInt32();
+                    int passBlobLen = r.ReadInt32();
+                    if (passBlobLen < 0 || passBlobLen > 65536) return false;
+                    passBlob = r.ReadBytes(passBlobLen);
+                    int checkBlobLen = r.ReadInt32();
+                    if (checkBlobLen < 0 || checkBlobLen > 65536) return false;
+                    checkBlob = r.ReadBytes(checkBlobLen);
+                    if (passBlob.Length != passBlobLen || checkBlob.Length != checkBlobLen) return false;
+                }
+                byte[] passKey = Pbkdf2.Derive(norm, passSalt, passIter, 32);
+                byte[] master = null;
+                try
+                {
+                    return AesBox.TryDecrypt(passKey, passBlob, out master) && MasterCheckOk(master, checkBlob);
+                }
+                finally
+                {
+                    Array.Clear(passKey, 0, passKey.Length);
+                    if (master != null) Array.Clear(master, 0, master.Length);
+                }
             }
             catch { return false; }
         }
