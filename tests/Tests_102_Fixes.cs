@@ -485,7 +485,12 @@ namespace Etabli.Tests
                 showStep.Invoke(wiz, null);
                 Bitmap bmp = capMi.Invoke(null, new object[] { wiz }) as Bitmap;
                 Check(bmp != null && bmp.Width > 200 && bmp.Height > 200, "T88 capture reelle assistant etape 2 produite");
-                Check(LayoutAudit.LastCapturedDpi >= 96, "T88 GetDpiForWindow retourne un DPI valide (" + LayoutAudit.LastCapturedDpi + ")");
+                Check(LayoutAudit.LastCapturedDpi == 96 || LayoutAudit.IsStrict150Dpi(LayoutAudit.LastCapturedDpi),
+                    "T88 GetDpiForWindow retourne un DPI valide pour la capture (" + LayoutAudit.LastCapturedDpi + ")");
+                // 1.0.3 : T88 devient strict sur le DPI 150 % reel (144 +-1 en enfant PerMonitorV2, echec a 96)
+                uint dpi150 = LayoutAudit.MeasureReal150DpiViaChild();
+                Check(LayoutAudit.IsStrict150Dpi(dpi150),
+                    "T88 controle 150 % reel exige 144 +-1 DPI (obtenu " + dpi150 + ")");
                 if (bmp != null)
                 {
                     using (bmp)

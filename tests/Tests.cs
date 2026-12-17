@@ -159,14 +159,22 @@ namespace Etabli.Tests
             {
                 string a = args[ai];
                 if (a == "--gen-vector") return GenVectorDoc();
+                if (a == "--probe-dpi-150")
+                {
+                    if (Environment.GetEnvironmentVariable("ETABLI_TEST_FORCE_96_DPI") != "1")
+                        EnablePerMonitorV2Dpi();
+                    return LayoutAudit.ProbeDpi150Child();
+                }
                 if (a == "--shots-150-real" && ai + 1 < args.Length)
                 {
-                    EnablePerMonitorV2Dpi();
+                    if (Environment.GetEnvironmentVariable("ETABLI_TEST_FORCE_96_DPI") != "1")
+                        EnablePerMonitorV2Dpi();
                     return RunShots150Real(args[ai + 1]);
                 }
                 if (a.StartsWith("--shots-150-real:", StringComparison.Ordinal))
                 {
-                    EnablePerMonitorV2Dpi();
+                    if (Environment.GetEnvironmentVariable("ETABLI_TEST_FORCE_96_DPI") != "1")
+                        EnablePerMonitorV2Dpi();
                     return RunShots150Real(a.Substring(17));
                 }
                 if (a == "--shots" && ai + 1 < args.Length) return RunShots(args[ai + 1]);

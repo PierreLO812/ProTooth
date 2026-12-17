@@ -163,7 +163,7 @@ namespace Etabli
             _side = new Panel();
             _side.Name = "main.sidebar";
             _side.Dock = DockStyle.Left;
-            _side.Width = _collapsed ? 58 : 196;
+            _side.Width = _collapsed ? 58 : 212;
             _side.BackColor = Theme.SidebarBg;
             _side.AutoScroll = true;
             _side.Padding = new Padding(0, 0, 0, Theme.S2);
@@ -228,7 +228,7 @@ namespace Etabli
         private void ToggleSidebar()
         {
             _collapsed = !_collapsed;
-            _side.Width = _collapsed ? 58 : 196;
+            _side.Width = _collapsed ? 58 : 212;
             _brandLabel.Visible = !_collapsed;
             _collapseBtn.Text = _collapsed ? "»" : "«";
             foreach (KeyValuePair<string, SidebarNavButton> kv in _navButtons)
@@ -1183,6 +1183,48 @@ namespace Etabli
             protected override void OnGotFocus(EventArgs e) { _focused = true; Invalidate(); base.OnGotFocus(e); }
             protected override void OnLostFocus(EventArgs e) { _focused = false; Invalidate(); base.OnLostFocus(e); }
 
+            private float ResolveScaleFactor()
+            {
+                float fScale = (Font != null && Font.Size > 0f) ? (Font.Size / 9.5f) : 1.0f;
+                float pxScale = Theme.Px(this, 100) / 100.0f;
+                float hScale = Height > 0 ? (Height / 38.0f) : 1.0f;
+                float s = Math.Max(1.0f, Math.Max(fScale, pxScale));
+                if (hScale > s) s = hScale;
+                return s;
+            }
+
+            public void ComputeLayoutMetrics(out int iconSize, out Rectangle textRect, out Rectangle hintRect, out Font hintFont)
+            {
+                float scale = ResolveScaleFactor();
+                float fontScale = (Font != null && Font.Size > 0f) ? (Font.Size / 9.5f) : 1.0f;
+                iconSize = Math.Max(16, (int)Math.Round(16.0f * scale));
+                hintFont = Math.Abs(fontScale - 1.0f) > 0.02f
+                    ? Theme.FontOf(8.5f * fontScale, FontStyle.Regular)
+                    : Theme.SmallFont;
+
+                int padLeft = (int)Math.Round(14.0f * scale);
+                int gapIcon = (int)Math.Round(8.0f * scale);
+                int padRight = (int)Math.Round(8.0f * scale);
+                int gapHint = (int)Math.Round(6.0f * scale);
+                int txtX = padLeft + iconSize + gapIcon;
+
+                if (string.IsNullOrEmpty(ShortcutHint) || _collapsed || Width < (int)Math.Round(150.0f * scale))
+                {
+                    hintRect = Rectangle.Empty;
+                    textRect = new Rectangle(txtX, 0, Math.Max(10, Width - txtX - padRight), Height);
+                    return;
+                }
+
+                Size hintNeed = TextRenderer.MeasureText(ShortcutHint, hintFont,
+                    new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                int hintW = hintNeed.Width + Math.Max(4, (int)Math.Round(4.0f * scale));
+                int hintX = Math.Max(txtX + gapHint + 10, Width - padRight - hintW);
+                hintRect = new Rectangle(hintX, 0, Math.Max(hintW, Width - padRight - hintX), Height);
+                int txtW = Math.Max(0, hintRect.Left - gapHint - txtX);
+                if (txtX + txtW > hintRect.Left) txtW = Math.Max(0, hintRect.Left - txtX);
+                textRect = new Rectangle(txtX, 0, txtW, Height);
+            }
+
             protected override void OnPaint(PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
@@ -1204,24 +1246,31 @@ namespace Etabli
                     }
                 }
 
-                // Icône vectorielle GDI+ (centrée dans x=14..30)
+                int iconSize;
+                Rectangle txtR;
+                Rectangle hintR;
+                Font hintFont;
+                ComputeLayoutMetrics(out iconSize, out txtR, out hintR, out hintFont);
+
+                // Icône vectorielle GDI+ mise à l'échelle
                 Color iconColor = _active ? Color.White : Theme.SidebarText;
-                int iy = Math.Max(4, (Height - 16) / 2);
-                UiIcons.Draw(g, NavKey, new Rectangle(14, iy, 16, 16), iconColor);
+                int padLeft = (int)Math.Round(14.0f * ResolveScaleFactor());
+                int iy = Math.Max(4, (Height - iconSize) / 2);
+                UiIcons.Draw(g, NavKey, new Rectangle(padLeft, iy, iconSize, iconSize), iconColor);
 
                 if (!_collapsed)
                 {
-                    Font f = _active ? Theme.BodyBoldFont : Theme.BodyFont;
-                    int rightReserve = string.IsNullOrEmpty(ShortcutHint) ? 8 : 50;
-                    Rectangle txtR = new Rectangle(38, 0, Math.Max(10, Width - 38 - rightReserve), Height);
+                    float fScale = (Font != null && Font.Size > 0f) ? (Font.Size / 9.5f) : 1.0f;
+                    Font f = Math.Abs(fScale - 1.0f) > 0.02f
+                        ? Theme.FontOf(9.5f * fScale, _active ? FontStyle.Bold : FontStyle.Regular)
+                        : (_active ? Theme.BodyBoldFont : Theme.BodyFont);
                     TextRenderer.DrawText(g, LabelText, f, txtR, _active ? Color.White : Theme.SidebarText,
                         TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
-                    if (!string.IsNullOrEmpty(ShortcutHint) && Width >= 150)
+                    if (!hintR.IsEmpty)
                     {
-                        Rectangle hintR = new Rectangle(Width - 48, 0, 40, Height);
-                        TextRenderer.DrawText(g, ShortcutHint, Theme.SmallFont, hintR, Theme.SidebarMuted,
-                            TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                        TextRenderer.DrawText(g, ShortcutHint, hintFont, hintR, Theme.SidebarMuted,
+                            TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPadding);
                     }
                 }
 

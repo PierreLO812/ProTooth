@@ -61,6 +61,66 @@ namespace Etabli.Tests
             return 96;
         }
 
+        public static bool IsStrict150Dpi(uint dpi)
+        {
+            return dpi >= 143 && dpi <= 145;
+        }
+
+        public static int ProbeDpi150Child()
+        {
+            uint dpi = 0;
+            using (NoActivateHostForm f = new NoActivateHostForm(false))
+            {
+                f.ClientSize = new Size(320, 200);
+                f.Location = new Point(0, 0);
+                ShowWindow(f.Handle, SW_SHOWNOACTIVATE);
+                Application.DoEvents();
+                dpi = GetWindowDpi(f);
+                ShowWindow(f.Handle, SW_HIDE);
+            }
+            Console.WriteLine("DPI=" + dpi);
+            return 0;
+        }
+
+        public static uint MeasureReal150DpiViaChild()
+        {
+            ProcessStartInfo psi = new ProcessStartInfo();
+            psi.FileName = Application.ExecutablePath;
+            psi.Arguments = "--probe-dpi-150";
+            psi.UseShellExecute = false;
+            psi.RedirectStandardOutput = true;
+            psi.CreateNoWindow = true;
+            using (Process p = Process.Start(psi))
+            {
+                string stdout = p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                foreach (string line in stdout.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (line.StartsWith("DPI=", StringComparison.Ordinal))
+                    {
+                        uint v;
+                        if (uint.TryParse(line.Substring(4).Trim(), out v)) return v;
+                    }
+                }
+            }
+            return 0;
+        }
+
+        public static uint MeasureProbeWindowDpi()
+        {
+            uint dpi = 0;
+            using (NoActivateHostForm f = new NoActivateHostForm(false))
+            {
+                f.ClientSize = new Size(320, 200);
+                f.Location = new Point(0, 0);
+                ShowWindow(f.Handle, SW_SHOWNOACTIVATE);
+                Application.DoEvents();
+                dpi = GetWindowDpi(f);
+                ShowWindow(f.Handle, SW_HIDE);
+            }
+            return dpi;
+        }
+
         private sealed class NoActivateHostForm : Form
         {
             private const int WM_GETMINMAXINFO = 0x0024;
@@ -739,11 +799,36 @@ namespace Etabli.Tests
                 // (d) troncature de texte sur boutons et labels fixes
                 if (c is Button && !string.IsNullOrEmpty(c.Text) && c.Width > 0)
                 {
-                    Size measured = TextRenderer.MeasureText(c.Text.Trim(), c.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
-                    int avail = c.Width - 6;
-                    if (measured.Width > avail)
+                    MethodInfo clm = c.GetType().GetMethod("ComputeLayoutMetrics", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    PropertyInfo shP = c.GetType().GetProperty("ShortcutHint", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    PropertyInfo colP = c.GetType().GetProperty("Collapsed", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    if (clm != null && shP != null)
                     {
-                        issues.Add(screenName + " [trunc-btn] bouton tronque : '" + c.Text + "' requis=" + measured.Width + "px dispo=" + avail + "px (width=" + c.Width + ")");
+                        string shVal = shP.GetValue(c, null) as string;
+                        bool isCol = colP != null && (bool)colP.GetValue(c, null);
+                        if (!isCol && !string.IsNullOrEmpty(shVal))
+                        {
+                            object[] margs = new object[] { 0, Rectangle.Empty, Rectangle.Empty, null };
+                            clm.Invoke(c, margs);
+                            Rectangle txtR = (Rectangle)margs[1];
+                            Rectangle hintR = (Rectangle)margs[2];
+                            Font hFont = (margs[3] as Font) ?? Theme.SmallFont;
+                            Size hNeed = TextRenderer.MeasureText(shVal, hFont, new Size(int.MaxValue, int.MaxValue),
+                                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                            if (hintR.Width < hNeed.Width + 2 || hintR.Left < txtR.Right)
+                            {
+                                issues.Add(screenName + " [trunc-shortcut] raccourci tronque : '" + shVal + "' hintW=" + hintR.Width + " requis=" + (hNeed.Width + 2));
+                            }
+                        }
+                    }
+                    else
+                    {
+                        Size measured = TextRenderer.MeasureText(c.Text.Trim(), c.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
+                        int avail = c.Width - 6;
+                        if (measured.Width > avail)
+                        {
+                            issues.Add(screenName + " [trunc-btn] bouton tronque : '" + c.Text + "' requis=" + measured.Width + "px dispo=" + avail + "px (width=" + c.Width + ")");
+                        }
                     }
                 }
                 else if (c is Label && !string.IsNullOrEmpty(c.Text) && c.Width > 0)
@@ -1616,16 +1701,29 @@ namespace Etabli.Tests
             Directory.CreateDirectory(outDir);
             LayoutAudit.ShotDpis.Clear();
             uint sysDpi = LayoutAudit.GetSystemDpi();
-            bool realDpi = sysDpi >= 120;
-            float scale = realDpi ? (sysDpi / 96.0f) : 1.5f;
+            uint winDpi = LayoutAudit.MeasureProbeWindowDpi();
+            if (!LayoutAudit.IsStrict150Dpi(sysDpi) || !LayoutAudit.IsStrict150Dpi(winDpi))
+            {
+                Console.Error.WriteLine("ERREUR N3 : capture 150 % impossible sans session 144 DPI reelle (SYS_DPI=" + sysDpi + ", WIN_DPI=" + winDpi + ").");
+                return 2;
+            }
+            float scale = sysDpi / 96.0f;
             try
             {
-                AuditAllScreens(scale, outDir, "SHOTS-150", realDpi);
+                AuditAllScreens(scale, outDir, "SHOTS-150", true);
+                foreach (KeyValuePair<string, uint> kv in LayoutAudit.ShotDpis)
+                {
+                    if (!LayoutAudit.IsStrict150Dpi(kv.Value))
+                    {
+                        Console.Error.WriteLine("ERREUR N3 : capture '" + Path.GetFileName(kv.Key) + "' hors plage 144+-1 DPI (obtenu " + kv.Value + ").");
+                        return 3;
+                    }
+                }
                 // Ecrire la carte des DPI effectifs lus par GetDpiForWindow
                 string dpisFile = Path.Combine(outDir, "_dpis150.txt");
                 List<string> lines = new List<string>();
-                lines.Add("SYS_DPI=" + sysDpi);
-                lines.Add("REAL_DPI=" + (realDpi ? "1" : "0"));
+                lines.Add("SYS_DPI=" + winDpi);
+                lines.Add("REAL_DPI=1");
                 foreach (KeyValuePair<string, uint> kv in LayoutAudit.ShotDpis)
                 {
                     lines.Add(Path.GetFileName(kv.Key) + "=" + kv.Value);
@@ -1639,16 +1737,16 @@ namespace Etabli.Tests
             }
         }
 
-        private static void BuildAvantApresMontages(string dir101, string dir102, string outMontageDir)
+        private static void BuildAvantApresMontages(string dirBefore, string beforeVer, string dirAfter, string outMontageDir)
         {
-            if (!Directory.Exists(dir101) || !Directory.Exists(dir102)) return;
+            if (!Directory.Exists(dirBefore) || !Directory.Exists(dirAfter)) return;
             Directory.CreateDirectory(outMontageDir);
-            string[] afterFiles = Directory.GetFiles(dir102, "*.png");
+            string[] afterFiles = Directory.GetFiles(dirAfter, "*.png");
             Array.Sort(afterFiles, StringComparer.OrdinalIgnoreCase);
             foreach (string afterPath in afterFiles)
             {
                 string name = Path.GetFileName(afterPath);
-                string beforePath = Path.Combine(dir101, name);
+                string beforePath = Path.Combine(dirBefore, name);
                 if (!File.Exists(beforePath)) continue;
                 try
                 {
@@ -1670,8 +1768,8 @@ namespace Etabli.Tests
                         {
                             g.Clear(bg.Color);
                             g.FillRectangle(bar, 0, 0, w, headerH);
-                            g.DrawString("Avant — Établi v1.0.1 (" + name + ")", hf, fg, pad, 8);
-                            g.DrawString("Après — Établi v1.0.2 (" + name + ")", hf, fg, b1.Width + pad * 2, 8);
+                            g.DrawString("Avant — Établi v" + beforeVer + " (" + name + ")", hf, fg, pad, 8);
+                            g.DrawString("Après — Établi v1.0.3 (" + name + ")", hf, fg, b1.Width + pad * 2, 8);
                             g.DrawImageUnscaled(b1, pad, headerH + pad);
                             g.DrawLine(sep, b1.Width + pad + pad / 2, headerH + 6, b1.Width + pad + pad / 2, h - 6);
                             g.DrawImageUnscaled(b2, b1.Width + pad * 2, headerH + pad);
@@ -1683,27 +1781,31 @@ namespace Etabli.Tests
             }
         }
 
-        private static void WriteScreensIndex(string qaBaseDir, string dir102, Dictionary<string, uint> dpis100, Dictionary<string, uint> dpis150, uint sysDpi150, bool usedReal150)
+        private static void WriteScreensIndex(string qaBaseDir, string dirOut, string beforeVer, Dictionary<string, uint> dpis100, Dictionary<string, uint> dpis150, uint sysDpi150, bool usedReal150)
         {
+            string relFolder = Path.GetFileName(dirOut);
+            if (string.IsNullOrEmpty(relFolder)) relFolder = "1.0.3";
+            bool strictReal = usedReal150 && LayoutAudit.IsStrict150Dpi(sysDpi150);
+
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("# Captures d'écrans QA — Établi 1.0.2");
+            sb.AppendLine("# Captures d'écrans QA — Établi 1.0.3");
             sb.AppendLine();
             sb.AppendLine("- **Captures 100 % (96 DPI)** : `PrintWindow(PW_RENDERFULLCONTENT)` sans activation (`ShowWithoutActivation`) dans un processus 96 DPI.");
-            sb.AppendLine("- **Captures 150 % (" + (usedReal150 ? ("réel Windows PerMonitorV2, " + sysDpi150 + " DPI") : "simulé 1,5x sur hôte 96 DPI") + ")** : processus enfant séparé `--shots-150-real` initialisé avec `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` avant toute création de fenêtre.");
+            sb.AppendLine("- **Captures 150 % (" + (strictReal ? ("réel Windows PerMonitorV2, " + sysDpi150 + " DPI mesuré") : ("non conforme 144 DPI — mesuré " + sysDpi150 + " DPI")) + ")** : processus enfant séparé `--shots-150-real` initialisé avec `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` avant toute création de fenêtre.");
             sb.AppendLine("- **Données** : jeu de données fictif uniquement, dossier neutre (aucun chemin utilisateur `C:\\Users\\`).");
             sb.AppendLine();
-            sb.AppendLine("## Captures 1.0.2 (thème clair, 100 % et 150 %)");
+            sb.AppendLine("## Captures 1.0.3 (thème clair, 100 % et 150 %)");
             sb.AppendLine();
             sb.AppendLine("| Fichier | Échelle | Dimensions | DPI effectif (`GetDpiForWindow`) | Méthode |");
             sb.AppendLine("| --- | --- | --- | --- | --- |");
 
-            string[] files = Directory.GetFiles(dir102, "*.png");
+            string[] files = Directory.GetFiles(dirOut, "*.png");
             Array.Sort(files, StringComparer.OrdinalIgnoreCase);
             foreach (string f in files)
             {
                 string nm = Path.GetFileName(f);
                 bool is150 = nm.EndsWith("-150.png", StringComparison.OrdinalIgnoreCase);
-                uint dpi = 96;
+                uint dpi = 0;
                 if (is150)
                 {
                     if (!dpis150.TryGetValue(nm, out dpi)) dpi = sysDpi150;
@@ -1714,17 +1816,25 @@ namespace Etabli.Tests
                 }
                 string dims = "";
                 try { using (Image img = Image.FromFile(f)) dims = img.Width + "×" + img.Height; } catch { }
-                string meth = is150
-                    ? (usedReal150 ? "Processus PerMonitorV2 réel + PrintWindow" : "Échelle simulée 1,5x + PrintWindow")
-                    : "PrintWindow (96 DPI)";
-                sb.AppendLine("| `1.0.2/" + nm + "` | " + (is150 ? "150 %" : "100 %") + " | " + dims + " | " + dpi + " DPI | " + meth + " |");
+                string meth;
+                if (is150)
+                {
+                    meth = (usedReal150 && LayoutAudit.IsStrict150Dpi(dpi))
+                        ? "Processus PerMonitorV2 réel + PrintWindow"
+                        : ("DPI mesuré hors cible (" + dpi + " DPI)");
+                }
+                else
+                {
+                    meth = "PrintWindow (" + dpi + " DPI)";
+                }
+                sb.AppendLine("| `" + relFolder + "/" + nm + "` | " + (is150 ? "150 %" : "100 %") + " | " + dims + " | " + dpi + " DPI | " + meth + " |");
             }
 
-            string darkDir = Path.Combine(dir102, "dark");
+            string darkDir = Path.Combine(dirOut, "dark");
             if (Directory.Exists(darkDir))
             {
                 sb.AppendLine();
-                sb.AppendLine("## Captures 1.0.2 — thème sombre (100 %)");
+                sb.AppendLine("## Captures 1.0.3 — thème sombre (100 %)");
                 sb.AppendLine();
                 sb.AppendLine("| Fichier | Dimensions | DPI effectif (`GetDpiForWindow`) |");
                 sb.AppendLine("| --- | --- | --- |");
@@ -1738,17 +1848,17 @@ namespace Etabli.Tests
                     if (dpi == 0) dpi = 96;
                     string dims = "";
                     try { using (Image img = Image.FromFile(f)) dims = img.Width + "×" + img.Height; } catch { }
-                    sb.AppendLine("| `1.0.2/dark/" + nm + "` | " + dims + " | " + dpi + " DPI |");
+                    sb.AppendLine("| `" + relFolder + "/dark/" + nm + "` | " + dims + " | " + dpi + " DPI |");
                 }
             }
 
             string montDir = Path.Combine(qaBaseDir, "avant-apres");
-            if (Directory.Exists(montDir))
+            if (Directory.Exists(montDir) && !string.IsNullOrEmpty(beforeVer))
             {
                 string[] mFiles = Directory.GetFiles(montDir, "*.png");
                 Array.Sort(mFiles, StringComparer.OrdinalIgnoreCase);
                 sb.AppendLine();
-                sb.AppendLine("## Planches avant / après (`1.0.1` vs `1.0.2`)");
+                sb.AppendLine("## Planches avant / après (`" + beforeVer + "` vs `1.0.3`)");
                 sb.AppendLine();
                 sb.AppendLine("| Planche | Dimensions |");
                 sb.AppendLine("| --- | --- |");
@@ -1803,35 +1913,44 @@ namespace Etabli.Tests
                     if (child.ExitCode != 0) throw new Exception("Echec sous-processus --shots-150-real (code " + child.ExitCode + ")");
                 }
 
-                Dictionary<string, uint> dpis150 = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
-                uint sysDpi150 = 144;
-                bool usedReal150 = true;
-                if (File.Exists(dpis150File))
-                {
-                    foreach (string line in File.ReadAllLines(dpis150File, Encoding.UTF8))
-                    {
-                        int eq = line.IndexOf('=');
-                        if (eq <= 0) continue;
-                        string k = line.Substring(0, eq).Trim();
-                        string v = line.Substring(eq + 1).Trim();
-                        if (k == "SYS_DPI") { uint.TryParse(v, out sysDpi150); }
-                        else if (k == "REAL_DPI") { usedReal150 = (v == "1"); }
-                        else { uint dv; if (uint.TryParse(v, out dv)) dpis150[k] = dv; }
-                    }
-                    File.Delete(dpis150File);
-                }
+                if (!File.Exists(dpis150File))
+                    throw new Exception("Fichier _dpis150.txt manquant apres --shots-150-real");
 
-                // 4) Planches avant/apres & index.md si dossier parent contient 1.0.1/
-                string parentDir = Path.GetDirectoryName(fullOut);
-                string dir101 = parentDir != null ? Path.Combine(parentDir, "1.0.1") : "";
-                if (!string.IsNullOrEmpty(dir101) && Directory.Exists(dir101))
+                Dictionary<string, uint> dpis150 = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
+                uint sysDpi150 = 0;
+                bool usedReal150 = false;
+                foreach (string line in File.ReadAllLines(dpis150File, Encoding.UTF8))
                 {
-                    BuildAvantApresMontages(dir101, fullOut, Path.Combine(parentDir, "avant-apres"));
-                    WriteScreensIndex(parentDir, fullOut, dpis100, dpis150, sysDpi150, usedReal150);
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = line.Substring(0, eq).Trim();
+                    string v = line.Substring(eq + 1).Trim();
+                    if (k == "SYS_DPI") { uint.TryParse(v, out sysDpi150); }
+                    else if (k == "REAL_DPI") { usedReal150 = (v == "1"); }
+                    else { uint dv; if (uint.TryParse(v, out dv)) dpis150[k] = dv; }
+                }
+                File.Delete(dpis150File);
+
+                if (!usedReal150 || !LayoutAudit.IsStrict150Dpi(sysDpi150))
+                    throw new Exception("DPI 150 % non strict : SYS_DPI=" + sysDpi150 + ", REAL_DPI=" + usedReal150);
+
+                // 4) Planches avant/apres & index.md si dossier parent contient 1.0.2/ ou 1.0.1/
+                string parentDir = Path.GetDirectoryName(fullOut);
+                string dir102 = parentDir != null ? Path.Combine(parentDir, "1.0.2") : "";
+                string dir101 = parentDir != null ? Path.Combine(parentDir, "1.0.1") : "";
+                if (!string.IsNullOrEmpty(dir102) && Directory.Exists(dir102))
+                {
+                    BuildAvantApresMontages(dir102, "1.0.2", fullOut, Path.Combine(parentDir, "avant-apres"));
+                    WriteScreensIndex(parentDir, fullOut, "1.0.2", dpis100, dpis150, sysDpi150, usedReal150);
+                }
+                else if (!string.IsNullOrEmpty(dir101) && Directory.Exists(dir101))
+                {
+                    BuildAvantApresMontages(dir101, "1.0.1", fullOut, Path.Combine(parentDir, "avant-apres"));
+                    WriteScreensIndex(parentDir, fullOut, "1.0.1", dpis100, dpis150, sysDpi150, usedReal150);
                 }
                 else
                 {
-                    WriteScreensIndex(fullOut, fullOut, dpis100, dpis150, sysDpi150, usedReal150);
+                    WriteScreensIndex(fullOut, fullOut, "", dpis100, dpis150, sysDpi150, usedReal150);
                 }
 
                 Console.WriteLine("Captures enregistrees dans : " + fullOut + " (" + Directory.GetFiles(fullOut, "*.png").Length + " PNG, 150%=" + sysDpi150 + " DPI)");
