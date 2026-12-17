@@ -12,7 +12,7 @@ namespace Etabli
 {
     public class SettingsPage : UserControl
     {
-        private TabControl _tabs;
+        private UiTabControl _tabs;
         private Dictionary<string, TextBox> _lab = new Dictionary<string, TextBox>();
         private DataGridView _usersGrid, _auditGrid, _backupsGrid, _sitesGrid;
         private List<User> _userList = new List<User>();
@@ -29,7 +29,7 @@ namespace Etabli
             Label settingsSub;
             Panel top = Ui.PageHeader("Paramètres", "", out settingsSub);
 
-            _tabs = new TabControl();
+            _tabs = new UiTabControl();
             _tabs.Name = "settings.tabs";
             _tabs.Dock = DockStyle.Fill;
             _tabs.Font = Theme.BodyFont;
@@ -201,7 +201,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshData();
         }
@@ -289,7 +289,7 @@ namespace Etabli
             {
                 string issue = Store.PasswordIssue(p1.Text);
                 strength.Text = issue.Length == 0 ? "Robustesse : suffisante." : issue;
-                strength.ForeColor = Theme.IsDark ? Theme.Text : (issue.Length == 0 ? Theme.Ok : Theme.Danger);
+                strength.ForeColor = issue.Length == 0 ? Theme.OkText : Theme.DangerText;
             };
             Ui.Form(body,
                 Ui.Field("Identifiant :", login),
@@ -318,7 +318,7 @@ namespace Etabli
                     f.DialogResult = DialogResult.OK;
                     f.Close();
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(f, ex.Message); }
             };
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Name = "settings.user.cancel";
@@ -344,7 +344,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
         }
 
@@ -388,14 +388,14 @@ namespace Etabli
             strength.Name = "settings.mypass.strength";
             Label err = Ui.Muted("");
             err.Name = "settings.mypass.error";
-            err.ForeColor = Theme.IsDark ? Theme.Text : Theme.Danger;
+            err.ForeColor = Theme.DangerText;
             err.AutoSize = true;
 
             p1.TextChanged += delegate
             {
                 string issue = Store.PasswordIssue(p1.Text);
                 strength.Text = issue.Length == 0 ? "Robustesse : suffisante." : issue;
-                strength.ForeColor = Theme.IsDark ? Theme.Text : (issue.Length == 0 ? Theme.Ok : Theme.Danger);
+                strength.ForeColor = issue.Length == 0 ? Theme.OkText : Theme.DangerText;
                 err.Text = "";
             };
 
@@ -443,7 +443,7 @@ namespace Etabli
         {
             User u = SelectedUser();
             if (u == null) return;
-            if (u.Id == Store.CurrentUser.Id) { Ui.NotifyError("Impossible de désactiver votre propre compte."); return; }
+            if (u.Id == Store.CurrentUser.Id) { Ui.Error(this, "Impossible de désactiver votre propre compte."); return; }
             if (!Ui.ConfirmTyped(this, "Désactiver l'utilisateur ?", "L'utilisateur " + u.DisplayName +
                 " ne pourra plus ouvrir de session. Ses travaux et audits sont conservés.", u.DisplayName)) return;
             try
@@ -453,14 +453,14 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshData();
         }
 
         private User SelectedUser()
         {
-            if (_usersGrid.CurrentRow == null) { Ui.NotifyError("Sélectionnez un utilisateur."); return null; }
+            if (_usersGrid.CurrentRow == null) { Ui.Error(this, "Sélectionnez un utilisateur."); return null; }
             return _userList[_usersGrid.CurrentRow.Index];
         }
 
@@ -489,7 +489,7 @@ namespace Etabli
                     string p = BackupEngine.CreateBackup(BackupFolder(), "manuel");
                     Ui.Notify("Sauvegarde chiffrée créée : " + Path.GetFileName(p));
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
                 RefreshData();
             };
             _restoreBtn = FlatButton.SecondaryBtn("Restaurer la sélection…");
@@ -517,8 +517,8 @@ namespace Etabli
         private void RestoreSelected()
         {
             string why;
-            if (!BackupEngine.CanRestore(out why)) { Ui.NotifyError(why); return; }
-            if (_backupsGrid.CurrentRow == null) { Ui.NotifyError("Sélectionnez une sauvegarde."); return; }
+            if (!BackupEngine.CanRestore(out why)) { Ui.Error(this, why); return; }
+            if (_backupsGrid.CurrentRow == null) { Ui.Error(this, "Sélectionnez une sauvegarde."); return; }
             BackupInfo b = _backupList[_backupsGrid.CurrentRow.Index];
             if (!Ui.ConfirmTyped(this, "Restaurer la sauvegarde ?",
                 "La restauration remplace les données actuelles par la sauvegarde " + Path.GetFileName(b.Path) +
@@ -530,7 +530,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshData();
         }
@@ -580,7 +580,7 @@ namespace Etabli
                     d.Filter = "Licence (*.etlic;*.txt)|*.etlic;*.txt|Tous les fichiers (*.*)|*.*";
                     if (d.ShowDialog(this) != DialogResult.OK) return;
                     try { lic.Text = File.ReadAllText(d.FileName); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); }
                 }
             };
             FlatButton install = FlatButton.PrimaryBtn("Installer la licence");
@@ -595,7 +595,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             };
             FlatButton buy = FlatButton.PrimaryBtn("Acheter une licence");
@@ -613,7 +613,7 @@ namespace Etabli
             if (!string.IsNullOrEmpty(LicenseState.SharedClockWarning))
             {
                 Label warn = Ui.Muted(LicenseState.SharedClockWarning);
-                warn.ForeColor = Theme.IsDark ? Theme.Text : Theme.Warn;
+                warn.ForeColor = Theme.WarnText;
                 warn.AutoSize = true;
                 Ui.Form(body, status, warn, price, installLbl, lic, bar);
             }
@@ -676,7 +676,7 @@ namespace Etabli
             {
                 int brokenAt;
                 if (Store.VerifyAuditChain(out brokenAt)) Ui.Notify("Chaîne d'audit intacte (" + Store.Data.Audit.Count + " entrées).");
-                else Ui.NotifyError("Chaîne rompue à l'entrée n° " + brokenAt + ".");
+                else Ui.Error(this, "Chaîne rompue à l'entrée n° " + brokenAt + ".");
             };
             FlatButton export = FlatButton.GhostBtn("Exporter (CSV)…");
             export.Click += delegate { ExportAudit(); };
@@ -770,7 +770,7 @@ namespace Etabli
                     int n = Store.PurgeExpiredWorkData();
                     Ui.Notify(n + " travail(x) purgé(s).");
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             };
             purgeBar.Controls.Add(purge);
 
@@ -779,14 +779,14 @@ namespace Etabli
 
         private void ExportPatientDossier(string term)
         {
-            if (term.Length == 0) { Ui.NotifyError("Indiquez un code (ex. P-00123) ou un nom."); return; }
+            if (term.Length == 0) { Ui.Error(this, "Indiquez un code (ex. P-00123) ou un nom."); return; }
             Patient p = null;
             foreach (Patient x in Store.Data.Patients)
             {
                 if (string.Equals(x.Code, term, StringComparison.OrdinalIgnoreCase) ||
                     Store.Normalize(x.Nom) == Store.Normalize(term)) { p = x; break; }
             }
-            if (p == null) { Ui.NotifyError("Patient introuvable."); return; }
+            if (p == null) { Ui.Error(this, "Patient introuvable."); return; }
             using (FolderBrowserDialog d = new FolderBrowserDialog())
             {
                 d.Description = "Dossier d'export du dossier patient (contenu non chiffré)";
@@ -797,20 +797,20 @@ namespace Etabli
                     Ui.Notify("Export créé : " + zip);
                     Shell.Open(d.SelectedPath);
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             }
         }
 
         private void AnonymizePatient(string term)
         {
-            if (term.Length == 0) { Ui.NotifyError("Indiquez un code (ex. P-00123) ou un nom."); return; }
+            if (term.Length == 0) { Ui.Error(this, "Indiquez un code (ex. P-00123) ou un nom."); return; }
             Patient p = null;
             foreach (Patient x in Store.Data.Patients)
             {
                 if (string.Equals(x.Code, term, StringComparison.OrdinalIgnoreCase) ||
                     Store.Normalize(x.Nom) == Store.Normalize(term)) { p = x; break; }
             }
-            if (p == null) { Ui.NotifyError("Patient introuvable."); return; }
+            if (p == null) { Ui.Error(this, "Patient introuvable."); return; }
             if (!Ui.Confirm(this, "Anonymiser le patient ?", "Le nom, le prénom et les initiales de " +
                 (p.Nom.Length > 0 ? p.Nom : p.Code) + " seront effacés. Le code patient (non nominatif) est conservé.", true)) return;
             try
@@ -820,7 +820,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
         }
 
@@ -858,7 +858,7 @@ namespace Etabli
                     int n = Store.RunAnnualArchive(y, true);
                     Ui.Notify("Simulation : " + n + " travail(x) seraient archivés.");
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             };
             FlatButton run = FlatButton.PrimaryBtn("Archiver maintenant…");
             run.Click += delegate
@@ -870,7 +870,7 @@ namespace Etabli
                     int n = Store.RunAnnualArchive(y, false);
                     Ui.Notify(n + " travail(x) archivé(s).");
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             };
             bar.Controls.Add(dry);
             bar.Controls.Add(run);
@@ -923,7 +923,7 @@ namespace Etabli
                         preview.Text = d.FileName;
                         chosenLbl.Text = "Fichier : " + Path.GetFileName(d.FileName);
                     }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); }
                 }
             };
 
@@ -931,7 +931,7 @@ namespace Etabli
             run.Click += delegate
             {
                 string text = preview.Tag as string;
-                if (text == null) { Ui.NotifyError("Choisissez d'abord un fichier CSV."); return; }
+                if (text == null) { Ui.Error(this, "Choisissez d'abord un fichier CSV."); return; }
                 try
                 {
                     ImportPreview p = Store.ParseImportCsv(kind.Text, text);
@@ -945,7 +945,7 @@ namespace Etabli
                     int n = Store.ApplyImport(kind.Text, p);
                     Ui.Notify(n + " ligne(s) importée(s).");
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             };
             bar.Controls.Add(pick);
             bar.Controls.Add(run);
@@ -995,7 +995,7 @@ namespace Etabli
                     Store.SetAtelierPin(u.Id, pin.Trim());
                     Ui.Notify("PIN défini.");
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
                 RefreshData();
             };
             FlatButton revoke = FlatButton.DangerBtn("Révoquer l'opérateur…");
@@ -1009,18 +1009,18 @@ namespace Etabli
                     Store.DeactivateAtelierOperator(u.Id);
                     Ui.Notify("Opérateur révoqué.");
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
                 RefreshData();
             };
             FlatButton export = FlatButton.PrimaryBtn("Exporter le fichier de jumelage…");
             export.Click += delegate
             {
                 try { Store.EnsureCan("settings.write"); }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
+                catch (Exception ex) { Ui.Error(this, ex.Message); return; }
                 string p1 = WorkForm.PromptText(this, "Jumelage", "Phrase de protection du fichier (8 caractères minimum) :");
-                if (p1 == null || p1.Trim().Length < 8) { Ui.NotifyError("Phrase trop courte."); return; }
+                if (p1 == null || p1.Trim().Length < 8) { Ui.Error(this, "Phrase trop courte."); return; }
                 string p2 = WorkForm.PromptText(this, "Jumelage", "Confirmez la phrase :");
-                if (p2 == null || p1 != p2) { Ui.NotifyError("Les phrases ne correspondent pas."); return; }
+                if (p2 == null || p1 != p2) { Ui.Error(this, "Les phrases ne correspondent pas."); return; }
                 using (SaveFileDialog d = new SaveFileDialog())
                 {
                     d.Filter = "Fichier de jumelage (*.etpair)|*.etpair";
@@ -1034,7 +1034,7 @@ namespace Etabli
                         Ui.Notify("Jumelage exporté. Importez-le sur le poste d'atelier (Etabli.exe --atelier).");
                         Shell.Open(Path.GetDirectoryName(d.FileName));
                     }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); }
                 }
             };
             bar.Controls.Add(setPin);
@@ -1049,7 +1049,7 @@ namespace Etabli
 
         private User SelectedTech(DataGridView grid, List<User> list)
         {
-            if (grid.CurrentRow == null) { Ui.NotifyError("Sélectionnez un technicien."); return null; }
+            if (grid.CurrentRow == null) { Ui.Error(this, "Sélectionnez un technicien."); return null; }
             return list[grid.CurrentRow.Index];
         }
 
@@ -1091,7 +1091,7 @@ namespace Etabli
                     if (latest == null) { Ui.Notify("Aucun plantage enregistré."); return; }
                     Shell.Open(latest);
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             };
             bar.Controls.Add(logBtn);
 
@@ -1180,7 +1180,7 @@ namespace Etabli
             {
                 Label l = (Label)found[0];
                 l.Text = "Licence : " + LicenseState.StatusText();
-                l.ForeColor = Theme.IsDark ? Theme.Text : (LicenseState.ReadOnly ? Theme.Danger : Theme.Ok);
+                l.ForeColor = LicenseState.ReadOnly ? Theme.DangerText : Theme.OkText;
             }
 
             _atelierUsers = new List<User>();

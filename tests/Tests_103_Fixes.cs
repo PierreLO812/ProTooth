@@ -726,8 +726,14 @@ namespace Etabli.Tests
                 Check(g != null && g.Rows.Count >= 2, "T120 U2 grille fichiers peuplée (" + (g != null ? g.Rows.Count : 0) + ")");
                 if (g != null && g.Rows.Count >= 2)
                 {
-                    string parKnown = Convert.ToString(g.Rows[0].Cells[5].Value);
-                    string parUnknown = Convert.ToString(g.Rows[1].Cells[5].Value);
+                    string parKnown = "";
+                    string parUnknown = "";
+                    foreach (DataGridViewRow row in g.Rows)
+                    {
+                        string nom = Convert.ToString(row.Cells[0].Value);
+                        if (nom == "u2-test.pdf") parKnown = Convert.ToString(row.Cells[5].Value);
+                        else if (nom == "scan-externe.stl") parUnknown = Convert.ToString(row.Cells[5].Value);
+                    }
                     Check(parKnown == _uGerant.DisplayName || parKnown == _uGerant.TechnicianInitials,
                         "T120 U2 colonne Par affiche le nom ou initiales (" + parKnown + ")");
                     Check(!parKnown.Contains(_uGerant.Id), "T120 U2 colonne Par ne montre pas le GUID brut");

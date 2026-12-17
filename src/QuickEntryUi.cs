@@ -231,11 +231,11 @@ namespace Etabli
             QuickResult r = _result;
             if (_issues.Items.Count > 0)
             {
-                Ui.NotifyError("Corrigez les points signalés avant de valider.");
+                Ui.Error(this, "Corrigez les points signalés avant de valider.");
                 return;
             }
             Client client = _picked;
-            if (client == null) { Ui.NotifyError("Cabinet requis."); return; }
+            if (client == null) { Ui.Error(this, "Cabinet requis."); return; }
 
             try
             {
@@ -276,7 +276,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
         }
     }
@@ -408,13 +408,13 @@ namespace Etabli
                     string p = BackupEngine.CreateBackup(Store.BackupDir, "manuel");
                     Ui.Notify("Sauvegarde créée : " + PathSafeName(p));
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             });
             AddCmd("Actions", "Vérifier la chaîne d'audit", "", delegate
             {
                 int brokenAt;
                 if (Store.VerifyAuditChain(out brokenAt)) Ui.Notify("Chaîne d'audit vérifiée : intacte (" + Store.Data.Audit.Count + " entrées).");
-                else Ui.NotifyError("Chaîne d'audit rompue à l'entrée " + brokenAt + ".");
+                else Ui.Error(this, "Chaîne d'audit rompue à l'entrée " + brokenAt + ".");
             });
             AddCmd("Actions", "Basculer thème clair / sombre", "", delegate
             {
@@ -594,9 +594,10 @@ namespace Etabli
             if (idx < 0 || idx >= _shown.Count) return;
             Cmd c = _shown[idx];
             if (c.IsHeader || c.Run == null) return;
+            IWin32Window owner = Owner;
             Close();
             try { c.Run(); }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(owner, ex.Message); }
         }
     }
 }

@@ -259,12 +259,16 @@ namespace Etabli
             _headerTitle.Name = "header.title";
             _headerTitle.Text = "Aujourd'hui";
             _headerTitle.Dock = DockStyle.Left;
-            _headerTitle.AutoSize = true;
+            _headerTitle.AutoSize = false;
             _headerTitle.MinimumSize = new Size(140, 0);
             _headerTitle.Padding = new Padding(Theme.S4, 0, Theme.S3, 0);
             _headerTitle.Font = Theme.TitleFont;
             _headerTitle.ForeColor = Theme.Text;
             _headerTitle.TextAlign = ContentAlignment.MiddleLeft;
+            _headerTitle.TextChanged += delegate { UpdateHeaderTitleWidth(); };
+            _headerTitle.FontChanged += delegate { UpdateHeaderTitleWidth(); };
+            _header.Layout += delegate { UpdateHeaderTitleWidth(); };
+            UpdateHeaderTitleWidth();
 
             FlowLayoutPanel rightBox = new FlowLayoutPanel();
             rightBox.Dock = DockStyle.Right;
@@ -390,7 +394,7 @@ namespace Etabli
             _alertLabel.Anchor = AnchorStyles.Right;
             _alertLabel.TextAlign = ContentAlignment.MiddleRight;
             _alertLabel.Margin = new Padding(Theme.S2, 0, Theme.S1, 0);
-            _alertLabel.ForeColor = Theme.Danger;
+            _alertLabel.ForeColor = Theme.DangerText;
             _alertLabel.Font = Theme.SmallBoldFont;
 
             _statusBar.Controls.Add(_licLabel, 0, 0);
@@ -402,6 +406,15 @@ namespace Etabli
         }
 
         // ---------------- navigation ----------------
+
+        private void UpdateHeaderTitleWidth()
+        {
+            if (_headerTitle == null || _headerTitle.IsDisposed) return;
+            Size need = TextRenderer.MeasureText(_headerTitle.Text ?? "", _headerTitle.Font,
+                new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            int w = Math.Max(140, need.Width + _headerTitle.Padding.Horizontal + 8);
+            if (_headerTitle.Width != w) _headerTitle.Width = w;
+        }
 
         public void NavTo(string key)
         {
@@ -429,6 +442,7 @@ namespace Etabli
             }
 
             _headerTitle.Text = label;
+            UpdateHeaderTitleWidth();
             UserControl page = EnsurePage(key);
             ShowContentControl(page);
             RefreshActive();
@@ -571,6 +585,7 @@ namespace Etabli
                 kv.Value.Active = false;
             }
             _headerTitle.Text = "Travail " + target.Numero;
+            UpdateHeaderTitleWidth();
             ShowContentControl(target.Form);
             RefreshActive();
         }
@@ -578,7 +593,7 @@ namespace Etabli
         public void OpenWorkByNumero(string numero)
         {
             Travail t = Store.GetTravailByNumero(numero.Trim());
-            if (t == null) { Ui.NotifyError("Travail " + numero + " introuvable."); return; }
+            if (t == null) { Ui.Error(this, "Travail " + numero + " introuvable."); return; }
             OpenWorkTab(t);
         }
 
@@ -693,23 +708,34 @@ namespace Etabli
 
         private void ApplyThemeToShell()
         {
-            BackColor = Theme.Bg;
-            if (_contentHost != null) _contentHost.BackColor = Theme.Bg;
-            if (_header != null)
+            Theme.ApplyToTree(this);
+            foreach (KeyValuePair<string, UserControl> kv in _pages)
             {
-                _header.BackColor = Theme.Panel;
-                _header.Invalidate();
+                if (kv.Value == null || kv.Value.IsDisposed) continue;
+                if (kv.Key == "today" && kv.Value is TodayPage)
+                {
+                    ((TodayPage)kv.Value).RefreshData();
+                }
+                Theme.ApplyToTree(kv.Value);
             }
-            if (_headerTitle != null) _headerTitle.ForeColor = Theme.Text;
-            if (_workTabsHost != null) _workTabsHost.BackColor = Theme.Panel;
-            if (_userPill != null) _userPill.BackColor = Theme.Primary;
-            if (_statusBar != null)
+            foreach (WorkTabEntry wt in _workTabs)
             {
-                _statusBar.BackColor = Theme.Panel;
-                _statusBar.Invalidate();
+                if (wt.Form != null && !wt.Form.IsDisposed)
+                {
+                    wt.Form.RefreshAll();
+                    Theme.ApplyToTree(wt.Form);
+                }
+                if (wt.Chip != null && !wt.Chip.IsDisposed) wt.Chip.Invalidate();
             }
-            if (_userLabel != null) _userLabel.ForeColor = Theme.Text;
-            if (_dataLabel != null) _dataLabel.ForeColor = Theme.Muted;
+            foreach (Form f in OwnedForms)
+            {
+                if (f != null && !f.IsDisposed)
+                {
+                    f.BackColor = Theme.Bg;
+                    Theme.ApplyToTree(f);
+                }
+            }
+            UpdateHeaderTitleWidth();
             UpdateStatus();
             Invalidate(true);
         }
@@ -880,7 +906,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshActive();
         }
@@ -901,20 +927,21 @@ namespace Etabli
         {
             if (_licLabel == null) return;
             _licLabel.Text = LicenseState.StatusText();
-            _licLabel.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
+            _licLabel.ForeColor = LicenseState.ReadOnly ? Theme.DangerText : Theme.OkText;
             if (_licTip != null) _licTip.SetToolTip(_licLabel, LicenseState.StatusDetail());
 
             bool writer = NasLock.IsWriter && !LicenseState.ClockAhead;
             _lockLabel.Text = writer
                 ? "Poste écrivain"
                 : (LicenseState.ClockAhead ? "Poste lecteur (horloge en avance)" : "Lecture seule (autre poste)");
-            _lockLabel.ForeColor = writer ? Theme.Ok : Theme.Warn;
+            _lockLabel.ForeColor = writer ? Theme.OkText : Theme.WarnText;
             _askLock.Visible = !writer && !LicenseState.ClockAhead;
 
             if (Store.CurrentUser != null)
             {
                 string full = Store.CurrentUser.DisplayName + " - " + Store.RoleLabel(Store.CurrentUser.Role);
                 _userLabel.Text = full;
+                _userLabel.ForeColor = Theme.Text;
                 if (_userPill != null)
                 {
                     _userPill.Text = ComputeInitials(Store.CurrentUser.DisplayName);
@@ -925,9 +952,11 @@ namespace Etabli
             string dir = (Store.DataDir ?? "").TrimEnd('\\', '/');
             string leaf = dir.Length > 0 ? System.IO.Path.GetFileName(dir) : "";
             _dataLabel.Text = leaf.Length > 0 ? ("Données : " + leaf) : dir;
+            _dataLabel.ForeColor = Theme.Muted;
             if (_licTip != null && dir.Length > 0) _licTip.SetToolTip(_dataLabel, Store.DataDir);
             int alerts = Store.UiAlerts != null ? Store.UiAlerts.Count : 0;
             _alertLabel.Text = alerts > 0 ? alerts + " alerte(s)" : "";
+            _alertLabel.ForeColor = Theme.DangerText;
         }
 
         private void AskForLock()

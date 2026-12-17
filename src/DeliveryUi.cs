@@ -40,6 +40,7 @@ namespace Etabli
         private FlatButton _printBtn;
         private FlatButton _routeBtn;
         private BonLivraison _sel;
+        private EmptyStatePanel _empty;
 
         private static readonly string[] ModeCodes = new string[] { "remise", "transporteur", "tournee" };
         private static readonly string[] ModeLabels = new string[] { "Remise en main propre", "Transporteur", "Tournée" };
@@ -98,6 +99,7 @@ namespace Etabli
 
             _grid = NewGrid();
             _grid.Name = "delivery.grid";
+            _grid.Dock = DockStyle.Fill;
             _grid.Columns.Add("Numero", "N° BL");
             _grid.Columns.Add("Client", "Cabinet");
             _grid.Columns.Add("Date", "Date");
@@ -108,6 +110,18 @@ namespace Etabli
             _grid.Columns["Numero"].MinimumWidth = 105;
             _grid.SelectionChanged += delegate { OnBonSelected(); };
 
+            Panel gridHost = new Panel();
+            gridHost.Dock = DockStyle.Fill;
+            gridHost.BackColor = Theme.Bg;
+            _empty = new EmptyStatePanel(
+                "Aucun bon de livraison",
+                "Créez un bon depuis les travaux prêts ou changez le filtre.",
+                "Créer le BL",
+                delegate { CreateBon(); });
+            _empty.Visible = false;
+            gridHost.Controls.Add(_empty);
+            gridHost.Controls.Add(_grid);
+
             Panel linesCard = Ui.Card();
             linesCard.Height = 180;
             linesCard.Padding = new Padding(8, 8, 8, 8);
@@ -117,7 +131,7 @@ namespace Etabli
             _linesGrid.Columns.Add("Libelle", "Désignation");
             _linesGrid.Columns.Add("Prix", "Prix HT");
             linesCard.Controls.Add(_linesGrid);
-            Ui.Stack(left, _grid, null, new Control[] { linesCard });
+            Ui.Stack(left, gridHost, null, new Control[] { linesCard });
 
             // ================= colonne droite : actions (scrollable) =================
             Panel rightScroll = new Panel();
@@ -150,7 +164,7 @@ namespace Etabli
             _readyList.BackColor = Theme.Panel;
             _readyList.ForeColor = Theme.Text;
             _readyList.Font = Theme.FontOf(9f, FontStyle.Regular);
-            _createBtn = FlatButton.PrimaryBtn("Créer le BL");
+            _createBtn = FlatButton.SecondaryBtn("Créer le BL");
             _createBtn.Name = "delivery.create";
             _createBtn.Click += delegate { CreateBon(); };
             FlowLayoutPanel createBtns = Ui.Toolbar();
@@ -278,6 +292,9 @@ namespace Etabli
             }
             if (_countLabel != null)
                 _countLabel.Text = totalBons + " bon(s) — " + pendingBons + " à livrer, " + deliveredBons + " livré(s)";
+            bool empty = _grid.Rows.Count == 0;
+            if (_empty != null) _empty.Visible = empty;
+            _grid.Visible = !empty;
             if (_grid.Rows.Count > 0) _grid.Rows[0].Selected = true;
             else { _sel = null; OnBonSelected(); }
             FillClientCombo();
@@ -286,8 +303,9 @@ namespace Etabli
             RefreshTourInfo();
             bool can = Store.Can("delivery.write");
             _createBtn.Enabled = can;
-            _applyBtn.Enabled = can && (_sel == null || !_sel.Livre);
+            _applyBtn.Enabled = can && _sel != null && !_sel.Livre;
             _deliverBtn.Enabled = can && _sel != null && !_sel.Livre;
+            _printBtn.Enabled = _sel != null;
         }
 
         // ---------------- sélection ----------------
@@ -299,6 +317,9 @@ namespace Etabli
                 _sel = null;
                 _selLabel.Text = "Aucun bon sélectionné.";
                 _linesGrid.Rows.Clear();
+                if (_applyBtn != null) _applyBtn.Enabled = false;
+                if (_deliverBtn != null) _deliverBtn.Enabled = false;
+                if (_printBtn != null) _printBtn.Enabled = false;
                 return;
             }
             _sel = _grid.SelectedRows[0].Tag as BonLivraison;
@@ -322,6 +343,7 @@ namespace Etabli
             bool can = Store.Can("delivery.write");
             if (_applyBtn != null) _applyBtn.Enabled = can && !_sel.Livre;
             if (_deliverBtn != null) _deliverBtn.Enabled = can && !_sel.Livre;
+            if (_printBtn != null) _printBtn.Enabled = true;
         }
 
         // ---------------- création d'un BL ----------------
@@ -359,34 +381,34 @@ namespace Etabli
         private void CreateBon()
         {
             CbItem it = _clientCombo.SelectedItem as CbItem;
-            if (it == null) { Ui.NotifyError("Sélectionnez un cabinet."); return; }
+            if (it == null) { Ui.Error(this, "Sélectionnez un cabinet."); return; }
             List<string> ids = new List<string>();
             foreach (object o in _readyList.CheckedItems)
             {
                 WorkItem wi = o as WorkItem;
                 if (wi != null) ids.Add(wi.Work.Id);
             }
-            if (ids.Count == 0) { Ui.NotifyError("Cochez au moins un travail prêt."); return; }
+            if (ids.Count == 0) { Ui.Error(this, "Cochez au moins un travail prêt."); return; }
             try
             {
                 BonLivraison bl = Store.CreateBonLivraison((string)it.Val, ids);
                 Ui.Notify("Bon de livraison " + bl.Numero + " créé (" + bl.Lignes.Count + " travail(s)).");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- mode de livraison ----------------
 
         private void ApplyMode()
         {
-            if (_sel == null) { Ui.NotifyError("Aucun bon sélectionné."); return; }
+            if (_sel == null) { Ui.Error(this, "Aucun bon sélectionné."); return; }
             string mode = ModeCodes[Math.Max(0, _modeCombo.SelectedIndex)];
             string tourneeId = "";
             CbItem t = _tourneeCombo.SelectedItem as CbItem;
             if (mode == "tournee")
             {
-                if (t == null) { Ui.NotifyError("Sélectionnez la tournée."); return; }
+                if (t == null) { Ui.Error(this, "Sélectionnez la tournée."); return; }
                 tourneeId = (string)t.Val;
             }
             try
@@ -395,14 +417,14 @@ namespace Etabli
                 Ui.Notify("Mode de livraison enregistré sur " + _sel.Numero + ".");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- livraison (dossier MDR vérifié) ----------------
 
         private void Deliver()
         {
-            if (_sel == null) { Ui.NotifyError("Aucun bon sélectionné."); return; }
+            if (_sel == null) { Ui.Error(this, "Aucun bon sélectionné."); return; }
             try
             {
                 Store.DeliverBon(_sel, null);
@@ -444,7 +466,7 @@ namespace Etabli
                     string motif = AskText(this, "Forçage gérant", "Motif du forçage :", "");
                     if (motif == null || motif.Trim().Length < 3)
                     {
-                        Ui.NotifyError("Motif obligatoire (3 caractères minimum).");
+                        Ui.Error(this, "Motif obligatoire (3 caractères minimum).");
                         return;
                     }
                     try
@@ -453,7 +475,7 @@ namespace Etabli
                         Ui.Notify("Bon " + bl.Numero + " livré (forçage gérant : " + motif.Trim() + ").");
                         RefreshData();
                     }
-                    catch (Exception ex2) { Ui.NotifyError(ex2.Message); }
+                    catch (Exception ex2) { Ui.Error(this, ex2.Message); }
                 }
                 return;
             }
@@ -496,11 +518,11 @@ namespace Etabli
         private void PrintRoute()
         {
             CbItem it = _tourCombo.SelectedItem as CbItem;
-            if (it == null) { Ui.NotifyError("Sélectionnez une tournée."); return; }
+            if (it == null) { Ui.Error(this, "Sélectionnez une tournée."); return; }
             Tournee tr = Store.Data.Tournees.FirstOrDefault(x => x.Id == (string)it.Val);
             if (tr == null) return;
             List<BonLivraison> bons = Store.BonsForTournee(tr.Id, _tourDate.Value.Date);
-            if (bons.Count == 0) { Ui.NotifyError("Aucun bon à livrer pour cette tournée à cette date."); return; }
+            if (bons.Count == 0) { Ui.Error(this, "Aucun bon à livrer pour cette tournée à cette date."); return; }
             try
             {
                 PdfCanvas c = new PdfCanvas(210, 297, "Feuille de route", Store.Data.Settings.RaisonSociale);
@@ -508,7 +530,7 @@ namespace Etabli
                 SaveBytes("feuille-route-" + SafeName(tr.Nom) + "-" + _tourDate.Value.ToString("yyyy-MM-dd") + ".pdf",
                     c.ToBytes(), "Document PDF|*.pdf");
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- scan ----------------
@@ -537,21 +559,21 @@ namespace Etabli
                 _scan.Text = "";
                 return;
             }
-            Ui.NotifyError("Numéro inconnu : " + s);
+            Ui.Error(this, "Numéro inconnu : " + s);
         }
 
         // ---------------- impression du BL ----------------
 
         private void PrintBon()
         {
-            if (_sel == null) { Ui.NotifyError("Aucun bon sélectionné."); return; }
+            if (_sel == null) { Ui.Error(this, "Aucun bon sélectionné."); return; }
             try
             {
                 PdfCanvas c = new PdfCanvas(210, 297, "BL " + _sel.Numero, Store.Data.Settings.RaisonSociale);
                 DeliveryDocs.BonLivraison(_sel, c);
                 SaveBytes("BL-" + _sel.Numero + ".pdf", c.ToBytes(), "Document PDF|*.pdf");
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- aides locales ----------------
@@ -614,7 +636,7 @@ namespace Etabli
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 File.WriteAllBytes(d.FileName, data);
                 try { Shell.Open(d.FileName); }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             }
         }
 

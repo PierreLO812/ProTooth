@@ -268,7 +268,7 @@ namespace Etabli
             {
                 back = pressed ? Theme.GhostPressed : (hover ? Theme.GhostHover : Theme.Bg);
                 fore = Theme.Text;
-                border = hover || pressed ? Theme.Border : back;
+                border = hover || pressed ? Theme.BorderFocus : Theme.Border;
                 return;
             }
             // Custom fallback
@@ -463,6 +463,24 @@ namespace Etabli
             e.Graphics.Clear(parentBg);
         }
 
+        public void ApplyTheme()
+        {
+            BackColor = Theme.Panel;
+            if (Inner != null)
+            {
+                if (Inner is TextBox || Inner is ComboBox)
+                {
+                    Inner.BackColor = Theme.Panel;
+                    Inner.ForeColor = Theme.Text;
+                }
+                else
+                {
+                    Inner.ForeColor = Theme.Text;
+                }
+            }
+            Invalidate();
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -534,6 +552,23 @@ namespace Etabli
             PositionContent();
         }
 
+        public void ApplyTheme()
+        {
+            BackColor = Theme.Bg;
+            if (_titleLbl != null)
+            {
+                _titleLbl.BackColor = Theme.Bg;
+                _titleLbl.ForeColor = Theme.Text;
+            }
+            if (_subLbl != null)
+            {
+                _subLbl.BackColor = Theme.Bg;
+                _subLbl.ForeColor = Theme.Muted;
+            }
+            if (ActionButton != null) Theme.ApplyToTree(ActionButton);
+            Invalidate();
+        }
+
         private void PositionContent()
         {
             int cx = Width / 2;
@@ -563,6 +598,138 @@ namespace Etabli
             using (SolidBrush bgBr = new SolidBrush(Theme.PrimaryLight)) g.FillEllipse(bgBr, circle);
             using (Pen ring = new Pen(Theme.Border, 1.5f)) g.DrawEllipse(ring, circle);
             UiIcons.Draw(g, "works", new Rectangle(cx - 14, iconTop + 14, 28, 28), Theme.PrimaryText);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Contrôle d'onglets owner-drawn harmonisé au thème clair / sombre (U9).
+    // ------------------------------------------------------------------
+    public class UiTabControl : TabControl
+    {
+        private int _hoverIdx = -1;
+        private Color _backColor = Theme.Bg;
+
+        public override Color BackColor
+        {
+            get { return _backColor; }
+            set
+            {
+                _backColor = value;
+                Invalidate();
+            }
+        }
+
+        public UiTabControl()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Padding = new Point(14, 6);
+            Font = Theme.BodyFont;
+            _backColor = Theme.Bg;
+            ForeColor = Theme.Text;
+        }
+
+        public void ApplyTheme()
+        {
+            _backColor = Theme.Bg;
+            ForeColor = Theme.Text;
+            foreach (TabPage p in TabPages)
+            {
+                p.BackColor = Theme.Bg;
+                p.ForeColor = Theme.Text;
+                p.Invalidate();
+            }
+            Invalidate();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int hit = -1;
+            for (int i = 0; i < TabCount; i++)
+            {
+                if (GetTabRect(i).Contains(e.Location)) { hit = i; break; }
+            }
+            if (hit != _hoverIdx) { _hoverIdx = hit; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverIdx != -1) { _hoverIdx = -1; Invalidate(); }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Theme.Bg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Theme.Bg);
+
+            int stripBottom = Theme.Px(this, 30);
+            if (TabCount > 0)
+            {
+                for (int i = 0; i < TabCount; i++)
+                {
+                    int b = GetTabRect(i).Bottom;
+                    if (b > stripBottom) stripBottom = b;
+                }
+            }
+
+            using (SolidBrush bgBr = new SolidBrush(Theme.Bg))
+            {
+                g.FillRectangle(bgBr, 0, 0, Width, Width > 0 ? Height : stripBottom);
+            }
+            using (Pen divPen = new Pen(Theme.Border, 1f))
+            {
+                g.DrawLine(divPen, 0, stripBottom, Width, stripBottom);
+                Rectangle dr = DisplayRectangle;
+                if (dr.Width > 2 && dr.Height > 2)
+                {
+                    g.DrawRectangle(divPen, dr.X - 1, dr.Y - 1, dr.Width + 1, dr.Height + 1);
+                }
+            }
+
+            for (int i = 0; i < TabCount; i++)
+            {
+                Rectangle r = GetTabRect(i);
+                bool sel = (i == SelectedIndex);
+                bool hov = (i == _hoverIdx);
+                Rectangle tabRect = sel
+                    ? new Rectangle(r.X, r.Y + 1, Math.Max(4, r.Width), Math.Max(4, stripBottom - r.Y))
+                    : new Rectangle(r.X + 1, r.Y + 3, Math.Max(4, r.Width - 2), Math.Max(4, stripBottom - r.Y - 3));
+
+                Color fill = sel ? Theme.Panel : (hov ? Theme.PanelAlt : Theme.Bg);
+                using (SolidBrush br = new SolidBrush(fill))
+                {
+                    g.FillRectangle(br, tabRect);
+                }
+
+                if (sel)
+                {
+                    using (Pen bp = new Pen(Theme.Border, 1f))
+                    {
+                        g.DrawLine(bp, tabRect.Left, tabRect.Bottom, tabRect.Left, tabRect.Top);
+                        g.DrawLine(bp, tabRect.Left, tabRect.Top, tabRect.Right - 1, tabRect.Top);
+                        g.DrawLine(bp, tabRect.Right - 1, tabRect.Top, tabRect.Right - 1, tabRect.Bottom);
+                    }
+                    using (SolidBrush accent = new SolidBrush(Theme.Primary))
+                    {
+                        g.FillRectangle(accent, tabRect.Left + 1, tabRect.Bottom - 2, Math.Max(2, tabRect.Width - 2), 2);
+                    }
+                }
+
+                Font f = sel ? Theme.BodyBoldFont : Theme.BodyFont;
+                Color tc = sel ? (Theme.IsDark ? Theme.PrimaryText : Theme.Text) : (hov ? Theme.Text : Theme.Muted);
+                string title = TabPages[i].Text ?? "";
+                TextRenderer.DrawText(g, title, f, tabRect, tc,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            }
         }
     }
 
@@ -1064,7 +1231,7 @@ namespace Etabli
             err.AutoSize = false;
             err.Height = 0;
             err.Font = Theme.SmallFont;
-            err.ForeColor = Theme.Danger;
+            err.ForeColor = Theme.DangerText;
             err.TextAlign = ContentAlignment.TopLeft;
 
             int baseH = l.Height + fieldRow.Height + 8;
@@ -1133,7 +1300,7 @@ namespace Etabli
             err.AutoSize = false;
             err.Height = 0;
             err.Font = Theme.SmallFont;
-            err.ForeColor = Theme.Danger;
+            err.ForeColor = Theme.DangerText;
 
             int baseH = l.Height + rowH + 8;
             p.Height = baseH;
@@ -1161,6 +1328,7 @@ namespace Etabli
         internal static bool SuppressDialogs = false;
         internal static string LastNotifyMessage = "";
         internal static string LastErrorMessage = "";
+        internal static string LastModalErrorMessage = "";
 
         public static void Notify(string message) { ShowToast(message, ToastKind.Ok); }
         public static void Notify(IWin32Window owner, string message) { ShowToast(message, ToastKind.Ok); }
@@ -1203,6 +1371,7 @@ namespace Etabli
         public static void Error(IWin32Window owner, string message)
         {
             LastErrorMessage = message ?? "";
+            LastModalErrorMessage = message ?? "";
             if (SuppressDialogs) return;
             MessageBox.Show(owner, message, "Établi", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }

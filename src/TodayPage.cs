@@ -28,38 +28,44 @@ namespace Etabli
 
             _kpiRow = new TableLayoutPanel();
             _kpiRow.Name = "today.kpi";
-            _kpiRow.Height = 88;
+            _kpiRow.Height = 84;
             _kpiRow.ColumnCount = 4;
             _kpiRow.RowCount = 1;
-            _kpiRow.Padding = new Padding(Theme.S3, Theme.S2, Theme.S3, Theme.S1);
+            _kpiRow.Padding = new Padding(Theme.S3, Theme.S1, Theme.S3, Theme.S1);
             _kpiRow.BackColor = Theme.Bg;
             for (int c = 0; c < 4; c++) _kpiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
             _kpiRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            _kpiRow.Controls.Add(MakeKpiCard("À livrer aujourd'hui", "kpi.due.value", out _kpiDueVal), 0, 0);
-            _kpiRow.Controls.Add(MakeKpiCard("En retard", "kpi.late.value", out _kpiLateVal), 1, 0);
-            _kpiRow.Controls.Add(MakeKpiCard("Essayages du jour", "kpi.fit.value", out _kpiFitVal), 2, 0);
-            _kpiRow.Controls.Add(MakeKpiCard("Factures en retard", "kpi.inv.value", out _kpiInvVal), 3, 0);
+            _kpiRow.Controls.Add(MakeKpiCard("À livrer aujourd'hui", "kpi.due.value", "today", out _kpiDueVal), 0, 0);
+            _kpiRow.Controls.Add(MakeKpiCard("En retard", "kpi.late.value", "works", out _kpiLateVal), 1, 0);
+            _kpiRow.Controls.Add(MakeKpiCard("Essayages du jour", "kpi.fit.value", "prod", out _kpiFitVal), 2, 0);
+            _kpiRow.Controls.Add(MakeKpiCard("Factures en retard", "kpi.inv.value", "billing", out _kpiInvVal), 3, 0);
 
             _grid = new TableLayoutPanel();
             _grid.Name = "today.grid";
-            _grid.ColumnCount = 2;
-            _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            _grid.ColumnCount = 3;
+            _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
             _grid.AutoScroll = true;
-            _grid.Padding = new Padding(Theme.S2);
+            _grid.Padding = new Padding(Theme.S2, Theme.S1, Theme.S2, Theme.S1);
 
             Ui.Stack(this, _grid, new Control[] { top, _kpiRow }, null);
 
             RefreshData();
         }
 
-        private Control MakeKpiCard(string titleText, string valueName, out Label valueLbl)
+        private Control MakeKpiCard(string titleText, string valueName, string iconKey, out Label valueLbl)
         {
             Panel card = Ui.Card();
             card.Dock = DockStyle.Fill;
             card.Margin = new Padding(Theme.S1);
             card.Padding = new Padding(Theme.S3, Theme.S2, Theme.S3, Theme.S1);
+
+            Panel topRow = new Panel();
+            topRow.Height = 24;
+            topRow.BackColor = Theme.Panel;
+            topRow.Margin = new Padding(0);
 
             Label cap = new Label();
             cap.Text = titleText;
@@ -67,8 +73,21 @@ namespace Etabli
             cap.ForeColor = Theme.Muted;
             cap.BackColor = Theme.Panel;
             cap.AutoSize = false;
-            cap.Height = 18;
+            cap.Dock = DockStyle.Fill;
             cap.TextAlign = ContentAlignment.MiddleLeft;
+
+            Panel iconBox = new Panel();
+            iconBox.Width = 26;
+            iconBox.Dock = DockStyle.Right;
+            iconBox.BackColor = Theme.Panel;
+            iconBox.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                UiIcons.Draw(e.Graphics, iconKey, new Rectangle(4, 3, 18, 18), Theme.PrimaryText);
+            };
+
+            topRow.Controls.Add(cap);
+            topRow.Controls.Add(iconBox);
 
             valueLbl = new Label();
             valueLbl.Name = valueName;
@@ -80,7 +99,7 @@ namespace Etabli
             valueLbl.AutoSize = false;
             valueLbl.TextAlign = ContentAlignment.MiddleLeft;
 
-            Ui.Stack(card, valueLbl, new Control[] { cap }, null);
+            Ui.Stack(card, valueLbl, new Control[] { topRow }, null);
             return card;
         }
 
@@ -113,8 +132,8 @@ namespace Etabli
             }
             List<Facture> overdueInv = Store.OverdueInvoices();
 
-            Color alertTone = Theme.IsDark ? Theme.Text : Theme.Danger;
-            Color warnTone = Theme.IsDark ? Theme.Text : Theme.Warn;
+            Color alertTone = Theme.DangerText;
+            Color warnTone = Theme.WarnText;
 
             if (_kpiDueVal != null)
             {
@@ -233,18 +252,24 @@ namespace Etabli
             }
             sections.Add(s);
 
-            int rows = (sections.Count + 1) / 2;
-            _grid.RowCount = rows;
-            for (int r = 0; r < rows; r++)
+            int gridCount = sections.Count - 1; // 12 sections sur 3 colonnes -> 4 lignes, dernière carte pleine largeur sur ligne 4
+            int gridRows = (gridCount + 2) / 3;
+            int totalRows = gridRows + 1;
+            _grid.RowCount = totalRows + 1;
+            for (int r = 0; r < totalRows; r++)
             {
                 _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             }
-            for (int i = 0; i < sections.Count; i++)
+            _grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            for (int i = 0; i < gridCount; i++)
             {
-                int col = i % 2;
-                int row = i / 2;
+                int col = i % 3;
+                int row = i / 3;
                 _grid.Controls.Add(MakeCard(sections[i]), col, row);
             }
+            Control statusCard = MakeCard(sections[sections.Count - 1]);
+            _grid.Controls.Add(statusCard, 0, gridRows);
+            _grid.SetColumnSpan(statusCard, 3);
             _grid.ResumeLayout(true);
         }
 
@@ -261,19 +286,32 @@ namespace Etabli
         {
             Panel card = Ui.Card();
             card.Dock = DockStyle.Fill;
-            card.Margin = new Padding(Theme.S1);
-            card.Padding = new Padding(Theme.S3, Theme.S2, Theme.S3, Theme.S2);
-            int cardH = 56 + Math.Min(6, Math.Max(1, s.Items.Count)) * 22;
-            bool showResetBtn = s.Title == "État du poste" && LicenseState.ReadOnly &&
+            card.Margin = new Padding(2);
+            card.Padding = new Padding(10, 5, 10, 5);
+            bool isPostStatus = s.Title == "État du poste";
+            bool showResetBtn = isPostStatus && LicenseState.ReadOnly &&
                 Store.CurrentUser != null && Store.CurrentUser.Role == "gerant";
-            if (showResetBtn) cardH += 36;
+            int cardH;
+            if (isPostStatus)
+            {
+                int extraRows = s.Items.Count > 3 ? 18 : 0;
+                cardH = 54 + extraRows + (showResetBtn ? 34 : 0);
+            }
+            else if (s.Items.Count == 0)
+            {
+                cardH = 44;
+            }
+            else
+            {
+                cardH = 38 + Math.Min(4, s.Items.Count) * 18;
+            }
             card.Height = cardH;
             card.MinimumSize = new Size(0, cardH);
 
             Label title = new Label();
             title.Text = s.Title + " (" + s.Items.Count + ")";
             title.AutoSize = false;
-            title.Height = 26;
+            title.Height = 20;
             title.Font = Theme.BodyBoldFont;
             title.ForeColor = s.TitleColor;
             title.BackColor = Theme.Panel;
@@ -290,6 +328,27 @@ namespace Etabli
                 empty.BackColor = Theme.Panel;
                 empty.TextAlign = ContentAlignment.MiddleLeft;
                 content = empty;
+            }
+            else if (isPostStatus)
+            {
+                FlowLayoutPanel row = new FlowLayoutPanel();
+                row.FlowDirection = FlowDirection.LeftToRight;
+                row.WrapContents = true;
+                row.BackColor = Theme.Panel;
+                row.Margin = new Padding(0);
+                row.Padding = new Padding(0);
+                for (int i = 0; i < s.Items.Count; i++)
+                {
+                    Label itemLbl = new Label();
+                    itemLbl.Text = (i > 0 ? "•  " : "") + s.Items[i];
+                    itemLbl.AutoSize = true;
+                    itemLbl.Font = Theme.SmallFont;
+                    itemLbl.ForeColor = Theme.Text;
+                    itemLbl.BackColor = Theme.Panel;
+                    itemLbl.Margin = new Padding(0, 1, 14, 1);
+                    row.Controls.Add(itemLbl);
+                }
+                content = row;
             }
             else
             {
@@ -332,7 +391,7 @@ namespace Etabli
             {
                 FlowLayoutPanel bottom = new FlowLayoutPanel();
                 bottom.FlowDirection = FlowDirection.LeftToRight;
-                bottom.Height = 34;
+                bottom.Height = 32;
                 bottom.Padding = new Padding(0, Theme.S1, 0, 0);
                 bottom.BackColor = Theme.Panel;
                 FlatButton resetBtn = FlatButton.SecondaryBtn("Réinitialiser le suivi de dates…");

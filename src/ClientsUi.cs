@@ -20,6 +20,7 @@ namespace Etabli
 
         private TextBox _search;
         private DataGridView _grid;
+        private EmptyStatePanel _empty;
         private FlatButton _btnNew;
         private FlatButton _btnEdit;
         private FlatButton _btnDup;
@@ -131,7 +132,19 @@ namespace Etabli
                 _selectedId = c.Id;
                 RefreshDetail();
             };
-            master.Controls.Add(_grid);
+
+            Panel host = new Panel();
+            host.Dock = DockStyle.Fill;
+            host.BackColor = Theme.Panel;
+            _empty = new EmptyStatePanel(
+                "Aucun cabinet",
+                "Créez un cabinet client pour démarrer.",
+                "Nouveau cabinet",
+                delegate { NewClient(); });
+            _empty.Visible = false;
+            host.Controls.Add(_empty);
+            host.Controls.Add(_grid);
+            master.Controls.Add(host);
 
             Controls.Add(master);
         }
@@ -143,7 +156,7 @@ namespace Etabli
             detail.BackColor = Theme.Bg;
             detail.Padding = new Padding(12, 8, 12, 12);
 
-            TabControl tabs = new TabControl();
+            UiTabControl tabs = new UiTabControl();
             tabs.Dock = DockStyle.Fill;
             tabs.Font = Theme.BodyFont;
             tabs.TabPages.Add(BuildFicheTab());
@@ -234,7 +247,7 @@ namespace Etabli
             _btnOpenWork = FlatButton.SecondaryBtn("Ouvrir le travail");
             _btnOpenWork.Click += delegate
             {
-                if (_workGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un travail."); return; }
+                if (_workGrid.SelectedRows.Count == 0) { Ui.Error(this, "Sélectionnez un travail."); return; }
                 Travail t = _workGrid.SelectedRows[0].Tag as Travail;
                 if (t != null && OpenWork != null) OpenWork(t);
             };
@@ -327,6 +340,9 @@ namespace Etabli
             }
             if (_grid.Rows.Count == 0) _selectedId = "";
             if (idx >= 0) _grid.CurrentCell = _grid.Rows[idx].Cells[0];
+            bool empty = _grid.Rows.Count == 0;
+            if (_empty != null) _empty.Visible = empty;
+            _grid.Visible = !empty;
             _loading = false;
             RefreshDetail();
         }
@@ -379,7 +395,7 @@ namespace Etabli
             _vNotes.Text = c.Notes;
             long bal = Store.ClientBalance(c.Id);
             _fSolde.Text = "Solde dû : " + Eur(bal);
-            _fSolde.ForeColor = Theme.IsDark ? Theme.Text : (bal > 0 ? Theme.Warn : Theme.Ok);
+            _fSolde.ForeColor = bal > 0 ? Theme.WarnText : Theme.OkText;
             LoadWorks(c);
             LoadPrescripteurs(c);
             LoadPatients(c);
@@ -454,7 +470,7 @@ namespace Etabli
                 _selectedId = c.Id;
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void EditSelectedClient()
@@ -469,7 +485,7 @@ namespace Etabli
                 Ui.Notify("Cabinet enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void DuplicateSelectedClient()
@@ -503,7 +519,7 @@ namespace Etabli
                 _selectedId = c.Id;
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void DeactivateSelectedClient()
@@ -522,7 +538,7 @@ namespace Etabli
                 _selectedId = "";
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // =================================================================
@@ -543,12 +559,12 @@ namespace Etabli
                 Ui.Notify("Praticien enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void EditSelectedPrescripteur()
         {
-            if (_prescGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un praticien."); return; }
+            if (_prescGrid.SelectedRows.Count == 0) { Ui.Error(this, "Sélectionnez un praticien."); return; }
             Prescripteur p = _prescGrid.SelectedRows[0].Tag as Prescripteur;
             if (p == null) return;
             PrescripteurEditForm f = new PrescripteurEditForm(p, "Modifier le praticien");
@@ -559,7 +575,7 @@ namespace Etabli
                 Ui.Notify("Praticien enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // =================================================================
@@ -580,19 +596,19 @@ namespace Etabli
                 Patient m = Store.MatchPatient(c.Id, p.Code, p.Nom);
                 if (m != null && m.Id != p.Id)
                 {
-                    Ui.NotifyError("Un patient correspondant existe déjà : " + m.Code + ".");
+                    Ui.Error(this, "Un patient correspondant existe déjà : " + m.Code + ".");
                     return;
                 }
                 Store.SavePatient(p);
                 Ui.Notify("Patient " + p.Code + " enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void EditSelectedPatient()
         {
-            if (_patGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un patient."); return; }
+            if (_patGrid.SelectedRows.Count == 0) { Ui.Error(this, "Sélectionnez un patient."); return; }
             int idx = _patGrid.SelectedRows[0].Index;
             if (idx < 0 || idx >= _patGrid.Rows.Count) return;
             string code = _patGrid.Rows[idx].Cells[0].Value as string;
@@ -601,7 +617,7 @@ namespace Etabli
             {
                 if (x.Code == code) { p = x; break; }
             }
-            if (p == null) { Ui.NotifyError("Patient introuvable."); return; }
+            if (p == null) { Ui.Error(this, "Patient introuvable."); return; }
             PatientEditForm f = new PatientEditForm(p, "Modifier le patient");
             if (f.ShowDialog(this) != DialogResult.OK) return;
             try
@@ -609,14 +625,14 @@ namespace Etabli
                 Patient m = Store.MatchPatient(p.ClientId, p.Code, p.Nom);
                 if (m != null && m.Id != p.Id)
                 {
-                    Ui.NotifyError("Un patient correspondant existe déjà : " + m.Code + ".");
+                    Ui.Error(this, "Un patient correspondant existe déjà : " + m.Code + ".");
                     return;
                 }
                 Store.SavePatient(p);
                 Ui.Notify("Patient enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // =================================================================
@@ -702,17 +718,17 @@ namespace Etabli
             private bool Apply()
             {
                 string nom = _nom.Text.Trim();
-                if (nom.Length < 2) { Ui.NotifyError("Nom du cabinet requis (2 caractères minimum)."); return false; }
+                if (nom.Length < 2) { Ui.Error(this, "Nom du cabinet requis (2 caractères minimum)."); return false; }
                 int jours;
                 if (!int.TryParse(_jours.Text.Trim(), out jours) || jours < 0)
                 {
-                    Ui.NotifyError("Délai de paiement invalide.");
+                    Ui.Error(this, "Délai de paiement invalide.");
                     return false;
                 }
                 int remise = 0;
                 try { remise = (int)Store.ParseDecimalCents(_remise.Text.Trim()); }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); return false; }
-                if (remise < 0 || remise > 10000) { Ui.NotifyError("Remise invalide (0 à 100 %)."); return false; }
+                catch (Exception ex) { Ui.Error(this, ex.Message); return false; }
+                if (remise < 0 || remise > 10000) { Ui.Error(this, "Remise invalide (0 à 100 %)."); return false; }
                 _c.Nom = nom;
                 _c.Contact = _contact.Text.Trim();
                 _c.Telephone = _tel.Text.Trim();
@@ -776,7 +792,7 @@ namespace Etabli
             private bool Apply()
             {
                 string nom = _nom.Text.Trim();
-                if (nom.Length < 2) { Ui.NotifyError("Nom du praticien requis."); return false; }
+                if (nom.Length < 2) { Ui.Error(this, "Nom du praticien requis."); return false; }
                 _p.Nom = nom;
                 _p.Rpps = _rpps.Text.Trim();
                 return true;
@@ -849,7 +865,7 @@ namespace Etabli
                 if (a.Length == 0) annee = 0;
                 else if (!int.TryParse(a, out annee) || annee < 1900 || annee > 2100)
                 {
-                    Ui.NotifyError("Année de naissance invalide.");
+                    Ui.Error(this, "Année de naissance invalide.");
                     return false;
                 }
                 _p.Code = _code.Text.Trim();
@@ -887,7 +903,7 @@ namespace Etabli
             FlatButton ok = FlatButton.PrimaryBtn("Valider");
             ok.Click += delegate
             {
-                if (input.Text.Trim().Length == 0) { Ui.NotifyError("Saisie requise."); return; }
+                if (input.Text.Trim().Length == 0) { Ui.Error(f, "Saisie requise."); return; }
                 f.DialogResult = DialogResult.OK;
                 f.Close();
             };

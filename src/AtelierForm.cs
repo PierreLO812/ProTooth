@@ -158,7 +158,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             };
             btnWrap.Controls.Add(ok);

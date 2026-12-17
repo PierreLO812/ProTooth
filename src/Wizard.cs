@@ -697,8 +697,8 @@ namespace Etabli
         private void UpdateStrength()
         {
             string issue = Store.PasswordIssue(_pass1.Text);
-            if (issue.Length == 0) _strength.ForeColor = Theme.Ok;
-            else _strength.ForeColor = Theme.Danger;
+            if (issue.Length == 0) _strength.ForeColor = Theme.OkText;
+            else _strength.ForeColor = Theme.DangerText;
             _strength.Text = issue.Length == 0 ? "Robustesse : suffisante." : "Robustesse : " + issue;
         }
 
@@ -707,7 +707,7 @@ namespace Etabli
             if (_step == 0)
             {
                 string f = _folder.Text.Trim();
-                if (f.Length == 0) { Ui.NotifyError("Choisissez un dossier de données."); return false; }
+                if (f.Length == 0) { Ui.Error(this, "Choisissez un dossier de données."); return false; }
                 try
                 {
                     if (!Directory.Exists(f)) Directory.CreateDirectory(f);
@@ -717,27 +717,27 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError("Dossier inaccessible : " + ex.Message);
+                    Ui.Error(this, "Dossier inaccessible : " + ex.Message);
                     return false;
                 }
                 return true;
             }
             if (_step == 1)
             {
-                if (_rs.Text.Trim().Length < 2) { Ui.NotifyError("La raison sociale est obligatoire."); return false; }
+                if (_rs.Text.Trim().Length < 2) { Ui.Error(this, "La raison sociale est obligatoire."); return false; }
                 return true;
             }
             if (_step == 2)
             {
-                if (_login.Text.Trim().Length < 2) { Ui.NotifyError("Identifiant obligatoire."); return false; }
-                if (_pass1.Text != _pass2.Text) { Ui.NotifyError("Les mots de passe ne correspondent pas."); return false; }
+                if (_login.Text.Trim().Length < 2) { Ui.Error(this, "Identifiant obligatoire."); return false; }
+                if (_pass1.Text != _pass2.Text) { Ui.Error(this, "Les mots de passe ne correspondent pas."); return false; }
                 string issue = Store.PasswordIssue(_pass1.Text);
-                if (issue.Length > 0) { Ui.NotifyError("Mot de passe trop faible : " + issue); return false; }
+                if (issue.Length > 0) { Ui.Error(this, "Mot de passe trop faible : " + issue); return false; }
                 return true;
             }
             if (_step == 3)
             {
-                if (_noted == null || !_noted.Checked) { Ui.NotifyError("Cochez la case après avoir noté la phrase."); return false; }
+                if (_noted == null || !_noted.Checked) { Ui.Error(this, "Cochez la case après avoir noté la phrase."); return false; }
                 return true;
             }
             if (_step == 4)
@@ -747,7 +747,7 @@ namespace Etabli
                 string w2 = _word2.Text.Trim().ToLowerInvariant();
                 if (w1 != words[_idx1] || w2 != words[_idx2])
                 {
-                    Ui.NotifyError("Mots incorrects : recopiez-les depuis votre note.");
+                    Ui.Error(this, "Mots incorrects : recopiez-les depuis votre note.");
                     return false;
                 }
                 return true;
@@ -777,7 +777,7 @@ namespace Etabli
                     }
                     catch (Exception ex)
                     {
-                        Ui.NotifyError("Impossible de préparer le coffre : " + ex.Message);
+                        Ui.Error(this, "Impossible de préparer le coffre : " + ex.Message);
                         return;
                     }
                     // deux mots au hasard pour la validation

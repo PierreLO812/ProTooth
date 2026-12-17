@@ -60,10 +60,13 @@ namespace Etabli
         public static Color DangerHover;
         public static Color DangerPressed;
         public static Color DangerBg;
+        public static Color DangerText;
         public static Color Ok;
         public static Color OkBg;
+        public static Color OkText;
         public static Color Warn;
         public static Color WarnBg;
+        public static Color WarnText;
         public static Color Amber;
 
         public static Color SecondaryHover;
@@ -78,6 +81,28 @@ namespace Etabli
         public static Color SidebarActive;
         public static Color SidebarText;
         public static Color SidebarMuted;
+
+        // Constantes de référence clair/sombre pour remapper à chaud sans perte
+        private static readonly Color LightPrimaryText = Color.FromArgb(14, 116, 144);
+        private static readonly Color DarkPrimaryText = Color.FromArgb(56, 189, 248);
+        private static readonly Color LightPrimaryLight = Color.FromArgb(224, 242, 254);
+        private static readonly Color DarkPrimaryLight = Color.FromArgb(22, 78, 99);
+        private static readonly Color LightBg = Color.FromArgb(246, 248, 250);
+        private static readonly Color DarkBg = Color.FromArgb(15, 23, 42);
+        private static readonly Color LightPanel = Color.FromArgb(255, 255, 255);
+        private static readonly Color DarkPanel = Color.FromArgb(30, 41, 59);
+        private static readonly Color LightPanelAlt = Color.FromArgb(241, 245, 249);
+        private static readonly Color DarkPanelAlt = Color.FromArgb(51, 65, 85);
+        private static readonly Color LightText = Color.FromArgb(15, 23, 42);
+        private static readonly Color DarkText = Color.FromArgb(241, 245, 249);
+        private static readonly Color LightMuted = Color.FromArgb(71, 85, 105);
+        private static readonly Color DarkMuted = Color.FromArgb(148, 163, 184);
+        private static readonly Color LightOk = Color.FromArgb(21, 128, 61);
+        private static readonly Color DarkOkText = Color.FromArgb(74, 222, 128);
+        private static readonly Color LightWarn = Color.FromArgb(146, 64, 14);
+        private static readonly Color DarkWarnText = Color.FromArgb(251, 191, 36);
+        private static readonly Color LightDanger = Color.FromArgb(185, 28, 28);
+        private static readonly Color DarkDangerText = Color.FromArgb(248, 113, 113);
 
         // Statuts dents (schéma dentaire — conservés sobres)
         public static Color ToothSain = Color.White;
@@ -195,11 +220,14 @@ namespace Etabli
                 DangerHover = Color.FromArgb(153, 27, 27);
                 DangerPressed = Color.FromArgb(127, 29, 29);
                 DangerBg = Color.FromArgb(254, 226, 226);      // #FEE2E2
+                DangerText = Color.FromArgb(185, 28, 28);
 
                 Ok = Color.FromArgb(21, 128, 61);              // #15803D
                 OkBg = Color.FromArgb(220, 252, 231);          // #DCFCE7
+                OkText = Color.FromArgb(21, 128, 61);
                 Warn = Color.FromArgb(146, 64, 14);            // #92400E
                 WarnBg = Color.FromArgb(254, 243, 199);        // #FEF3C7
+                WarnText = Color.FromArgb(146, 64, 14);
                 Amber = Color.FromArgb(217, 119, 6);
 
                 SecondaryHover = Color.FromArgb(241, 245, 249);
@@ -232,11 +260,14 @@ namespace Etabli
                 DangerHover = Color.FromArgb(153, 27, 27);
                 DangerPressed = Color.FromArgb(127, 29, 29);
                 DangerBg = Color.FromArgb(254, 226, 226);
+                DangerText = Color.FromArgb(248, 113, 113);    // #F87171 (>= 5.3:1 sur #1E293B)
 
                 Ok = Color.FromArgb(21, 128, 61);
                 OkBg = Color.FromArgb(220, 252, 231);
+                OkText = Color.FromArgb(74, 222, 128);         // #4ADE80 (>= 8.5:1 sur #1E293B)
                 Warn = Color.FromArgb(146, 64, 14);
                 WarnBg = Color.FromArgb(254, 243, 199);
+                WarnText = Color.FromArgb(251, 191, 36);       // #FBBF24 (>= 8.4:1 sur #1E293B)
                 Amber = Color.FromArgb(245, 158, 11);
 
                 SecondaryHover = Color.FromArgb(51, 65, 85);
@@ -259,6 +290,128 @@ namespace Etabli
             {
                 try { ev(); } catch { }
             }
+        }
+
+        private static bool SameRgb(Color a, Color b)
+        {
+            return a.A == b.A && a.R == b.R && a.G == b.G && a.B == b.B;
+        }
+
+        public static void ApplyToTree(Control c)
+        {
+            if (c == null || c.IsDisposed) return;
+
+            if (c.Name == "main.sidebar")
+            {
+                c.Invalidate(true);
+                return;
+            }
+            if ((c.Tag as string) == "theme-exempt" ||
+                c.GetType().Name.IndexOf("View3D", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                c.GetType().Name.IndexOf("Swatch", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return;
+            }
+            if (c.Name == "header.user")
+            {
+                c.BackColor = Primary;
+                c.ForeColor = Color.White;
+                return;
+            }
+
+            FlatButton fb = c as FlatButton;
+            if (fb != null)
+            {
+                if (fb.Variant == ButtonVariant.Primary) { fb.BaseBackColor = Primary; fb.BackColor = Primary; fb.BaseForeColor = Color.White; fb.ForeColor = Color.White; }
+                else if (fb.Variant == ButtonVariant.Secondary) { fb.BaseBackColor = Panel; fb.BackColor = Panel; fb.BaseForeColor = Text; fb.ForeColor = Text; }
+                else if (fb.Variant == ButtonVariant.Danger) { fb.BaseBackColor = Danger; fb.BackColor = Danger; fb.BaseForeColor = Color.White; fb.ForeColor = Color.White; }
+                else if (fb.Variant == ButtonVariant.Ghost) { fb.BaseBackColor = Bg; fb.BackColor = Bg; fb.BaseForeColor = Text; fb.ForeColor = Text; }
+                fb.Invalidate();
+                return;
+            }
+
+            DataGridView dgv = c as DataGridView;
+            if (dgv != null)
+            {
+                UiGrid.ApplyTheme(dgv);
+                return;
+            }
+
+            CardPanel cp = c as CardPanel;
+            if (cp != null)
+            {
+                cp.BackColor = Panel;
+                cp.ForeColor = Text;
+                cp.Invalidate();
+                foreach (Control ch in cp.Controls) ApplyToTree(ch);
+                return;
+            }
+
+            UiFieldBox ufb = c as UiFieldBox;
+            if (ufb != null)
+            {
+                ufb.ApplyTheme();
+                foreach (Control ch in ufb.Controls) ApplyToTree(ch);
+                return;
+            }
+
+            EmptyStatePanel esp = c as EmptyStatePanel;
+            if (esp != null)
+            {
+                esp.ApplyTheme();
+                return;
+            }
+
+            UiTabControl utc = c as UiTabControl;
+            if (utc != null)
+            {
+                utc.ApplyTheme();
+                foreach (Control ch in utc.Controls) ApplyToTree(ch);
+                return;
+            }
+
+            // Remapping générique des surfaces et couleurs de texte
+            Color bc = c.BackColor;
+            if (SameRgb(bc, LightPanel) || SameRgb(bc, DarkPanel))
+                c.BackColor = Panel;
+            else if (SameRgb(bc, LightPanelAlt) || SameRgb(bc, DarkPanelAlt))
+                c.BackColor = PanelAlt;
+            else if (SameRgb(bc, LightBg) || SameRgb(bc, DarkBg))
+                c.BackColor = Bg;
+            else if (SameRgb(bc, LightPrimaryLight) || SameRgb(bc, DarkPrimaryLight))
+                c.BackColor = PrimaryLight;
+            else if (IsDark && bc != Color.Transparent && bc.A == 255 && bc.GetBrightness() > 0.55f)
+            {
+                if (c is TextBox || c is ComboBox || c is ListBox || c is CheckedListBox || c.Parent is CardPanel)
+                    c.BackColor = Panel;
+                else
+                    c.BackColor = c.Parent != null ? c.Parent.BackColor : Bg;
+            }
+
+            Color fc = c.ForeColor;
+            if (SameRgb(fc, LightText) || SameRgb(fc, DarkText) || fc == SystemColors.ControlText || fc == SystemColors.WindowText || SameRgb(fc, Color.Black))
+                c.ForeColor = Text;
+            else if (SameRgb(fc, LightMuted) || SameRgb(fc, DarkMuted))
+                c.ForeColor = Muted;
+            else if (SameRgb(fc, LightPrimaryText) || SameRgb(fc, DarkPrimaryText))
+                c.ForeColor = PrimaryText;
+            else if (SameRgb(fc, LightOk) || SameRgb(fc, DarkOkText))
+                c.ForeColor = OkText;
+            else if (SameRgb(fc, LightWarn) || SameRgb(fc, DarkWarnText))
+                c.ForeColor = WarnText;
+            else if (SameRgb(fc, LightDanger) || SameRgb(fc, DarkDangerText))
+                c.ForeColor = DangerText;
+            else if (IsDark && fc.GetBrightness() < 0.42f)
+                c.ForeColor = Text;
+            else if (!IsDark && fc.GetBrightness() > 0.80f && c.BackColor.GetBrightness() > 0.50f)
+                c.ForeColor = Text;
+
+            Button plainBtn = c as Button;
+            if (plainBtn != null && plainBtn.FlatStyle == FlatStyle.Flat)
+                plainBtn.FlatAppearance.BorderColor = Border;
+
+            c.Invalidate();
+            foreach (Control ch in c.Controls) ApplyToTree(ch);
         }
 
         private static bool IsWindowsDarkMode()

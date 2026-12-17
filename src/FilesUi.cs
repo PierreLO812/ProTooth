@@ -19,6 +19,9 @@ namespace Etabli
     public class ReceptionPage : UserControl
     {
         private DataGridView _grid;
+        private EmptyStatePanel _empty;
+        private FlatButton _createBtn;
+        private FlatButton _attachBtn;
         private Label _hint;
         private List<string> _paths = new List<string>();
         private Timer _timer;
@@ -42,14 +45,14 @@ namespace Etabli
 
             FlowLayoutPanel bar = Ui.Toolbar();
             bar.Padding = new Padding(8, 6, 8, 6);
-            FlatButton create = FlatButton.PrimaryBtn("Créer un travail depuis ce fichier");
-            create.Click += delegate { CreateFromSelected(); };
-            FlatButton attach = FlatButton.SecondaryBtn("Associer à un travail…");
-            attach.Click += delegate { AttachSelected(); };
+            _createBtn = FlatButton.PrimaryBtn("Créer un travail depuis ce fichier");
+            _createBtn.Click += delegate { CreateFromSelected(); };
+            _attachBtn = FlatButton.SecondaryBtn("Associer à un travail…");
+            _attachBtn.Click += delegate { AttachSelected(); };
             FlatButton refresh = FlatButton.GhostBtn("Actualiser (F5)");
             refresh.Click += delegate { RefreshData(); };
-            bar.Controls.Add(create);
-            bar.Controls.Add(attach);
+            bar.Controls.Add(_createBtn);
+            bar.Controls.Add(_attachBtn);
             bar.Controls.Add(refresh);
 
             _grid = new DataGridView();
@@ -59,8 +62,22 @@ namespace Etabli
             _grid.Columns.Add("d", "Déposé le");
             _grid.Columns.Add("s", "État");
             _grid.CellDoubleClick += delegate { CreateFromSelected(); };
+            _grid.SelectionChanged += delegate { UpdateButtons(); };
 
-            Ui.Stack(this, _grid, new Control[] { top }, new Control[] { bar });
+            _empty = new EmptyStatePanel(
+                "Aucun scan en attente",
+                "Déposez un fichier STL, PLY, OBJ ou PDF dans le dossier surveillé puis actualisez.",
+                "Actualiser (F5)",
+                delegate { RefreshData(); });
+
+            Panel host = new Panel();
+            host.Dock = DockStyle.Fill;
+            host.BackColor = Theme.Bg;
+            _grid.Dock = DockStyle.Fill;
+            host.Controls.Add(_grid);
+            host.Controls.Add(_empty);
+
+            Ui.Stack(this, host, new Control[] { top }, new Control[] { bar });
 
             _timer = new Timer();
             _timer.Interval = 15000;
@@ -83,6 +100,13 @@ namespace Etabli
             base.Dispose(disposing);
         }
 
+        private void UpdateButtons()
+        {
+            bool hasSel = _paths.Count > 0 && _grid.CurrentRow != null;
+            if (_createBtn != null) _createBtn.Enabled = hasSel;
+            if (_attachBtn != null) _attachBtn.Enabled = hasSel;
+        }
+
         public void RefreshData()
         {
             _paths.Clear();
@@ -91,12 +115,23 @@ namespace Etabli
             if (inbox.Length == 0 || !Directory.Exists(inbox))
             {
                 _hint.Text = "Dossier surveillé : non configuré (Paramètres › Laboratoire › Dossier inbox).";
+                _empty.Visible = true;
+                _grid.Visible = false;
+                _empty.BringToFront();
+                UpdateButtons();
                 return;
             }
             _hint.Text = "Dossier surveillé : " + inbox;
             string[] files;
             try { files = Directory.GetFiles(inbox); }
-            catch { return; }
+            catch
+            {
+                _empty.Visible = true;
+                _grid.Visible = false;
+                _empty.BringToFront();
+                UpdateButtons();
+                return;
+            }
             foreach (string p in files)
             {
                 // fichier encore en cours d'ecriture par le scanner : on
@@ -113,11 +148,16 @@ namespace Etabli
                 FileInfo fi = new FileInfo(p);
                 _grid.Rows.Add(Path.GetFileName(p), HumanSize(fi.Length), fi.LastWriteTime.ToString("dd/MM/yyyy HH:mm"), "");
             }
+            bool isEmpty = _paths.Count == 0;
+            _empty.Visible = isEmpty;
+            _grid.Visible = !isEmpty;
+            if (isEmpty) _empty.BringToFront();
+            UpdateButtons();
         }
 
         private string SelectedPath()
         {
-            if (_grid.CurrentRow == null) { Ui.NotifyError("Sélectionnez un fichier."); return null; }
+            if (_grid.CurrentRow == null) { Ui.Error(this, "Sélectionnez un fichier."); return null; }
             return _paths[_grid.CurrentRow.Index];
         }
 
@@ -145,7 +185,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshData();
         }
@@ -178,7 +218,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError("Fichier importé, mais le déplacement vers _importes a échoué : " + ex.Message);
+                Ui.Error(this, "Fichier importé, mais le déplacement vers _importes a échoué : " + ex.Message);
             }
         }
 
@@ -298,7 +338,12 @@ namespace Etabli
     public class WorkFilesPanel : UserControl
     {
         private string _travailId;
+        private bool _locked;
         private DataGridView _grid;
+        private FlatButton _view3dBtn;
+        private FlatButton _openBtn;
+        private FlatButton _cadBtn;
+        private FlatButton _delBtn;
         private List<FichierRef> _files = new List<FichierRef>();
 
         public WorkFilesPanel(string travailId)
@@ -311,25 +356,24 @@ namespace Etabli
             bar.Padding = new Padding(8, 6, 8, 6);
 
             Travail t = Store.GetTravail(travailId);
-            bool locked = t != null && (t.Statut == "livre" || t.Statut == "facture" || t.ArchiveAnnee != 0);
+            _locked = t != null && (t.Statut == "livre" || t.Statut == "facture" || t.ArchiveAnnee != 0);
 
             FlatButton add = FlatButton.PrimaryBtn("Ajouter un fichier…");
-            add.Enabled = !locked && Store.Can("files.write");
+            add.Enabled = !_locked && Store.Can("files.write");
             add.Click += delegate { AddFiles(); };
-            FlatButton view3d = FlatButton.SecondaryBtn("Visionneuse 3D");
-            view3d.Click += delegate { View3D(); };
-            FlatButton open = FlatButton.SecondaryBtn("Ouvrir (temporaire)");
-            open.Click += delegate { OpenSelected(); };
-            FlatButton cad = FlatButton.GhostBtn("Exporter pour la CAO…");
-            cad.Click += delegate { ExportCad(); };
-            FlatButton del = FlatButton.DangerBtn("Supprimer…");
-            del.Enabled = !locked && Store.Can("files.write");
-            del.Click += delegate { DeleteSelected(); };
+            _view3dBtn = FlatButton.SecondaryBtn("Visionneuse 3D");
+            _view3dBtn.Click += delegate { View3D(); };
+            _openBtn = FlatButton.SecondaryBtn("Ouvrir (temporaire)");
+            _openBtn.Click += delegate { OpenSelected(); };
+            _cadBtn = FlatButton.GhostBtn("Exporter pour la CAO…");
+            _cadBtn.Click += delegate { ExportCad(); };
+            _delBtn = FlatButton.DangerBtn("Supprimer…");
+            _delBtn.Click += delegate { DeleteSelected(); };
             bar.Controls.Add(add);
-            bar.Controls.Add(view3d);
-            bar.Controls.Add(open);
-            bar.Controls.Add(cad);
-            bar.Controls.Add(del);
+            bar.Controls.Add(_view3dBtn);
+            bar.Controls.Add(_openBtn);
+            bar.Controls.Add(_cadBtn);
+            bar.Controls.Add(_delBtn);
 
             _grid = new DataGridView();
             UiGrid.Setup(_grid);
@@ -339,9 +383,37 @@ namespace Etabli
             _grid.Columns.Add("s", "Taille");
             _grid.Columns.Add("d", "Ajouté le");
             _grid.Columns.Add("u", "Par");
+            _grid.SelectionChanged += delegate { UpdateButtons(); };
             Ui.Stack(this, _grid, new Control[] { bar }, null);
 
             RefreshData();
+        }
+
+        private void UpdateButtons()
+        {
+            bool hasSel = _files.Count > 0 && _grid.CurrentRow != null;
+            if (_view3dBtn != null) _view3dBtn.Enabled = hasSel;
+            if (_openBtn != null) _openBtn.Enabled = hasSel;
+            if (_cadBtn != null) _cadBtn.Enabled = hasSel;
+            if (_delBtn != null) _delBtn.Enabled = hasSel && !_locked && Store.Can("files.write");
+        }
+
+        private static string UserDisplayName(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return "—";
+            if (Store.Data != null && Store.Data.Users != null)
+            {
+                foreach (User u in Store.Data.Users)
+                {
+                    if (u != null && u.Id == userId)
+                    {
+                        if (!string.IsNullOrEmpty(u.DisplayName)) return u.DisplayName;
+                        if (!string.IsNullOrEmpty(u.TechnicianInitials)) return u.TechnicianInitials;
+                        if (!string.IsNullOrEmpty(u.Login)) return u.Login;
+                    }
+                }
+            }
+            return "—";
         }
 
         public void RefreshData()
@@ -351,14 +423,15 @@ namespace Etabli
             foreach (FichierRef f in _files)
             {
                 _grid.Rows.Add(f.Nom, f.Type, f.Version.ToString(), ReceptionPage.HumanSize(f.TailleOctets),
-                    UiGrid.DateFr(f.Utc), f.ParUser);
+                    UiGrid.DateFr(f.Utc), UserDisplayName(f.ParUser));
                 _grid.Rows[_grid.Rows.Count - 1].Tag = f;
             }
+            UpdateButtons();
         }
 
         private FichierRef Selected()
         {
-            if (_grid.CurrentRow == null) { Ui.NotifyError("Sélectionnez un fichier."); return null; }
+            if (_grid.CurrentRow == null) { Ui.Error(this, "Sélectionnez un fichier."); return null; }
             return (FichierRef)_grid.CurrentRow.Tag;
         }
 
@@ -378,7 +451,7 @@ namespace Etabli
                     }
                     catch (Exception ex)
                     {
-                        Ui.NotifyError(Path.GetFileName(p) + " : " + ex.Message);
+                        Ui.Error(this, Path.GetFileName(p) + " : " + ex.Message);
                     }
                 }
                 Ui.Notify("Import chiffré terminé.");
@@ -415,7 +488,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
         }
 
@@ -442,7 +515,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             }
         }
@@ -459,7 +532,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshData();
         }
