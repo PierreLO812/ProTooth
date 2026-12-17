@@ -180,6 +180,7 @@ namespace Etabli
                 "Créez un produit ou installez le catalogue d'exemple.",
                 "Nouveau produit",
                 delegate { NewProduit(); });
+            _empty.Name = "catalog.empty";
             _empty.Visible = false;
             host.Controls.Add(_empty);
             host.Controls.Add(_prodGrid);

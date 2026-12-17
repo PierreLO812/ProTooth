@@ -141,6 +141,7 @@ namespace Etabli
                 "Créez un cabinet client pour démarrer.",
                 "Nouveau cabinet",
                 delegate { NewClient(); });
+            _empty.Name = "clients.empty";
             _empty.Visible = false;
             host.Controls.Add(_empty);
             host.Controls.Add(_grid);

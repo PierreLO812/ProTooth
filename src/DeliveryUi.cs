@@ -118,6 +118,7 @@ namespace Etabli
                 "Créez un bon depuis les travaux prêts ou changez le filtre.",
                 "Créer le BL",
                 delegate { CreateBon(); });
+            _empty.Name = "delivery.empty";
             _empty.Visible = false;
             gridHost.Controls.Add(_empty);
             gridHost.Controls.Add(_grid);

@@ -4,7 +4,7 @@
 ; et le dossier de données choisi à l'assistant).
 
 #define MyAppName "Établi"
-#define AppVersion "1.0.2"
+#define AppVersion "1.0.3"
 #define AppPublisher "PEOSS"
 #define AppExeName "Etabli.exe"
 
@@ -21,7 +21,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 DisableProgramGroupPage=yes
 OutputDir=Output
-OutputBaseFilename=Etabli-Setup-1.0.2
+OutputBaseFilename=Etabli-Setup-1.0.3
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

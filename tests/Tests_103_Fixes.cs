@@ -647,7 +647,7 @@ namespace Etabli.Tests
             Check(File.Exists(indexPath), "T119 docs/qa-screens/index.md existe");
             if (File.Exists(indexPath))
             {
-                string idx = File.ReadAllText(indexPath, Encoding.UTF8);
+                string idx = File.ReadAllText(indexPath, Encoding.UTF8).Replace("\r\n", "\n");
                 MatchCollection rows150 = Regex.Matches(idx, @"^\|[^\n]*-150\.png[^\n]*\|$", RegexOptions.Multiline);
                 Check(rows150.Count > 0, "T119 index.md liste les captures 150 %");
                 foreach (Match m in rows150)

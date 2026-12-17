@@ -154,6 +154,7 @@ namespace Etabli
                 "Générez le brouillon mensuel pour un cabinet pour commencer.",
                 "Brouillon du mois",
                 delegate { DraftMonth(); });
+            _empty.Name = "bill.empty";
 
             Panel gridHost = new Panel();
             gridHost.Dock = DockStyle.Fill;

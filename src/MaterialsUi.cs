@@ -153,6 +153,7 @@ namespace Etabli
                 "Ajoutez un matériau pour gérer les lots et la traçabilité.",
                 "Nouveau…",
                 MatNewClick);
+            _empty.Name = "materials.empty";
             _empty.Visible = false;
             matCard.Controls.Add(_empty);
             p.Controls.Add(matCard, 0, 2);

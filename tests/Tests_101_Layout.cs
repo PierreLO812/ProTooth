@@ -69,6 +69,12 @@ namespace Etabli.Tests
         public static int ProbeDpi150Child()
         {
             uint dpi = 0;
+            if (Environment.GetEnvironmentVariable("ETABLI_TEST_FORCE_96_DPI") == "1")
+            {
+                dpi = 96;
+                Console.WriteLine("DPI=" + dpi);
+                return 0;
+            }
             using (NoActivateHostForm f = new NoActivateHostForm(false))
             {
                 f.ClientSize = new Size(320, 200);
@@ -1296,6 +1302,10 @@ namespace Etabli.Tests
                         tc.SelectedIndex = ti;
                         LayoutAudit.ForceLayout(host);
                         iss.AddRange(LayoutAudit.Audit(host, "WorkForm/" + tc.TabPages[ti].Text + pctTag));
+                        if (shotsDir != null && tc.TabPages[ti].Text == "Fichiers")
+                        {
+                            LayoutAudit.SaveShot(host, Path.Combine(shotsDir, "work-files" + suffix));
+                        }
                     }
                     tc.SelectedIndex = 0;
                     LayoutAudit.ForceLayout(host);
@@ -1528,6 +1538,50 @@ namespace Etabli.Tests
             using (Control host = LayoutAudit.HostControl(wp, scale, realDpi))
             {
                 LayoutAudit.SaveShot(host, Path.Combine(shotsDir, "empty-state" + suffix));
+            }
+            Store.Data.Settings.DossierInbox = "";
+            using (ReceptionPage rp = new ReceptionPage())
+            using (Control host = LayoutAudit.HostControl(rp, scale, realDpi))
+            {
+                LayoutAudit.SaveShot(host, Path.Combine(shotsDir, "empty-recep" + suffix));
+            }
+            bool savedAhead = LicenseState.ClockAhead;
+            string savedAheadDate = LicenseState.ClockAheadDateStr;
+            try
+            {
+                LicenseState.ClockAhead = true;
+                LicenseState.ClockAheadDateStr = "16/01/2027";
+                using (MainForm mf = new MainForm())
+                {
+                    LayoutAudit.PrepareForm(mf, scale, realDpi);
+                    mf.UpdateStatus();
+                    LayoutAudit.ForceLayout(mf);
+                    LayoutAudit.SaveShot(mf, Path.Combine(shotsDir, "clock-ahead" + suffix));
+                }
+            }
+            finally
+            {
+                LicenseState.ClockAhead = savedAhead;
+                LicenseState.ClockAheadDateStr = savedAheadDate;
+            }
+            bool savedDark = Theme.IsDark;
+            Theme.ApplyTheme("clair");
+            try
+            {
+                using (MainForm mf = new MainForm())
+                {
+                    LayoutAudit.PrepareForm(mf, scale, realDpi);
+                    mf.NavTo("today");
+                    LayoutAudit.ForceLayout(mf);
+                    Theme.ApplyTheme("sombre");
+                    Application.DoEvents();
+                    LayoutAudit.ForceLayout(mf);
+                    LayoutAudit.SaveShot(mf, Path.Combine(shotsDir, "hot-dark" + suffix));
+                }
+            }
+            finally
+            {
+                Theme.ApplyTheme(savedDark ? "sombre" : "clair");
             }
             using (Toast t = new Toast("Travail TR-2026-0001 enregistré.", ToastKind.Ok))
             {
