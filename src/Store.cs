@@ -642,10 +642,10 @@ namespace Etabli
             string dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
             string tmp = path + ".tmp";
-            using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.None))
+            using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough))
             {
                 fs.Write(bytes, 0, bytes.Length);
-                fs.Flush();
+                fs.Flush(true);
             }
             if (File.Exists(path))
             {
