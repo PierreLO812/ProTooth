@@ -40,11 +40,14 @@ namespace Etabli
             }
             if (!CheckPassword(password, u.PasswordHash))
             {
-                u.FailedCount++;
-                u.LastFailAt = NowISO();
-                u.FailedCount = Math.Min(u.FailedCount, 20);
-                Audit("auth.fail", "user", u.Id, "Échec de connexion (" + u.FailedCount + ").");
-                if (!UnreadableContainer) { using (SystemWrite("auth.fail")) Save(); }
+                if (!LicenseState.ClockAhead)
+                {
+                    u.FailedCount++;
+                    u.LastFailAt = NowISO();
+                    u.FailedCount = Math.Min(u.FailedCount, 20);
+                    Audit("auth.fail", "user", u.Id, "Échec de connexion (" + u.FailedCount + ").");
+                    if (!UnreadableContainer) { using (SystemWrite("auth.fail")) Save(); }
+                }
                 if (u.FailedCount >= 5)
                 {
                     int wait = Auth.ThrottleSeconds(u.FailedCount);
@@ -53,20 +56,23 @@ namespace Etabli
                 }
                 throw new Exception("Mot de passe incorrect.");
             }
-            if (u.FailedCount > 0)
-            {
-                u.FailedCount = 0;
-                u.LastFailAt = "";
-            }
             CurrentUser = u;
-            Audit("auth.login", "user", u.Id, "Connexion de " + u.DisplayName + ".");
-            if (!UnreadableContainer) { using (SystemWrite("auth.login")) Save(); }
+            if (!LicenseState.ClockAhead)
+            {
+                if (u.FailedCount > 0)
+                {
+                    u.FailedCount = 0;
+                    u.LastFailAt = "";
+                }
+                Audit("auth.login", "user", u.Id, "Connexion de " + u.DisplayName + ".");
+                if (!UnreadableContainer) { using (SystemWrite("auth.login")) Save(); }
+            }
             return u;
         }
 
         public static void Logout()
         {
-            if (CurrentUser != null)
+            if (CurrentUser != null && !LicenseState.ClockAhead)
             {
                 Audit("auth.logout", "user", CurrentUser.Id, "Déconnexion de " + CurrentUser.DisplayName + ".");
             }
@@ -78,6 +84,10 @@ namespace Etabli
         // Autorise en lecture seule de licence (M6 : fermeture sans erreur).
         public static void SetWorkspace(string userId, List<string> openTabs, string detached)
         {
+            if (LicenseState.ClockAhead)
+                throw new ReadOnlyException(!string.IsNullOrEmpty(LicenseState.ClockAheadMessage)
+                    ? LicenseState.ClockAheadMessage
+                    : "Horloge système en avance : écriture refusée.");
             if (WritesBlocked || UnreadableContainer)
                 EnsureWritable("enregistrement de l'espace de travail");
             WorkspaceState ws = null;

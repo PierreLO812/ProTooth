@@ -223,6 +223,15 @@ namespace Etabli.Tests
             Check(!LicenseState.ReadOnly, "T63 jour 0 => ecriture autorisee");
             Check(LicenseState.StatusText().Contains("14 jours restants"), "T63 (m8) pluriel 14 jours restants");
 
+            // 1.0.3 : avance progressive par pas <= MaxForwardJumpDays (2j) : depuis le retrait de
+            // File.GetLastWriteTimeUtc (N1), un saut direct > 2j sans indice intermédiaire est signalé ClockAhead.
+            for (int d = 2; d < 13; d += 2)
+            {
+                int step = d;
+                Clock.Now = delegate { return start.AddDays(step); };
+                LicenseState.Evaluate();
+            }
+
             // Jour 13 => dernier jour d'essai (1 jour restant)
             Clock.Now = delegate { return start.AddDays(13); };
             LicenseState.Evaluate();
@@ -244,6 +253,14 @@ namespace Etabli.Tests
             LicenseState.Evaluate();
             CheckEq("grace", LicenseState.Mode, "T63 jour 15 => grace");
             CheckEq(14, LicenseState.DaysLeft, "T63 jour 15 => 14 jours de courtoisie");
+
+            // 1.0.3 : avance progressive 15 -> 28 par pas <= MaxForwardJumpDays (2j)
+            for (int d = 17; d < 28; d += 2)
+            {
+                int step = d;
+                Clock.Now = delegate { return start.AddDays(step); };
+                LicenseState.Evaluate();
+            }
 
             // Jour 28 => 1 jour de courtoisie
             Clock.Now = delegate { return start.AddDays(28); };
@@ -285,6 +302,14 @@ namespace Etabli.Tests
             Store.Data.Settings.TrialStartedAt = start.ToString("yyyy-MM-dd");
             Store.Save();
             LicenseState.Evaluate();
+
+            // 1.0.3 : avance progressive par pas <= MaxForwardJumpDays (2j) jusqu'au jour 18 (N1 sans mtime fichier)
+            for (int d = 2; d < 18; d += 2)
+            {
+                int step = d;
+                Clock.Now = delegate { return start.AddDays(step); };
+                LicenseState.Evaluate();
+            }
 
             // Avance en courtoisie (jour 18)
             Clock.Now = delegate { return start.AddDays(18); };

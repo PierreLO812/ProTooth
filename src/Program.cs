@@ -135,7 +135,11 @@ namespace Etabli
 
                 // verrou mono-ecrivain : sans le verrou, lecture seule claire
                 string lockReason;
-                if (NasLock.Acquire(out lockReason))
+                if (LicenseState.ClockAhead)
+                {
+                    Store.Alert(LicenseState.ClockAheadMessage);
+                }
+                else if (NasLock.Acquire(out lockReason))
                 {
                     try { BackupEngine.MaybeDaily(); }
                     catch { }

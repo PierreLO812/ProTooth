@@ -904,10 +904,12 @@ namespace Etabli
             _licLabel.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
             if (_licTip != null) _licTip.SetToolTip(_licLabel, LicenseState.StatusDetail());
 
-            bool writer = NasLock.IsWriter;
-            _lockLabel.Text = writer ? "Poste écrivain" : "Lecture seule (autre poste)";
+            bool writer = NasLock.IsWriter && !LicenseState.ClockAhead;
+            _lockLabel.Text = writer
+                ? "Poste écrivain"
+                : (LicenseState.ClockAhead ? "Poste lecteur (horloge en avance)" : "Lecture seule (autre poste)");
             _lockLabel.ForeColor = writer ? Theme.Ok : Theme.Warn;
-            _askLock.Visible = !writer;
+            _askLock.Visible = !writer && !LicenseState.ClockAhead;
 
             if (Store.CurrentUser != null)
             {
@@ -930,6 +932,12 @@ namespace Etabli
 
         private void AskForLock()
         {
+            if (LicenseState.ClockAhead)
+            {
+                Ui.Error(this, LicenseState.ClockAheadMessage);
+                UpdateStatus();
+                return;
+            }
             string reason;
             if (NasLock.Acquire(out reason))
             {
@@ -937,7 +945,7 @@ namespace Etabli
             }
             else
             {
-                Ui.NotifyError("Verrou indisponible : " + reason + "\r\nLe détenteur doit fermer Établi ou attendre l'expiration (2 min).");
+                Ui.Error(this, "Verrou indisponible : " + reason + "\r\nLe détenteur doit fermer Établi ou attendre l'expiration (2 min).");
             }
             UpdateStatus();
         }
@@ -948,12 +956,12 @@ namespace Etabli
             try
             {
                 LicenseState.TouchLastSeen();
-                if (NasLock.IsWriter)
+                if (NasLock.IsWriter && !LicenseState.ClockAhead)
                 {
                     if (!NasLock.EnsureStillWriter())
                     {
                         Store.Alert("Verrou d'écriture perdu : passage en lecture seule.");
-                        Ui.NotifyError("Verrou d'écriture perdu : lecture seule. Utilisez « Demander la main ».");
+                        Ui.Error(this, "Verrou d'écriture perdu : ce poste passe en lecture seule. Utilisez « Demander la main ».");
                     }
                     else
                     {
@@ -1063,7 +1071,7 @@ namespace Etabli
             StopRuntimeHooks();
             try
             {
-                if (Store.CurrentUser != null && !Store.UnreadableContainer)
+                if (Store.CurrentUser != null && !Store.UnreadableContainer && !LicenseState.ClockAhead)
                 {
                     Store.SetWorkspace(Store.CurrentUser.Id, _workTabIds, "");
                 }

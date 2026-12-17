@@ -74,6 +74,7 @@ namespace Etabli
         public Dictionary<string, string> AliasMateriaux = new Dictionary<string, string>();
         public string AtelierKey = "";              // cle d'atelier (chiffree, M13)
         public string InboxMoveMode = "deplacer";   // "deplacer" | "supprimer"
+        public Dictionary<string, string> StationClocks = new Dictionary<string, string>();
         public Dictionary<string, string> Misc = new Dictionary<string, string>();
     }
 
@@ -516,6 +517,8 @@ namespace Etabli
         public string Detail = "";
         public string HashPrecedent = "";
         public string Hash = "";
+        public string StationId = "";
+        public bool TrustedClock = false;
     }
 
     // Journal des echanges .dentpack (import et export).

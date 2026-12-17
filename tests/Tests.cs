@@ -4722,6 +4722,20 @@ namespace Etabli.Tests
             Run("T108 Audit DPI 100-200 et 5 negatifs", T108AuditAndNegativeChecks);
             Run("T109 Performance et handles GDI", T109PerfAndGdiHandles);
             Run("T110 Release 1.0.2 et assets CI", T110Version102AndReleaseAssets);
+            Run("T111 N1 isolation 2 postes multi-lancements", T111N1TwoStationsMultiLaunch);
+            Run("T112 N1 indices non fiables et base 1.0.2 polluee", T112N1UntrustedHintsAndPolluted102Recovery);
+            Run("T113 N1 sortie secours phrase et M5", T113N1EmergencyResetAndM5);
+            Run("T114 N1 alerte horloge en retard", T114N1ClockBehindAlert);
+            Run("T115 N3 DPI 150 strict 144 +/- 1", T115N3Strict150Dpi);
+            Run("T116 N3 raccourcis barre laterale DPI", T116N3SidebarShortcutsNotTruncated);
+            Run("T117 Durabilite WriteThrough et bascule bak", T117DurabilityWriteThroughAndBakFallback);
+            Run("T118 Mode sombre applique a chaud", T118HotDarkMode);
+            Run("T119 Honnetete documentaire CHANGELOG et index", T119DocumentHonesty);
+            Run("T120 UI U1 U2 U3 U8 titre Par Facturation statut", T120SmallUiFixes_U1_U2_U3_U8);
+            Run("T121 UI U4 U5 U6 U9 kanban KPI etats vides onglets", T121SmallUiFixes_U4_U5_U6_U9);
+            Run("T122 UI U7 erreurs bloquantes modales", T122ModalErrors_U7);
+            Run("T123 UI U10 contraste barre etat et carte Aujourdhui", T123TodayAndStatusContrast_U10);
+            Run("T124 Version 1.0.3 et workflow CI", T124VersionAndWorkflow103);
         }
     }
 }

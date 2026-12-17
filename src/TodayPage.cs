@@ -224,7 +224,9 @@ namespace Etabli
                 : "Sauvegarde du jour : à faire";
             s.Items.Add(backup);
             s.Items.Add("Licence — " + LicenseState.StatusText());
-            s.Items.Add(NasLock.IsWriter ? "Verrou : poste écrivain" : "Verrou : lecture seule (autre poste)");
+            s.Items.Add(LicenseState.ClockAhead
+                ? "Verrou : poste lecteur (horloge en avance)"
+                : (NasLock.IsWriter ? "Verrou : poste écrivain" : "Verrou : lecture seule (autre poste)"));
             if (Store.UiAlerts != null)
             {
                 foreach (string a in Store.UiAlerts) s.Items.Add(a);
