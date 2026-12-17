@@ -163,7 +163,7 @@ namespace Etabli
             _side = new Panel();
             _side.Name = "main.sidebar";
             _side.Dock = DockStyle.Left;
-            _side.Width = _collapsed ? 58 : 196;
+            _side.Width = _collapsed ? 58 : 212;
             _side.BackColor = Theme.SidebarBg;
             _side.AutoScroll = true;
             _side.Padding = new Padding(0, 0, 0, Theme.S2);
@@ -228,7 +228,7 @@ namespace Etabli
         private void ToggleSidebar()
         {
             _collapsed = !_collapsed;
-            _side.Width = _collapsed ? 58 : 196;
+            _side.Width = _collapsed ? 58 : 212;
             _brandLabel.Visible = !_collapsed;
             _collapseBtn.Text = _collapsed ? "»" : "«";
             foreach (KeyValuePair<string, SidebarNavButton> kv in _navButtons)
@@ -259,12 +259,16 @@ namespace Etabli
             _headerTitle.Name = "header.title";
             _headerTitle.Text = "Aujourd'hui";
             _headerTitle.Dock = DockStyle.Left;
-            _headerTitle.AutoSize = true;
+            _headerTitle.AutoSize = false;
             _headerTitle.MinimumSize = new Size(140, 0);
             _headerTitle.Padding = new Padding(Theme.S4, 0, Theme.S3, 0);
             _headerTitle.Font = Theme.TitleFont;
             _headerTitle.ForeColor = Theme.Text;
             _headerTitle.TextAlign = ContentAlignment.MiddleLeft;
+            _headerTitle.TextChanged += delegate { UpdateHeaderTitleWidth(); };
+            _headerTitle.FontChanged += delegate { UpdateHeaderTitleWidth(); };
+            _header.Layout += delegate { UpdateHeaderTitleWidth(); };
+            UpdateHeaderTitleWidth();
 
             FlowLayoutPanel rightBox = new FlowLayoutPanel();
             rightBox.Dock = DockStyle.Right;
@@ -390,7 +394,7 @@ namespace Etabli
             _alertLabel.Anchor = AnchorStyles.Right;
             _alertLabel.TextAlign = ContentAlignment.MiddleRight;
             _alertLabel.Margin = new Padding(Theme.S2, 0, Theme.S1, 0);
-            _alertLabel.ForeColor = Theme.Danger;
+            _alertLabel.ForeColor = Theme.DangerText;
             _alertLabel.Font = Theme.SmallBoldFont;
 
             _statusBar.Controls.Add(_licLabel, 0, 0);
@@ -402,6 +406,15 @@ namespace Etabli
         }
 
         // ---------------- navigation ----------------
+
+        private void UpdateHeaderTitleWidth()
+        {
+            if (_headerTitle == null || _headerTitle.IsDisposed) return;
+            Size need = TextRenderer.MeasureText(_headerTitle.Text ?? "", _headerTitle.Font,
+                new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            int w = Math.Max(140, need.Width + _headerTitle.Padding.Horizontal + 8);
+            if (_headerTitle.Width != w) _headerTitle.Width = w;
+        }
 
         public void NavTo(string key)
         {
@@ -429,6 +442,7 @@ namespace Etabli
             }
 
             _headerTitle.Text = label;
+            UpdateHeaderTitleWidth();
             UserControl page = EnsurePage(key);
             ShowContentControl(page);
             RefreshActive();
@@ -571,6 +585,7 @@ namespace Etabli
                 kv.Value.Active = false;
             }
             _headerTitle.Text = "Travail " + target.Numero;
+            UpdateHeaderTitleWidth();
             ShowContentControl(target.Form);
             RefreshActive();
         }
@@ -578,7 +593,7 @@ namespace Etabli
         public void OpenWorkByNumero(string numero)
         {
             Travail t = Store.GetTravailByNumero(numero.Trim());
-            if (t == null) { Ui.NotifyError("Travail " + numero + " introuvable."); return; }
+            if (t == null) { Ui.Error(this, "Travail " + numero + " introuvable."); return; }
             OpenWorkTab(t);
         }
 
@@ -693,23 +708,34 @@ namespace Etabli
 
         private void ApplyThemeToShell()
         {
-            BackColor = Theme.Bg;
-            if (_contentHost != null) _contentHost.BackColor = Theme.Bg;
-            if (_header != null)
+            Theme.ApplyToTree(this);
+            foreach (KeyValuePair<string, UserControl> kv in _pages)
             {
-                _header.BackColor = Theme.Panel;
-                _header.Invalidate();
+                if (kv.Value == null || kv.Value.IsDisposed) continue;
+                if (kv.Key == "today" && kv.Value is TodayPage)
+                {
+                    ((TodayPage)kv.Value).RefreshData();
+                }
+                Theme.ApplyToTree(kv.Value);
             }
-            if (_headerTitle != null) _headerTitle.ForeColor = Theme.Text;
-            if (_workTabsHost != null) _workTabsHost.BackColor = Theme.Panel;
-            if (_userPill != null) _userPill.BackColor = Theme.Primary;
-            if (_statusBar != null)
+            foreach (WorkTabEntry wt in _workTabs)
             {
-                _statusBar.BackColor = Theme.Panel;
-                _statusBar.Invalidate();
+                if (wt.Form != null && !wt.Form.IsDisposed)
+                {
+                    wt.Form.RefreshAll();
+                    Theme.ApplyToTree(wt.Form);
+                }
+                if (wt.Chip != null && !wt.Chip.IsDisposed) wt.Chip.Invalidate();
             }
-            if (_userLabel != null) _userLabel.ForeColor = Theme.Text;
-            if (_dataLabel != null) _dataLabel.ForeColor = Theme.Muted;
+            foreach (Form f in OwnedForms)
+            {
+                if (f != null && !f.IsDisposed)
+                {
+                    f.BackColor = Theme.Bg;
+                    Theme.ApplyToTree(f);
+                }
+            }
+            UpdateHeaderTitleWidth();
             UpdateStatus();
             Invalidate(true);
         }
@@ -880,7 +906,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshActive();
         }
@@ -901,18 +927,21 @@ namespace Etabli
         {
             if (_licLabel == null) return;
             _licLabel.Text = LicenseState.StatusText();
-            _licLabel.ForeColor = LicenseState.ReadOnly ? Theme.Danger : Theme.Ok;
+            _licLabel.ForeColor = LicenseState.ReadOnly ? Theme.DangerText : Theme.OkText;
             if (_licTip != null) _licTip.SetToolTip(_licLabel, LicenseState.StatusDetail());
 
-            bool writer = NasLock.IsWriter;
-            _lockLabel.Text = writer ? "Poste écrivain" : "Lecture seule (autre poste)";
-            _lockLabel.ForeColor = writer ? Theme.Ok : Theme.Warn;
-            _askLock.Visible = !writer;
+            bool writer = NasLock.IsWriter && !LicenseState.ClockAhead;
+            _lockLabel.Text = writer
+                ? "Poste écrivain"
+                : (LicenseState.ClockAhead ? "Poste lecteur (horloge en avance)" : "Lecture seule (autre poste)");
+            _lockLabel.ForeColor = writer ? Theme.OkText : Theme.WarnText;
+            _askLock.Visible = !writer && !LicenseState.ClockAhead;
 
             if (Store.CurrentUser != null)
             {
                 string full = Store.CurrentUser.DisplayName + " - " + Store.RoleLabel(Store.CurrentUser.Role);
                 _userLabel.Text = full;
+                _userLabel.ForeColor = Theme.Text;
                 if (_userPill != null)
                 {
                     _userPill.Text = ComputeInitials(Store.CurrentUser.DisplayName);
@@ -923,13 +952,21 @@ namespace Etabli
             string dir = (Store.DataDir ?? "").TrimEnd('\\', '/');
             string leaf = dir.Length > 0 ? System.IO.Path.GetFileName(dir) : "";
             _dataLabel.Text = leaf.Length > 0 ? ("Données : " + leaf) : dir;
+            _dataLabel.ForeColor = Theme.Muted;
             if (_licTip != null && dir.Length > 0) _licTip.SetToolTip(_dataLabel, Store.DataDir);
             int alerts = Store.UiAlerts != null ? Store.UiAlerts.Count : 0;
             _alertLabel.Text = alerts > 0 ? alerts + " alerte(s)" : "";
+            _alertLabel.ForeColor = Theme.DangerText;
         }
 
         private void AskForLock()
         {
+            if (LicenseState.ClockAhead)
+            {
+                Ui.Error(this, LicenseState.ClockAheadMessage);
+                UpdateStatus();
+                return;
+            }
             string reason;
             if (NasLock.Acquire(out reason))
             {
@@ -937,7 +974,7 @@ namespace Etabli
             }
             else
             {
-                Ui.NotifyError("Verrou indisponible : " + reason + "\r\nLe détenteur doit fermer Établi ou attendre l'expiration (2 min).");
+                Ui.Error(this, "Verrou indisponible : " + reason + "\r\nLe détenteur doit fermer Établi ou attendre l'expiration (2 min).");
             }
             UpdateStatus();
         }
@@ -948,12 +985,12 @@ namespace Etabli
             try
             {
                 LicenseState.TouchLastSeen();
-                if (NasLock.IsWriter)
+                if (NasLock.IsWriter && !LicenseState.ClockAhead)
                 {
                     if (!NasLock.EnsureStillWriter())
                     {
                         Store.Alert("Verrou d'écriture perdu : passage en lecture seule.");
-                        Ui.NotifyError("Verrou d'écriture perdu : lecture seule. Utilisez « Demander la main ».");
+                        Ui.Error(this, "Verrou d'écriture perdu : ce poste passe en lecture seule. Utilisez « Demander la main ».");
                     }
                     else
                     {
@@ -1063,7 +1100,7 @@ namespace Etabli
             StopRuntimeHooks();
             try
             {
-                if (Store.CurrentUser != null && !Store.UnreadableContainer)
+                if (Store.CurrentUser != null && !Store.UnreadableContainer && !LicenseState.ClockAhead)
                 {
                     Store.SetWorkspace(Store.CurrentUser.Id, _workTabIds, "");
                 }
@@ -1175,6 +1212,48 @@ namespace Etabli
             protected override void OnGotFocus(EventArgs e) { _focused = true; Invalidate(); base.OnGotFocus(e); }
             protected override void OnLostFocus(EventArgs e) { _focused = false; Invalidate(); base.OnLostFocus(e); }
 
+            private float ResolveScaleFactor()
+            {
+                float fScale = (Font != null && Font.Size > 0f) ? (Font.Size / 9.5f) : 1.0f;
+                float pxScale = Theme.Px(this, 100) / 100.0f;
+                float hScale = Height > 0 ? (Height / 38.0f) : 1.0f;
+                float s = Math.Max(1.0f, Math.Max(fScale, pxScale));
+                if (hScale > s) s = hScale;
+                return s;
+            }
+
+            public void ComputeLayoutMetrics(out int iconSize, out Rectangle textRect, out Rectangle hintRect, out Font hintFont)
+            {
+                float scale = ResolveScaleFactor();
+                float fontScale = (Font != null && Font.Size > 0f) ? (Font.Size / 9.5f) : 1.0f;
+                iconSize = Math.Max(16, (int)Math.Round(16.0f * scale));
+                hintFont = Math.Abs(fontScale - 1.0f) > 0.02f
+                    ? Theme.FontOf(8.5f * fontScale, FontStyle.Regular)
+                    : Theme.SmallFont;
+
+                int padLeft = (int)Math.Round(14.0f * scale);
+                int gapIcon = (int)Math.Round(8.0f * scale);
+                int padRight = (int)Math.Round(8.0f * scale);
+                int gapHint = (int)Math.Round(6.0f * scale);
+                int txtX = padLeft + iconSize + gapIcon;
+
+                if (string.IsNullOrEmpty(ShortcutHint) || _collapsed || Width < (int)Math.Round(150.0f * scale))
+                {
+                    hintRect = Rectangle.Empty;
+                    textRect = new Rectangle(txtX, 0, Math.Max(10, Width - txtX - padRight), Height);
+                    return;
+                }
+
+                Size hintNeed = TextRenderer.MeasureText(ShortcutHint, hintFont,
+                    new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                int hintW = hintNeed.Width + Math.Max(4, (int)Math.Round(4.0f * scale));
+                int hintX = Math.Max(txtX + gapHint + 10, Width - padRight - hintW);
+                hintRect = new Rectangle(hintX, 0, Math.Max(hintW, Width - padRight - hintX), Height);
+                int txtW = Math.Max(0, hintRect.Left - gapHint - txtX);
+                if (txtX + txtW > hintRect.Left) txtW = Math.Max(0, hintRect.Left - txtX);
+                textRect = new Rectangle(txtX, 0, txtW, Height);
+            }
+
             protected override void OnPaint(PaintEventArgs e)
             {
                 Graphics g = e.Graphics;
@@ -1196,24 +1275,31 @@ namespace Etabli
                     }
                 }
 
-                // Icône vectorielle GDI+ (centrée dans x=14..30)
+                int iconSize;
+                Rectangle txtR;
+                Rectangle hintR;
+                Font hintFont;
+                ComputeLayoutMetrics(out iconSize, out txtR, out hintR, out hintFont);
+
+                // Icône vectorielle GDI+ mise à l'échelle
                 Color iconColor = _active ? Color.White : Theme.SidebarText;
-                int iy = Math.Max(4, (Height - 16) / 2);
-                UiIcons.Draw(g, NavKey, new Rectangle(14, iy, 16, 16), iconColor);
+                int padLeft = (int)Math.Round(14.0f * ResolveScaleFactor());
+                int iy = Math.Max(4, (Height - iconSize) / 2);
+                UiIcons.Draw(g, NavKey, new Rectangle(padLeft, iy, iconSize, iconSize), iconColor);
 
                 if (!_collapsed)
                 {
-                    Font f = _active ? Theme.BodyBoldFont : Theme.BodyFont;
-                    int rightReserve = string.IsNullOrEmpty(ShortcutHint) ? 8 : 50;
-                    Rectangle txtR = new Rectangle(38, 0, Math.Max(10, Width - 38 - rightReserve), Height);
+                    float fScale = (Font != null && Font.Size > 0f) ? (Font.Size / 9.5f) : 1.0f;
+                    Font f = Math.Abs(fScale - 1.0f) > 0.02f
+                        ? Theme.FontOf(9.5f * fScale, _active ? FontStyle.Bold : FontStyle.Regular)
+                        : (_active ? Theme.BodyBoldFont : Theme.BodyFont);
                     TextRenderer.DrawText(g, LabelText, f, txtR, _active ? Color.White : Theme.SidebarText,
                         TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
-                    if (!string.IsNullOrEmpty(ShortcutHint) && Width >= 150)
+                    if (!hintR.IsEmpty)
                     {
-                        Rectangle hintR = new Rectangle(Width - 48, 0, 40, Height);
-                        TextRenderer.DrawText(g, ShortcutHint, Theme.SmallFont, hintR, Theme.SidebarMuted,
-                            TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+                        TextRenderer.DrawText(g, ShortcutHint, hintFont, hintR, Theme.SidebarMuted,
+                            TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPadding);
                     }
                 }
 

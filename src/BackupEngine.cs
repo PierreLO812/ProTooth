@@ -313,7 +313,7 @@ namespace Etabli
         {
             try
             {
-                if (Store.ReadOnlyMode || !Vault.Unlocked) return;
+                if (Store.ReadOnlyMode || LicenseState.ClockAhead || !Vault.Unlocked) return;
                 string today = now.ToString("yyyy-MM-dd");
                 string folder = TargetFolder();
                 bool changed = false;
@@ -371,7 +371,7 @@ namespace Etabli
         // Sauvegarde quotidienne (une seule par jour, appelee au démarrage).
         public static void MaybeDaily()
         {
-            MaybeScheduled(DateTime.Now);
+            MaybeScheduled(Clock.Now());
         }
 
         public static void OnExit()
@@ -379,7 +379,7 @@ namespace Etabli
             try
             {
                 if (!Store.Data.Settings.BackupOnExit) return;
-                if (Store.ReadOnlyMode || !Vault.Unlocked) return;
+                if (Store.ReadOnlyMode || LicenseState.ClockAhead || !Vault.Unlocked) return;
                 MaybeDaily();
             }
             catch { }

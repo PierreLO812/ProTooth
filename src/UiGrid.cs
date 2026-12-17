@@ -13,9 +13,30 @@ namespace Etabli
 {
     public static class UiGrid
     {
+        public static void ApplyTheme(DataGridView g)
+        {
+            if (g == null || g.IsDisposed) return;
+            g.BackgroundColor = Theme.Panel;
+            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.PanelAlt;
+            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
+            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.PanelAlt;
+            g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Theme.Text;
+
+            g.DefaultCellStyle.BackColor = Theme.Panel;
+            g.DefaultCellStyle.ForeColor = Theme.Text;
+            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
+            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
+
+            g.AlternatingRowsDefaultCellStyle.BackColor = Theme.PanelAlt;
+            g.AlternatingRowsDefaultCellStyle.ForeColor = Theme.Text;
+            g.AlternatingRowsDefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
+            g.AlternatingRowsDefaultCellStyle.SelectionForeColor = Theme.Text;
+            g.GridColor = Theme.Border;
+            g.Invalidate(true);
+        }
+
         public static void Setup(DataGridView g)
         {
-            g.BackgroundColor = Theme.Panel;
             g.BorderStyle = BorderStyle.None;
             g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
             g.RowHeadersVisible = false;
@@ -37,23 +58,10 @@ namespace Etabli
             g.DefaultCellStyle.Font = Theme.BodyFont;
             g.ColumnHeadersDefaultCellStyle.Font = Theme.BodyBoldFont;
             g.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.PanelAlt;
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text;
-            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Theme.PanelAlt;
-            g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Theme.Text;
             g.ColumnHeadersDefaultCellStyle.Padding = new Padding(Theme.S2, 0, Theme.S2, 0);
-
-            g.DefaultCellStyle.BackColor = Theme.Panel;
-            g.DefaultCellStyle.ForeColor = Theme.Text;
-            g.DefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.DefaultCellStyle.SelectionForeColor = Theme.Text;
             g.DefaultCellStyle.Padding = new Padding(Theme.S2, 2, Theme.S2, 2);
 
-            g.AlternatingRowsDefaultCellStyle.BackColor = Theme.PanelAlt;
-            g.AlternatingRowsDefaultCellStyle.ForeColor = Theme.Text;
-            g.AlternatingRowsDefaultCellStyle.SelectionBackColor = Theme.PrimaryLight;
-            g.AlternatingRowsDefaultCellStyle.SelectionForeColor = Theme.Text;
-            g.GridColor = Theme.Border;
+            ApplyTheme(g);
 
             try
             {

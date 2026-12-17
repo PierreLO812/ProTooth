@@ -1,6 +1,44 @@
 # Journal des modifications
 
+## 1.0.3 — 17/12/2026
+
+Correctif ciblé multi-postes (horloge avancée N1), contrôle DPI 150 % réel (N3), durabilité des écritures sur disque, thème sombre à chaud et finition d'interface (U1–U10).
+
+### Rectification sur la v1.0.2
+
+- **N1 n'était que partiellement corrigé en 1.0.2** : au premier lancement à J+30, un poste en avance passait en lecture seule pour la licence mais prenait quand même `writer.lock` et écrivait `auth.login` daté dans le futur dans `data.etdb` ; au deuxième lancement, `CollectNonAnchorDataIndex` s'appuyait sur cette entrée d'audit future et sur `File.GetLastWriteTimeUtc`, validait J+30 et propageait `TrialLastSeenUtc` dans le conteneur partagé.
+- **Les captures 150 % de la 1.0.2 étaient simulées** : faute de session Windows à 144 DPI en CI, `--shots-150-real` se repliait sur une mise à l'échelle simulée ×1,5 tout en écrivant « 144 DPI » par défaut dans `docs/qa-screens/index.md`.
+
+### Corrigé
+
+- **Isolation stricte de l'horloge multi-postes (N1)** :
+  - Un poste détecté en avance (`LicenseState.ClockAhead`) reste strictement **Poste lecteur**, n'acquiert jamais `writer.lock`, ne déclenche ni battement ni sauvegarde automatique, et voit toute écriture système (`Store.SystemWrite`, `auth.login`, espace de travail, mise à jour de `TrialLastSeenUtc`) refusée dans le conteneur partagé.
+  - Suppression des horodatages de fichiers (`File.GetLastWriteTimeUtc`) des indices de date ; la référence fiable ne retient que les dates marquées fiables (`TrustedClock` sur les entrées d'audit, carte `StationClocks` par identifiant de poste, `TrustedLastSeenUtc` local du poste non suspect et plancher `AppInfo.ReleaseDate`), en ignorant toute entrée future au-delà de `MaxForwardJumpDays`.
+  - Libellé complet de la barre d'état (`Horloge en avance (jj/mm/aaaa) - lecture seule`, U8), récupération automatique après remise à l'heure, sortie de secours par phrase de récupération conservée (y compris sur une base 1.0.2 polluée) et alerte non bloquante « horloge en retard » (`ClockBehind`).
+- **Contrôle DPI 150 % réel et barre latérale (N3)** :
+  - Suppression du repli simulé ×1,5 et des valeurs par défaut `144`/`true` dans `Tests_101_Layout.cs` ; `--shots-150-real` et `T115` exigent un DPI effectif `GetDpiForWindow` mesuré dans `[143, 145]` et échouent à 96 DPI ; l'étape CI configure 144 DPI avant exécution et vérifie `--probe-dpi-150`.
+  - Mise à l'échelle des icônes de la barre latérale (`SidebarNavButton.ComputeLayoutMetrics`) et correction du calcul de largeur pour que `Ctrl+1` à `Ctrl+9` restent complets à 100 %, 125 %, 150 % et 200 % DPI (`T116`).
+- **Durabilité des écritures sur disque (§4.3)** : rétablissement de `FileOptions.WriteThrough` et `fs.Flush(true)` dans `Store.AtomicWrite` avant `File.Replace` avec conservation de `.bak` et repli automatique vérifié sur `.bak` en cas de fichier tronqué (`T117`).
+- **Mode sombre appliqué à chaud (§4.4)** : réapplication récursive complète (`Theme.ApplyToTree` sur `MainForm`, pages en cache, onglets `UiTabControl`, fiches travail, en-tête, barre d'état, toasts, palette, dialogues) lors d'une bascule clair ↔ sombre sans redémarrage, avec contraste AA vérifié sur les KPI (`T118`).
+- **Petits défauts d'interface U1–U10 (§5)** :
+  - **U1** : largeur dynamique de `header.title` pour afficher `Travail TR-AAAA-NNNNN` sur une ligne à 100 % et 150 % DPI.
+  - **U2** : résolution de la colonne « Par » des pièces jointes vers le nom affiché ou initiales de l'utilisateur (« — » si inconnu).
+  - **U3** : barre d'outils Facturation maintenue sur une ligne à 1280 px (100 % et 150 %) avec `FlatButton.GhostBtn` bordé et colonnes dimensionnées.
+  - **U4** : colonnes Kanban Production dessinées au thème (`OwnerDrawFixed`, cartes et en-têtes colorés) et champs « Sous-traiter » encadrés dans `UiFieldBox`.
+  - **U5** : icône vectorielle GDI+ ajoutée sur chacune des 4 cartes KPI de la page *Aujourd'hui*.
+  - **U6** : `EmptyStatePanel` avec texte court et bouton d'action sur chaque liste vide (Travaux, Réception, Clients, Livraisons, Facturation, Matériaux, Catalogue) et désactivation des actions dépendantes d'une sélection lorsque aucune ligne n'est sélectionnée.
+  - **U7** : conversion des erreurs bloquantes et refus d'écriture vers `Ui.Error` (dialogue modal), les toasts restant réservés aux confirmations et informations.
+  - **U8** : libellé complet `Horloge en avance (jj/mm/aaaa) - lecture seule` dans la barre d'état.
+  - **U9** : contrôle `UiTabControl` peint au thème en clair et en sombre pour Paramètres et la fiche travail.
+  - **U10** : contraste WCAG AA de la barre d'état en mode sombre et visibilité complète de la carte « État du poste » sans masquage sur *Aujourd'hui*.
+
+### Ajouté
+
+- **Tests T111–T124 et journal `docs/regression-1.0.3.md`** : tests de non-régression reproduisant chaque défaut à l'état rouge sur `v1.0.2` puis vert sur `1.0.3`, dont test multi-postes N1 avec déchiffrement du conteneur (`T111`), test négatif DPI (`T115`), contraste mode sombre à chaud (`T118`) et honnêteté documentaire (`T119`).
+
 ## 1.0.2 — 16/12/2026
+
+> **Rectification (ajoutée en 1.0.3, historique conservé)** : les mentions ci-dessous sur N1 et les captures 150 % étaient incomplètes ou inexactes dans la livraison initiale 1.0.2 — la protection N1 ne bloquait ni `writer.lock` ni `auth.login` au 1er lancement et se contournait au 2e lancement via l'audit futur et les dates de fichiers ; les captures 150 % de 1.0.2 étaient simulées à 96 DPI faute de session 144 DPI en CI. Ces deux points sont corrigés et vérifiés en **1.0.3**.
 
 Correctif de fiabilité multi-postes et refonte visuelle complète (conformité WCAG AA, thèmes clair/sombre, DPI réel 100–200 %).
 

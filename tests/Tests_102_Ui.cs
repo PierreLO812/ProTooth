@@ -945,11 +945,12 @@ namespace Etabli.Tests
         }
 
         // --------------------------------------------------------------
-        // T110 : Coherence release 1.0.2 et workflow CI / 4 assets.
+        // T110 : Coherence release 1.0.3 et workflow CI / 4 assets.
+        // 1.0.3 : version cible passee de 1.0.2 a 1.0.3 (captures 1.0.3 + avant-apres).
         // --------------------------------------------------------------
         private static void T110Version102AndReleaseAssets()
         {
-            CheckEq("1.0.2", AppInfo.Version, "T110 AppInfo.Version == 1.0.2");
+            CheckEq("1.0.3", AppInfo.Version, "T110 AppInfo.Version == 1.0.3");
             string repo = FindRepo();
             string wf = File.ReadAllText(Path.Combine(repo, ".github", "workflows", "build.yml"), Encoding.UTF8);
             Check(wf.Contains("Etabli.Tests.exe"), "T110 workflow CI publie Etabli.Tests.exe dans les assets");
@@ -959,11 +960,13 @@ namespace Etabli.Tests
 
             string changelog = File.ReadAllText(Path.Combine(repo, "CHANGELOG.md"), Encoding.UTF8);
             Check(Regex.IsMatch(changelog, @"^##\s+1\.0\.2\b", RegexOptions.Multiline),
-                "T110 CHANGELOG.md contient la section 1.0.2");
+                "T110 CHANGELOG.md contient toujours la section 1.0.2");
+            Check(Regex.IsMatch(changelog, @"^##\s+1\.0\.3\b", RegexOptions.Multiline),
+                "T110 CHANGELOG.md contient la section 1.0.3");
             Check(File.Exists(Path.Combine(repo, "docs", "qa-screens", "index.md")),
                 "T110 docs/qa-screens/index.md present");
-            Check(Directory.Exists(Path.Combine(repo, "docs", "qa-screens", "1.0.2")),
-                "T110 docs/qa-screens/1.0.2 present");
+            Check(Directory.Exists(Path.Combine(repo, "docs", "qa-screens", "1.0.3")),
+                "T110 docs/qa-screens/1.0.3 present");
             Check(Directory.Exists(Path.Combine(repo, "docs", "qa-screens", "avant-apres")),
                 "T110 docs/qa-screens/avant-apres present");
         }

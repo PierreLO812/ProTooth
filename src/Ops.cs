@@ -157,6 +157,13 @@ namespace Etabli
         internal static bool AcquireForToken(string token, out string reason)
         {
             reason = "";
+            if (LicenseState.ClockAhead)
+            {
+                reason = !string.IsNullOrEmpty(LicenseState.ClockAheadMessage)
+                    ? LicenseState.ClockAheadMessage
+                    : "horloge du poste en avance — verrou d'écriture refusé";
+                return false;
+            }
             try
             {
                 Directory.CreateDirectory(Store.DataDir);
@@ -229,7 +236,7 @@ namespace Etabli
         {
             lock (_hbLock)
             {
-                if (!IsWriter) return;
+                if (!IsWriter || LicenseState.ClockAhead) return;
                 if (!EnsureStillWriter()) return;
                 try { Write(); } catch { }
             }
@@ -241,6 +248,11 @@ namespace Etabli
         public static bool EnsureStillWriter()
         {
             if (!IsWriter) return true;   // session déjà en lecture seule
+            if (LicenseState.ClockAhead)
+            {
+                Lost("horloge système en avance");
+                return false;
+            }
             try
             {
                 if (!File.Exists(LockPath)) { Lost("le verrou d'écriture a disparu"); return false; }

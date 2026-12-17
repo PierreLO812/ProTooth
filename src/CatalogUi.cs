@@ -20,7 +20,8 @@ namespace Etabli
         private string _selectedProduitId = "";
 
         private TextBox _search;
-        private TabControl _tabs;
+        private UiTabControl _tabs;
+        private EmptyStatePanel _empty;
 
         private DataGridView _prodGrid;
         private FlatButton _btnNewProd;
@@ -112,7 +113,7 @@ namespace Etabli
 
         private void BuildTabs()
         {
-            _tabs = new TabControl();
+            _tabs = new UiTabControl();
             _tabs.Dock = DockStyle.Fill;
             _tabs.Font = Theme.BodyFont;
             _tabs.TabPages.Add(BuildProductsTab());
@@ -162,7 +163,7 @@ namespace Etabli
             _btnEditProd.Click += delegate
             {
                 Produit p = Store.GetProduit(_selectedProduitId);
-                if (p == null) { Ui.NotifyError("Sélectionnez un produit."); return; }
+                if (p == null) { Ui.Error(this, "Sélectionnez un produit."); return; }
                 EditProduit(p);
             };
             strip.Controls.Add(_btnEditProd);
@@ -170,7 +171,21 @@ namespace Etabli
             _btnOffProd = FlatButton.DangerBtn("Désactiver");
             _btnOffProd.Click += delegate { DeactivateProduit(); };
             strip.Controls.Add(_btnOffProd);
-            Ui.Stack(page, _prodGrid, new Control[] { strip }, null);
+
+            Panel host = new Panel();
+            host.Dock = DockStyle.Fill;
+            host.BackColor = Theme.Panel;
+            _empty = new EmptyStatePanel(
+                "Aucun produit",
+                "Créez un produit ou installez le catalogue d'exemple.",
+                "Nouveau produit",
+                delegate { NewProduit(); });
+            _empty.Name = "catalog.empty";
+            _empty.Visible = false;
+            host.Controls.Add(_empty);
+            host.Controls.Add(_prodGrid);
+
+            Ui.Stack(page, host, new Control[] { strip }, null);
             return page;
         }
 
@@ -207,7 +222,7 @@ namespace Etabli
             _btnTarif.Click += delegate
             {
                 Produit p = SelectedTarifProduct();
-                if (p == null) { Ui.NotifyError("Sélectionnez un produit dans la liste."); return; }
+                if (p == null) { Ui.Error(this, "Sélectionnez un produit dans la liste."); return; }
                 EditTarif(p);
             };
             strip.Controls.Add(_btnTarif);
@@ -243,7 +258,7 @@ namespace Etabli
             _btnEditPalier = FlatButton.SecondaryBtn("Modifier");
             _btnEditPalier.Click += delegate
             {
-                if (_palierGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un palier."); return; }
+                if (_palierGrid.SelectedRows.Count == 0) { Ui.Error(this, "Sélectionnez un palier."); return; }
                 PalierRemise p = _palierGrid.SelectedRows[0].Tag as PalierRemise;
                 if (p != null) EditPalier(p);
             };
@@ -277,7 +292,7 @@ namespace Etabli
             _btnEditKit = FlatButton.SecondaryBtn("Modifier");
             _btnEditKit.Click += delegate
             {
-                if (_kitGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un kit."); return; }
+                if (_kitGrid.SelectedRows.Count == 0) { Ui.Error(this, "Sélectionnez un kit."); return; }
                 Kit k = _kitGrid.SelectedRows[0].Tag as Kit;
                 if (k != null) EditKit(k);
             };
@@ -313,7 +328,7 @@ namespace Etabli
             _btnEditEtape = FlatButton.SecondaryBtn("Modifier");
             _btnEditEtape.Click += delegate
             {
-                if (_etapeGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un modèle d'étape."); return; }
+                if (_etapeGrid.SelectedRows.Count == 0) { Ui.Error(this, "Sélectionnez un modèle d'étape."); return; }
                 ModeleEtape m = _etapeGrid.SelectedRows[0].Tag as ModeleEtape;
                 if (m != null) EditEtape(m);
             };
@@ -352,6 +367,9 @@ namespace Etabli
             }
             if (_prodGrid.Rows.Count == 0) _selectedProduitId = "";
             if (idx >= 0) _prodGrid.CurrentCell = _prodGrid.Rows[idx].Cells[0];
+            bool empty = _prodGrid.Rows.Count == 0;
+            if (_empty != null) _empty.Visible = empty;
+            _prodGrid.Visible = !empty;
             _loading = false;
             _btnNewProd.Enabled = _canWrite;
             _btnEditProd.Enabled = _canWrite && _selectedProduitId.Length > 0;
@@ -474,7 +492,7 @@ namespace Etabli
                 _selectedProduitId = p.Id;
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void EditProduit(Produit p)
@@ -488,7 +506,7 @@ namespace Etabli
                 _selectedProduitId = p.Id;
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void DeactivateProduit()
@@ -506,20 +524,20 @@ namespace Etabli
                 _selectedProduitId = "";
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // Recherche par code exact, puis par alias (saisie rapide).
         private void FindProduct()
         {
             string term = _search.Text.Trim();
-            if (term.Length == 0) { Ui.NotifyError("Saisissez un code ou un alias de produit."); return; }
+            if (term.Length == 0) { Ui.Error(this, "Saisissez un code ou un alias de produit."); return; }
             Produit p = Store.FindProduitByCode(term);
             if (p == null) p = Store.ResolveProduit(term);
-            if (p == null) { Ui.NotifyError("Produit introuvable : " + term + "."); return; }
+            if (p == null) { Ui.Error(this, "Produit introuvable : " + term + "."); return; }
             if (!p.Actif)
             {
-                Ui.NotifyError("Le produit " + p.Code + " est désactivé.");
+                Ui.Error(this, "Le produit " + p.Code + " est désactivé.");
                 return;
             }
             _selectedProduitId = p.Id;
@@ -548,7 +566,7 @@ namespace Etabli
         private void EditTarif(Produit p)
         {
             Client c = SelectedObj(_tarifClient) as Client;
-            if (c == null) { Ui.NotifyError("Sélectionnez un cabinet."); return; }
+            if (c == null) { Ui.Error(this, "Sélectionnez un cabinet."); return; }
             long current = p.PrixHtCents;
             foreach (TarifClient t in Store.Data.TarifsClient)
             {
@@ -562,7 +580,7 @@ namespace Etabli
                 Ui.Notify("Tarif client enregistré.");
                 LoadTarifs();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // =================================================================
@@ -579,7 +597,7 @@ namespace Etabli
                 Ui.Notify("Palier enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // =================================================================
@@ -596,7 +614,7 @@ namespace Etabli
                 Ui.Notify("Kit enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // =================================================================
@@ -613,7 +631,7 @@ namespace Etabli
                 Ui.Notify("Modèle d'étape enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // =================================================================
@@ -634,12 +652,12 @@ namespace Etabli
                 try { Shell.Open(dlg.FileName); }
                 catch (Exception) { Ui.Notify("Ouvrez le fichier depuis son emplacement."); }
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void InstallSample()
         {
-            if (!_canWrite) { Ui.NotifyError("Votre rôle ne permet pas de modifier le catalogue."); return; }
+            if (!_canWrite) { Ui.Error(this, "Votre rôle ne permet pas de modifier le catalogue."); return; }
             string msg = "Installer le catalogue d'exemple ? Environ 25 produits courants seront ajoutés " +
                 "(s'ils n'existent pas déjà) avec des prix à 0,00 € à renseigner par vos soins. " +
                 "Aucun produit existant n'est modifié.";
@@ -650,7 +668,7 @@ namespace Etabli
                 Ui.Notify("Catalogue d'exemple installé.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // =================================================================
@@ -792,17 +810,17 @@ namespace Etabli
                 string lib = _lib.Text.Trim();
                 if (code.Length < 1 || lib.Length < 2)
                 {
-                    Ui.NotifyError("Code et libellé du produit requis.");
+                    Ui.Error(this, "Code et libellé du produit requis.");
                     return false;
                 }
                 long prix = 0;
                 try { prix = Store.ParseDecimalCents(_prix.Text.Trim()); }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); return false; }
-                if (prix < 0) { Ui.NotifyError("Prix invalide."); return false; }
+                catch (Exception ex) { Ui.Error(this, ex.Message); return false; }
+                if (prix < 0) { Ui.Error(this, "Prix invalide."); return false; }
                 int delai;
                 if (!int.TryParse(_delai.Text.Trim(), out delai) || delai < 0 || delai > 10000)
                 {
-                    Ui.NotifyError("Délai standard invalide.");
+                    Ui.Error(this, "Délai standard invalide.");
                     return false;
                 }
                 ComboItem fam = _famille.SelectedItem as ComboItem;
@@ -811,7 +829,7 @@ namespace Etabli
                 ComboItem uni = _unite.SelectedItem as ComboItem;
                 if (fam == null || tva == null || reg == null || uni == null)
                 {
-                    Ui.NotifyError("Complétez tous les champs de liste.");
+                    Ui.Error(this, "Complétez tous les champs de liste.");
                     return false;
                 }
                 _p.Code = code;
@@ -888,8 +906,8 @@ namespace Etabli
                 {
                     long v = 0;
                     try { v = Store.ParseDecimalCents(prix.Text.Trim()); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
-                    if (v < 0) { Ui.NotifyError("Prix invalide."); return; }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); return; }
+                    if (v < 0) { Ui.Error(this, "Prix invalide."); return; }
                     PrixCents = v;
                     DialogResult = DialogResult.OK;
                     Close();
@@ -955,14 +973,14 @@ namespace Etabli
                 {
                     long seuil = 0;
                     try { seuil = Store.ParseDecimalCents(_seuil.Text.Trim()); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); return; }
                     int remise = 0;
                     try { remise = (int)Store.ParseDecimalCents(_remise.Text.Trim()); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
-                    if (seuil <= 0) { Ui.NotifyError("Le seuil doit être positif."); return; }
-                    if (remise <= 0 || remise > 10000) { Ui.NotifyError("Remise invalide (entre 0 et 100 %)."); return; }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); return; }
+                    if (seuil <= 0) { Ui.Error(this, "Le seuil doit être positif."); return; }
+                    if (remise <= 0 || remise > 10000) { Ui.Error(this, "Remise invalide (entre 0 et 100 %)."); return; }
                     ComboItem cli = _cli.SelectedItem as ComboItem;
-                    if (cli == null) { Ui.NotifyError("Sélectionnez un client."); return; }
+                    if (cli == null) { Ui.Error(this, "Sélectionnez un client."); return; }
                     _p.ClientId = (string)cli.Obj;
                     _p.SeuilCents = seuil;
                     _p.RemiseBp = remise;
@@ -1043,7 +1061,7 @@ namespace Etabli
                 delMat.Click += delegate
                 {
                     int idx = _mats.SelectedIndex;
-                    if (idx < 0) { Ui.NotifyError("Sélectionnez un matériau."); return; }
+                    if (idx < 0) { Ui.Error(this, "Sélectionnez un matériau."); return; }
                     _mats.Items.RemoveAt(idx);
                 };
                 matStrip.Controls.Add(delMat);
@@ -1093,7 +1111,7 @@ namespace Etabli
             private bool Apply()
             {
                 string lib = _lib.Text.Trim();
-                if (lib.Length < 2) { Ui.NotifyError("Libellé du kit requis."); return false; }
+                if (lib.Length < 2) { Ui.Error(this, "Libellé du kit requis."); return false; }
                 _k.Libelle = lib;
                 _k.Materiaux.Clear();
                 foreach (object item in _mats.Items)
@@ -1162,11 +1180,11 @@ namespace Etabli
                 {
                     ComboItem it = _mat.SelectedItem as ComboItem;
                     Materiau m = it != null ? it.Obj as Materiau : null;
-                    if (m == null) { Ui.NotifyError("Sélectionnez un matériau."); return; }
+                    if (m == null) { Ui.Error(this, "Sélectionnez un matériau."); return; }
                     long milli = 0;
                     try { milli = ParseUnitsMilli(_qty.Text.Trim()); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
-                    if (milli <= 0) { Ui.NotifyError("Quantité invalide."); return; }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); return; }
+                    if (milli <= 0) { Ui.Error(this, "Quantité invalide."); return; }
                     Value = new KitMateriau();
                     Value.MateriauId = m.Id;
                     Value.QuantiteMilli = milli;
@@ -1272,11 +1290,11 @@ namespace Etabli
             {
                 ComboItem prod = _produit.SelectedItem as ComboItem;
                 Produit p = prod != null ? prod.Obj as Produit : null;
-                if (p == null) { Ui.NotifyError("Sélectionnez un produit."); return false; }
+                if (p == null) { Ui.Error(this, "Sélectionnez un produit."); return false; }
                 string lib = _lib.Text.Trim();
-                if (lib.Length < 2) { Ui.NotifyError("Libellé de l'étape requis."); return false; }
+                if (lib.Length < 2) { Ui.Error(this, "Libellé de l'étape requis."); return false; }
                 ComboItem poste = _poste.SelectedItem as ComboItem;
-                if (poste == null) { Ui.NotifyError("Sélectionnez un poste."); return false; }
+                if (poste == null) { Ui.Error(this, "Sélectionnez un poste."); return false; }
                 _m.ProduitId = p.Id;
                 _m.Ordre = (int)_ordre.Value;
                 _m.Libelle = lib;

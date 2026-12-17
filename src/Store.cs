@@ -352,6 +352,10 @@ namespace Etabli
         {
             if (UnreadableContainer)
                 throw new InvalidOperationException("Conteneur illisible : écriture interdite pour protéger vos données existantes.");
+            if (LicenseState.ClockAhead)
+                throw new ReadOnlyException(!string.IsNullOrEmpty(LicenseState.ClockAheadMessage)
+                    ? LicenseState.ClockAheadMessage
+                    : "Horloge système en avance : écriture refusée.");
             if (LicenseState.ReadOnly)
                 throw new ReadOnlyException("Licence expirée — vos données restent accessibles et exportables ; renouvelez votre licence pour écrire (Paramètres > Licence).");
             if (WritesBlocked)
@@ -559,6 +563,16 @@ namespace Etabli
             LastSaveSucceeded = false;
             if (UnreadableContainer)
                 throw new InvalidOperationException("Conteneur illisible : écriture interdite pour protéger vos données existantes.");
+            if (LicenseState.ClockAhead)
+            {
+                if (!_warnedBlocked)
+                {
+                    _warnedBlocked = true;
+                    if (!string.IsNullOrEmpty(LicenseState.ClockAheadMessage))
+                        Alert(LicenseState.ClockAheadMessage);
+                }
+                return;
+            }
             TouchData();
             if (WritesBlocked)
             {
@@ -587,6 +601,16 @@ namespace Etabli
                 throw new ReadOnlyException("Licence expirée — vos données restent accessibles et exportables");
             if (!Vault.Unlocked) return;
             if (Data != null && Data.Version > ContainerVersion) return;
+            if (Data != null && Data.Settings != null && !LicenseState.ClockAhead && !LicenseState.ClockInconsistent)
+            {
+                if (Data.Settings.StationClocks == null)
+                    Data.Settings.StationClocks = new Dictionary<string, string>();
+                string sid = LicenseState.CurrentStationId();
+                string todayIso = Clock.Now().Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                string prev;
+                if (!Data.Settings.StationClocks.TryGetValue(sid, out prev) || string.CompareOrdinal(prev ?? "", todayIso) < 0)
+                    Data.Settings.StationClocks[sid] = todayIso;
+            }
             string json = FastJsonWriter.Serialize(Data);
             byte[] boxed = AesBox.Encrypt(Vault.MasterKey, Encoding.UTF8.GetBytes(json));
             try
@@ -618,10 +642,10 @@ namespace Etabli
             string dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
             string tmp = path + ".tmp";
-            using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.None))
+            using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough))
             {
                 fs.Write(bytes, 0, bytes.Length);
-                fs.Flush();
+                fs.Flush(true);
             }
             if (File.Exists(path))
             {
@@ -919,7 +943,8 @@ namespace Etabli
 
         public static void Alert(string message)
         {
-            if (UiAlerts != null) UiAlerts.Add(message);
+            if (UiAlerts != null && !string.IsNullOrEmpty(message) && !UiAlerts.Contains(message))
+                UiAlerts.Add(message);
         }
 
         // ---------------- utilisateurs ----------------
@@ -978,6 +1003,10 @@ namespace Etabli
             // de passe d'un autre utilisateur exige users.admin.
             bool own = (u != null && CurrentUser != null && u.Id == CurrentUser.Id);
             if (u == null) throw new Exception("Aucun utilisateur désigné.");
+            if (LicenseState.ClockAhead)
+                throw new ReadOnlyException(!string.IsNullOrEmpty(LicenseState.ClockAheadMessage)
+                    ? LicenseState.ClockAheadMessage
+                    : "Horloge système en avance : modification impossible sur ce poste.");
             if (!own) EnsureCan("users.admin");
             string issue = PasswordIssue(password);
             if (issue.Length > 0) throw new Exception(issue);
@@ -1071,6 +1100,8 @@ namespace Etabli
             e.Cible = entityType;
             e.EntityId = entityId ?? "";
             e.Detail = summary ?? "";
+            e.StationId = LicenseState.CurrentStationId();
+            e.TrustedClock = !LicenseState.ClockAhead && !LicenseState.ClockInconsistent;
             AppendChained(e);
         }
 
@@ -1290,6 +1321,8 @@ namespace Etabli
         private static void TouchData()
         {
             _dataVersion++;
+            if (Data != null && Data.Settings != null && Data.Settings.StationClocks == null)
+                Data.Settings.StationClocks = new Dictionary<string, string>();
         }
 
         private static SearchIndex BuildSearchIndex()

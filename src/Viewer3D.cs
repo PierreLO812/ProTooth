@@ -963,7 +963,7 @@ namespace Etabli
 
         private void CapturePng(View3D view)
         {
-            if (view == null || view.MeshObj == null) { Ui.NotifyError("Aucun maillage a capturer."); return; }
+            if (view == null || view.MeshObj == null) { Ui.Error(this, "Aucun maillage a capturer."); return; }
             using (SaveFileDialog dlg = new SaveFileDialog())
             {
                 dlg.Title = "Capturer la vue 3D";

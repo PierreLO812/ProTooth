@@ -16,7 +16,7 @@ namespace Etabli
         private Travail _t;
         private Label _head, _sub;
         private FlowLayoutPanel _actions;
-        private TabControl _tabs;
+        private UiTabControl _tabs;
         private DataGridView _lines, _tasks, _lots, _decls, _hist;
         private TextBox _notes, _instructions;
         private Label _livDetail;
@@ -61,7 +61,7 @@ namespace Etabli
 
             Ui.Form(head, _head, _sub, _actions);
 
-            _tabs = new TabControl();
+            _tabs = new UiTabControl();
             _tabs.Name = "workform.tabs";
             _tabs.Font = Theme.BodyFont;
 
@@ -344,14 +344,14 @@ namespace Etabli
                         ex.Message + "\r\n\r\nLe gérant peut forcer ce changement avec un motif (audité). La déclaration restera signalée comme incomplète.", true))
                     {
                         string motif = WorkForm.PromptText(this, "Motif du forçage", "Motif (obligatoire, audité) :");
-                        if (motif == null || motif.Trim().Length < 3) { Ui.NotifyError("Forçage annulé : motif obligatoire."); return; }
+                        if (motif == null || motif.Trim().Length < 3) { Ui.Error(this, "Forçage annulé : motif obligatoire."); return; }
                         try
                         {
                             Store.SetWorkStatus(_id, to, motif.Trim());
                         }
                         catch (Exception ex2)
                         {
-                            Ui.NotifyError(ex2.Message);
+                            Ui.Error(this, ex2.Message);
                             return;
                         }
                     }
@@ -359,7 +359,7 @@ namespace Etabli
                 }
                 else
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                     return;
                 }
             }
@@ -379,7 +379,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
         }
 
@@ -397,7 +397,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -413,7 +413,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -487,7 +487,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             }
         }
@@ -496,7 +496,7 @@ namespace Etabli
 
         private void AddLine()
         {
-            if (Locked) { Ui.NotifyError("Travail facturé ou archivé : lignes non modifiables."); return; }
+            if (Locked) { Ui.Error(this, "Travail facturé ou archivé : lignes non modifiables."); return; }
             LigneTravail l = LineEditorDialog.AddNew(this);
             if (l == null) return;
             try
@@ -506,7 +506,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -524,9 +524,9 @@ namespace Etabli
 
         private void EditLine()
         {
-            if (_lines.CurrentRow == null) { Ui.NotifyError("Sélectionnez une ligne."); return; }
+            if (_lines.CurrentRow == null) { Ui.Error(this, "Sélectionnez une ligne."); return; }
             LigneTravail l = _lineList[_lines.CurrentRow.Index];
-            if (Locked) { Ui.NotifyError("Travail facturé ou archivé : lignes non modifiables."); return; }
+            if (Locked) { Ui.Error(this, "Travail facturé ou archivé : lignes non modifiables."); return; }
             try
             {
                 LineEditorDialog.Edit(this, l);
@@ -534,16 +534,16 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
 
         private void RemoveLine()
         {
-            if (_lines.CurrentRow == null) { Ui.NotifyError("Sélectionnez une ligne."); return; }
+            if (_lines.CurrentRow == null) { Ui.Error(this, "Sélectionnez une ligne."); return; }
             LigneTravail l = _lineList[_lines.CurrentRow.Index];
-            if (Locked) { Ui.NotifyError("Travail facturé ou archivé : lignes non modifiables."); return; }
+            if (Locked) { Ui.Error(this, "Travail facturé ou archivé : lignes non modifiables."); return; }
             if (!Ui.Confirm(this, "Retirer la ligne ?", l.Designation + " sera retirée du travail.", true)) return;
             try
             {
@@ -552,7 +552,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -567,7 +567,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
         }
 
@@ -582,7 +582,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -601,7 +601,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -616,7 +616,7 @@ namespace Etabli
                 {
                     if (u.Actif && u.Role == "technicien") techs.Add(u);
                 }
-                if (techs.Count == 0) { Ui.NotifyError("Aucun technicien actif."); return; }
+                if (techs.Count == 0) { Ui.Error(this, "Aucun technicien actif."); return; }
                 Form f = new TvForm();
                 f.Text = "Affecter la tâche";
                 f.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -642,7 +642,7 @@ namespace Etabli
                         f.DialogResult = DialogResult.OK;
                         f.Close();
                     }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                    catch (Exception ex) { Ui.Error(f, ex.Message); }
                 };
                 FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
                 cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
@@ -655,7 +655,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -711,7 +711,7 @@ namespace Etabli
                         f.DialogResult = DialogResult.OK;
                         f.Close();
                     }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                    catch (Exception ex) { Ui.Error(f, ex.Message); }
                 };
                 FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
                 cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
@@ -724,7 +724,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -772,7 +772,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -781,10 +781,10 @@ namespace Etabli
 
         private void UseLotFefo()
         {
-            if (_lines.CurrentRow == null) { Ui.NotifyError("Sélectionnez d'abord une ligne dans l'onglet Lignes."); return; }
+            if (_lines.CurrentRow == null) { Ui.Error(this, "Sélectionnez d'abord une ligne dans l'onglet Lignes."); return; }
             LigneTravail l = _lineList[_lines.CurrentRow.Index];
             Materiau m = l.Materiau.Length > 0 ? Store.ResolveMateriau(l.Materiau) : null;
-            if (m == null) { Ui.NotifyError("Ligne sans matériau identifiable : renseignez le matériau de la ligne."); return; }
+            if (m == null) { Ui.Error(this, "Ligne sans matériau identifiable : renseignez le matériau de la ligne."); return; }
             Lot fefo = Store.FefoLot(m.Id, 1000);
             string lotNum = WorkForm.PromptText(this, "Utiliser un lot", "Numéro de lot (FEFO propose : " +
                 (fefo != null ? fefo.Numero + ", péremption " + UiGrid.DateFr(fefo.PeremptionDate) : "aucun lot disponible") + ") :");
@@ -792,13 +792,13 @@ namespace Etabli
             string qtyText = WorkForm.PromptText(this, "Utiliser un lot", "Quantité en millièmes (1000 = 1 " + m.Unite + ") :");
             if (qtyText == null) return;
             long q;
-            if (!long.TryParse(qtyText.Trim(), out q) || q <= 0) { Ui.NotifyError("Quantité invalide."); return; }
+            if (!long.TryParse(qtyText.Trim(), out q) || q <= 0) { Ui.Error(this, "Quantité invalide."); return; }
             Lot lot = null;
             foreach (Lot lo in Store.LotsFor(m.Id))
             {
                 if (lo.Numero == lotNum.Trim()) { lot = lo; break; }
             }
-            if (lot == null) { Ui.NotifyError("Lot inconnu pour ce matériau."); return; }
+            if (lot == null) { Ui.Error(this, "Lot inconnu pour ce matériau."); return; }
             string motif = "";
             if (fefo != null && lot.Id != fefo.Id)
             {
@@ -812,7 +812,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -837,7 +837,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
             RefreshAll();
         }
@@ -847,7 +847,7 @@ namespace Etabli
             if (_prepared == null)
             {
                 try { _prepared = Store.GenerateDeclaration(_id, ""); }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
+                catch (Exception ex) { Ui.Error(this, ex.Message); return; }
             }
             Form f = new TvForm();
             f.Text = "Signature de la déclaration (ré-authentification)";
@@ -889,7 +889,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(f, ex.Message);
                 }
             };
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
@@ -905,9 +905,9 @@ namespace Etabli
 
         private void SaveDeclPdf()
         {
-            if (_decls.CurrentRow == null) { Ui.NotifyError("Sélectionnez une déclaration."); return; }
+            if (_decls.CurrentRow == null) { Ui.Error(this, "Sélectionnez une déclaration."); return; }
             Declaration d = _declList[_decls.CurrentRow.Index];
-            if (d.SigneUtc.Length == 0) { Ui.NotifyError("Déclaration non signée."); return; }
+            if (d.SigneUtc.Length == 0) { Ui.Error(this, "Déclaration non signée."); return; }
             using (SaveFileDialog dlg = new SaveFileDialog())
             {
                 dlg.FileName = d.Numero + ".pdf";
@@ -920,7 +920,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             }
         }
@@ -942,7 +942,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             }
         }
@@ -965,7 +965,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             }
         }
@@ -988,7 +988,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             }
         }

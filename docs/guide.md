@@ -1,6 +1,6 @@
 # Guide utilisateur d'Établi
 
-Ce guide décrit l'utilisation d'Établi 1.0.2, écran par écran, **tel que le logiciel est implémenté**. Il ne comporte pas de captures ; les libellés cités entre guillemets sont ceux des boutons et des champs de l'interface. Pour l'installation, l'option `--root` et le premier lancement, voir `docs/installation.md` et le `README.md` ; pour les raccourcis et la grammaire de saisie rapide, `docs/raccourcis.md`.
+Ce guide décrit l'utilisation d'Établi 1.0.3, écran par écran, **tel que le logiciel est implémenté**. Il ne comporte pas de captures ; les libellés cités entre guillemets sont ceux des boutons et des champs de l'interface. Pour l'installation, l'option `--root` et le premier lancement, voir `docs/installation.md` et le `README.md` ; pour les raccourcis et la grammaire de saisie rapide, `docs/raccourcis.md`.
 
 ## Prise en main : la fenêtre principale
 
@@ -8,17 +8,17 @@ La fenêtre principale se compose de :
 
 - une **barre latérale** repliable à icônes vectorielles : Aujourd'hui, Travaux, Production, Réception, Clients, Catalogue, Matériaux, Livraisons, Facturation, Stats, Échange, Paramètres ;
 - un **en-tête** affichant le titre du module, les **onglets des fiches de travail ouvertes** (titre `TR-…`, fermeture par croix ou `Ctrl+W`), la recherche globale (`Ctrl+K`) et la pastille utilisateur ;
-- une **barre d'état** sur une seule ligne : état de la licence (info-bulle détaillée au survol), état du verrou d'écriture (bouton « Demander la main » visible si un autre poste écrit), utilisateur connecté et rôle, dossier de données, compteur d'alertes.
+- une **barre d'état** sur une seule ligne : état de la licence (info-bulle détaillée au survol ; en cas d'horloge en avance ou en retard détectée, libellé explicite avec passage local en lecture seule si en avance), état du verrou d'écriture (bouton « Demander la main » visible si un autre poste écrit et que l'horloge locale est saine), utilisateur connecté et rôle, dossier de données, compteur d'alertes.
 
-Un travail s'ouvre dans son propre onglet depuis n'importe quelle liste (double-clic ou `Entrée`). Plusieurs travaux peuvent être ouverts et modifiés simultanément. **Glisser un onglet de travail hors de la fenêtre le détache** en fenêtre autonome (ou clic droit › « Détacher dans une fenêtre ») ; le bouton « Rattacher à la fenêtre principale » le ramène. `Ctrl+W` ferme l'onglet actif, `Ctrl+Maj+T` rouvre le dernier fermé ; l'ensemble des onglets ouverts est mémorisé par utilisateur et restauré à la prochaine session. Les notifications d'information s'affichent en **toasts** discrets en bas à droite sans voler le focus.
+Un travail s'ouvre dans son propre onglet depuis n'importe quelle liste (double-clic ou `Entrée`). Plusieurs travaux peuvent être ouverts et modifiés simultanément. **Glisser un onglet de travail hors de la fenêtre le détache** en fenêtre autonome (ou clic droit › « Détacher dans une fenêtre ») ; le bouton « Rattacher à la fenêtre principale » le ramène. `Ctrl+W` ferme l'onglet actif, `Ctrl+Maj+T` rouvre le dernier fermé ; l'ensemble des onglets ouverts est mémorisé par utilisateur et restauré à la prochaine session. Les notifications de succès et d'information s'affichent en **toasts** discrets en bas à droite sans voler le focus ; les erreurs bloquantes et refus d'écriture s'affichent en **dialogue modal** explicite.
 
 Les raccourcis globaux : `Ctrl+1..9` (accès direct aux 9 premiers modules), `Ctrl+N` (saisie rapide), `Ctrl+K` (palette de commandes), `Ctrl+F` (recherche de travaux), `Ctrl+M` (production), `Ctrl+L` (matériaux), `Ctrl+Z` (annulation du dernier changement de statut, avec confirmation), `Ctrl+P` (impression de la fiche active), `Ctrl+,` (paramètres), `F5` (rafraîchir), `F11` (plein écran), `F1` (aide).
 
-La palette de commandes (`Ctrl+K`) affiche des résultats **groupés** (**Pages**, **Actions**, **Travaux**, **Clients**) avec le raccourci associé à droite : navigation vers chaque page, « Nouveau travail (saisie rapide) », « Basculer thème clair / sombre », « Sauvegarde immédiate », « Vérifier la chaîne d'audit », « Verrouiller la session maintenant », « Aide et raccourcis », et recherche directe de travaux et clients (`Entrée` ouvre).
+La palette de commandes (`Ctrl+K`) affiche des résultats **groupés** (**Pages**, **Actions**, **Travaux**, **Clients**) avec le raccourci associé à droite : navigation vers chaque page, « Nouveau travail (saisie rapide) », « Basculer thème clair / sombre » (appliqué à chaud sans redémarrage), « Sauvegarde immédiate », « Vérifier la chaîne d'audit », « Verrouiller la session maintenant », « Aide et raccourcis », et recherche directe de travaux et clients (`Entrée` ouvre).
 
 ## Aujourd'hui
 
-La page d'accueil est un tableau de bord **entièrement calculé** à partir de vos données : rien n'y est inventé. Quatre **cartes KPI** en haut résument l'essentiel (*À livrer aujourd'hui*, *En retard*, *Essayages du jour*, *Factures en retard*), suivies des cartes détaillées. Un double-clic sur une ligne de travail ouvre la fiche correspondante ; `F5` rafraîchit, et la page se recalcule automatiquement toutes les 30 secondes.
+La page d'accueil est un tableau de bord **entièrement calculé** à partir de vos données : rien n'y est inventé. Quatre **cartes KPI** avec icône vectorielle en haut résument l'essentiel (*À livrer aujourd'hui*, *En retard*, *Essayages du jour*, *Factures en retard*), suivies des cartes détaillées. Un double-clic sur une ligne de travail ouvre la fiche correspondante ; `F5` rafraîchit, et la page se recalcule automatiquement toutes les 30 secondes.
 
 Cartes détaillées affichées :
 

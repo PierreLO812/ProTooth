@@ -375,10 +375,10 @@ namespace Etabli
                     if (d.ShowDialog(this) != DialogResult.OK) return;
                     File.WriteAllBytes(d.FileName, pdf);
                     try { Shell.Open(d.FileName); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); }
                 }
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- aides ----------------

@@ -100,11 +100,23 @@ namespace Etabli
             return l;
         }
 
+        private static Color KanbanAccent(string statut)
+        {
+            switch (statut)
+            {
+                case "planifie": return Theme.Primary;
+                case "en_cours": return Theme.Accent;
+                case "controle": return Theme.Amber;
+                case "pret": return Theme.Ok;
+                default: return Theme.Muted;
+            }
+        }
+
         private Control BuildKanban()
         {
             Panel kanban = new Panel();
             kanban.Dock = DockStyle.Top;
-            kanban.Height = 228;
+            kanban.Height = 236;
             kanban.BackColor = Theme.Bg;
             kanban.Padding = new Padding(12, 2, 12, 4);
             Label title = Ui.Muted("Vue Kanban des travaux par statut — double-cliquez un travail pour l'ouvrir.");
@@ -115,25 +127,79 @@ namespace Etabli
             t.RowCount = 1;
             for (int i = 0; i < KanbanStatuts.Length; i++)
             {
+                string st = KanbanStatuts[i];
                 t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
-                Panel col = new Panel();
-                col.Dock = DockStyle.Fill;
-                col.Margin = new Padding(0, 0, 6, 0);
-                col.BackColor = Theme.Bg;
+                Panel card = Ui.Card();
+                card.Dock = DockStyle.Fill;
+                card.Margin = new Padding(0, 0, 6, 0);
+                card.Padding = new Padding(6, 5, 6, 6);
+
+                Panel accentTop = new Panel();
+                accentTop.Height = 3;
+                accentTop.BackColor = KanbanAccent(st);
+                accentTop.Margin = new Padding(0);
+
                 Label head = Cap(KanbanLabels[i], true);
-                head.Padding = new Padding(4, 0, 0, 2);
+                head.BackColor = Theme.Panel;
+                head.ForeColor = st == "recu" ? Theme.Text : (st == "controle" ? Theme.WarnText : (st == "pret" ? Theme.OkText : Theme.PrimaryText));
+                head.Padding = new Padding(2, 3, 2, 3);
+
                 ListBox list = new ListBox();
-                list.BorderStyle = BorderStyle.FixedSingle;
+                list.BorderStyle = BorderStyle.None;
                 list.BackColor = Theme.Panel;
                 list.ForeColor = Theme.Text;
                 list.Font = Theme.SmallFont;
                 list.IntegralHeight = false;
+                list.DrawMode = DrawMode.OwnerDrawFixed;
+                list.ItemHeight = 38;
                 list.AccessibleName = "Kanban : " + KanbanLabels[i];
+                list.FontChanged += delegate { list.ItemHeight = Math.Max(34, Theme.Px(list, 38)); };
+                list.HandleCreated += delegate { list.ItemHeight = Math.Max(34, Theme.Px(list, 38)); };
+                list.DrawItem += delegate(object s, DrawItemEventArgs e)
+                {
+                    if (e.Index < 0 || e.Index >= list.Items.Count) return;
+                    WorkItem wi = list.Items[e.Index] as WorkItem;
+                    Graphics g = e.Graphics;
+                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    using (SolidBrush outer = new SolidBrush(Theme.Panel))
+                    {
+                        g.FillRectangle(outer, e.Bounds);
+                    }
+                    Rectangle box = new Rectangle(e.Bounds.X + 2, e.Bounds.Y + 2,
+                        Math.Max(8, e.Bounds.Width - 5), Math.Max(8, e.Bounds.Height - 4));
+                    bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+                    Color cardBg = sel ? Theme.PrimaryLight : Theme.PanelAlt;
+                    Color cardBorder = sel ? Theme.Primary : Theme.Border;
+                    using (System.Drawing.Drawing2D.GraphicsPath path = Ui.RoundPath(box, 5))
+                    using (SolidBrush bgBr = new SolidBrush(cardBg))
+                    using (Pen bp = new Pen(cardBorder, 1f))
+                    {
+                        g.FillPath(bgBr, path);
+                        g.DrawPath(bp, path);
+                    }
+                    Color barColor = (wi != null && wi.Work.Urgent) ? Theme.Danger : KanbanAccent(st);
+                    using (SolidBrush bar = new SolidBrush(barColor))
+                    {
+                        g.FillRectangle(bar, box.X + 2, box.Y + 4, 3, Math.Max(6, box.Height - 8));
+                    }
+                    if (wi == null) return;
+                    string line1 = wi.Work.Numero + (wi.Work.Urgent ? "  • URGENT" : "");
+                    string dt = wi.Work.DateLivraisonPromise.Length > 0 ? D(wi.Work.DateLivraisonPromise) : "";
+                    string line2 = Store.ClientName(wi.Work.ClientId) + (dt.Length > 0 ? " · " + dt : "");
+                    int half = box.Height / 2;
+                    Rectangle r1 = new Rectangle(box.X + 9, box.Y + 2, Math.Max(10, box.Width - 13), half);
+                    Rectangle r2 = new Rectangle(box.X + 9, box.Y + half - 1, Math.Max(10, box.Width - 13), box.Height - half);
+                    TextRenderer.DrawText(g, line1, Theme.SmallBoldFont, r1,
+                        wi.Work.Urgent ? Theme.DangerText : Theme.Text,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                    TextRenderer.DrawText(g, line2, Theme.SmallFont, r2, Theme.Muted,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                };
                 list.DoubleClick += KanbanDoubleClick;
                 _kanbanLists[i] = list;
                 _kanbanTitles[i] = head;
-                Ui.Stack(col, list, new Control[] { head }, null);
-                t.Controls.Add(col, i, 0);
+                Ui.Stack(card, list, new Control[] { accentTop, head }, null);
+                t.Controls.Add(card, i, 0);
             }
             Ui.Stack(kanban, t, new Control[] { title }, null);
             return kanban;
@@ -222,19 +288,21 @@ namespace Etabli
             FlowLayoutPanel rowSub = ButtonsRow();
             Label lblS = FlowLabel("Sous-traiter :");
             _stNom = Ui.Input();
-            _stNom.Width = 150;
             _stNom.AccessibleName = "Nom du sous-traitant";
+            UiFieldBox stNomBox = Ui.FieldBox(_stNom, 145);
+            stNomBox.Margin = new Padding(0, 2, 6, 2);
             _stPays = Ui.Input();
-            _stPays.Width = 90;
             _stPays.AccessibleName = "Pays du sous-traitant";
+            UiFieldBox stPaysBox = Ui.FieldBox(_stPays, 85);
+            stPaysBox.Margin = new Padding(0, 2, 6, 2);
             Label lblP = FlowLabel("pays :");
             _btnSub = FlatButton.SecondaryBtn("Confier");
             _btnSub.Height = 28;
             _btnSub.Click += SubcontractClick;
             rowSub.Controls.Add(lblS);
-            rowSub.Controls.Add(_stNom);
+            rowSub.Controls.Add(stNomBox);
             rowSub.Controls.Add(lblP);
-            rowSub.Controls.Add(_stPays);
+            rowSub.Controls.Add(stPaysBox);
             rowSub.Controls.Add(_btnSub);
             p.Controls.Add(rowSub, 0, 5);
 
@@ -412,7 +480,7 @@ namespace Etabli
                 int idx = _loadGrid.Rows.Add(u.DisplayName,
                     (min / 60.0).ToString("0.#") + " h",
                     over ? "Surcharge" : "OK");
-                if (over) _loadGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.Danger;
+                if (over) _loadGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.DangerText;
             }
 
             UpdateButtons();
@@ -479,33 +547,33 @@ namespace Etabli
         private void StartClick(object sender, EventArgs e)
         {
             Tache ta = SelectedTask();
-            if (ta == null) { Ui.NotifyError("Sélectionnez d'abord une tâche dans ma file."); return; }
+            if (ta == null) { Ui.Error(this, "Sélectionnez d'abord une tâche dans ma file."); return; }
             try
             {
                 Store.StartTask(ta);
                 Ui.Notify("Tâche démarrée.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void FinishClick(object sender, EventArgs e)
         {
             Tache ta = SelectedTask();
-            if (ta == null) { Ui.NotifyError("Sélectionnez d'abord une tâche dans ma file."); return; }
+            if (ta == null) { Ui.Error(this, "Sélectionnez d'abord une tâche dans ma file."); return; }
             try
             {
                 Store.FinishTask(ta);
                 Ui.Notify("Tâche terminée (" + (ta.DureeSec / 60) + " min).");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void AssignClick(object sender, EventArgs e)
         {
             Tache ta = SelectedTask();
-            if (ta == null) { Ui.NotifyError("Sélectionnez d'abord une tâche dans ma file."); return; }
+            if (ta == null) { Ui.Error(this, "Sélectionnez d'abord une tâche dans ma file."); return; }
             string opId = "";
             CbItem it = _operateurCombo.SelectedItem as CbItem;
             if (it != null && it.Value != null) opId = ((User)it.Value).Id;
@@ -515,41 +583,41 @@ namespace Etabli
                 Ui.Notify("Affectation enregistrée.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void SubcontractClick(object sender, EventArgs e)
         {
             Tache ta = SelectedTask();
-            if (ta == null) { Ui.NotifyError("Sélectionnez d'abord une tâche dans ma file."); return; }
+            if (ta == null) { Ui.Error(this, "Sélectionnez d'abord une tâche dans ma file."); return; }
             try
             {
                 Store.SubcontractTask(ta, _stNom.Text, _stPays.Text);
                 Ui.Notify("Tâche confiée au sous-traitant.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void GenerateClick(object sender, EventArgs e)
         {
             CbItem it = _workCombo.SelectedItem as CbItem;
             Travail t = it != null ? it.Value as Travail : null;
-            if (t == null) { Ui.NotifyError("Choisissez un travail dans la liste."); return; }
+            if (t == null) { Ui.Error(this, "Choisissez un travail dans la liste."); return; }
             try
             {
                 List<Tache> created = Store.GenerateTasks(t.Id);
                 Ui.Notify(created.Count + " tâche(s) générée(s) pour " + t.Numero + ".");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void CheckClick(object sender, EventArgs e)
         {
             Tache ta = SelectedTask();
-            if (ta == null) { Ui.NotifyError("Sélectionnez d'abord une tâche de contrôle."); return; }
-            if (ta.Poste != "controle") { Ui.NotifyError("Le contrôle qualité se fait sur une tâche de poste contrôle."); return; }
+            if (ta == null) { Ui.Error(this, "Sélectionnez d'abord une tâche de contrôle."); return; }
+            if (ta.Poste != "controle") { Ui.Error(this, "Le contrôle qualité se fait sur une tâche de poste contrôle."); return; }
             Travail t = Store.GetTravail(ta.TravailId);
             QcResult r = ShowQcDialog(ta, t);
             if (!r.Ok) return;
@@ -563,7 +631,7 @@ namespace Etabli
                     Ui.Notify("Contrôle enregistré : " + ResultatLabel(r.Resultat) + ".");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void KanbanDoubleClick(object sender, EventArgs e)

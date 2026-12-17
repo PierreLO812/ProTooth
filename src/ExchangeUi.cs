@@ -247,7 +247,7 @@ namespace Etabli
                 Ui.Notify("Identité d'échange générée — empreinte " + Store.FormatFingerprint(id.Fingerprint));
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void RegenerateIdentity()
@@ -265,7 +265,7 @@ namespace Etabli
                 Ui.Notify("Nouvelle identité générée — empreinte " + Store.FormatFingerprint(nid.Fingerprint));
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void ExportDentkey()
@@ -283,7 +283,7 @@ namespace Etabli
                         " — communiquez-la aux cabinets avec l'empreinte (à voix haute, par téléphone).");
                 }
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- envoi vers le cabinet ----------------
@@ -307,7 +307,7 @@ namespace Etabli
 
         private void ExportConformity()
         {
-            if (_work == null) { Ui.NotifyError("Chargez d'abord un travail."); return; }
+            if (_work == null) { Ui.Error(this, "Chargez d'abord un travail."); return; }
             using (SaveFileDialog d = new SaveFileDialog())
             {
                 d.FileName = "conformite-" + _work.Numero + AppInfo.PackageExt;
@@ -321,13 +321,13 @@ namespace Etabli
                     Ui.Notify("Paquet de conformité enregistré : " + d.FileName +
                         (scelle ? " (scellé pour le cabinet)" : ""));
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             }
         }
 
         private void ExportStatus()
         {
-            if (_work == null) { Ui.NotifyError("Chargez d'abord un travail."); return; }
+            if (_work == null) { Ui.Error(this, "Chargez d'abord un travail."); return; }
             try
             {
                 string[] r = ShowStatusDialog();
@@ -341,7 +341,7 @@ namespace Etabli
                     Ui.Notify("Paquet de statut enregistré : " + d.FileName);
                 }
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // Retourne [statut, message] ou null si annulé.
@@ -399,7 +399,7 @@ namespace Etabli
             {
                 statusLocal = (string)statusCombo.SelectedItem;
                 messageLocal = msgBox.Text;
-                if (messageLocal.Length > 500) { Ui.NotifyError("Message trop long (500 caractères maximum)."); return; }
+                if (messageLocal.Length > 500) { Ui.Error(f, "Message trop long (500 caractères maximum)."); return; }
                 f.DialogResult = DialogResult.OK;
                 f.Close();
             };
@@ -413,7 +413,7 @@ namespace Etabli
         private void ImportClientKey()
         {
             CbItem it = _clientCombo.SelectedItem as CbItem;
-            if (it == null) { Ui.NotifyError("Sélectionnez le cabinet concerné."); return; }
+            if (it == null) { Ui.Error(this, "Sélectionnez le cabinet concerné."); return; }
             using (OpenFileDialog d = new OpenFileDialog())
             {
                 d.Filter = "Clé publique dentkey|*.dentkey";
@@ -428,7 +428,7 @@ namespace Etabli
                         ". Les paquets conformité seront scellés pour ce cabinet.");
                     RefreshData();
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             }
         }
 
@@ -449,7 +449,7 @@ namespace Etabli
         {
             Store.DentImportResult res;
             try { res = Store.ImportDentpack(path, "", null); }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
+            catch (Exception ex) { Ui.Error(this, ex.Message); return; }
 
             // clé modifiée pour un cabinet connu : alerte bloquante, le gérant
             // peut enregistrer la nouvelle clé (motif : vérification faite).
@@ -458,7 +458,7 @@ namespace Etabli
                 if (ResolveKeyChange(res))
                 {
                     try { res = Store.ImportDentpack(path, "", null); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); return; }
                 }
             }
 
@@ -469,7 +469,7 @@ namespace Etabli
                 if (clientId != null)
                 {
                     try { res = Store.ImportDentpack(path, "trust", clientId); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); return; }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); return; }
                 }
                 else
                 {
@@ -512,7 +512,7 @@ namespace Etabli
                 Ui.Notify("Nouvelle empreinte enregistrée pour " + Store.ClientName(clientId) + ".");
                 return true;
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); return false; }
+            catch (Exception ex) { Ui.Error(this, ex.Message); return false; }
         }
 
         // Boîte de confiance TOFU : empreinte à comparer à voix haute,
@@ -582,7 +582,7 @@ namespace Etabli
             trust.Click += delegate
             {
                 CbItem it = clientCombo.SelectedItem as CbItem;
-                if (it == null) { Ui.NotifyError("Sélectionnez le cabinet."); return; }
+                if (it == null) { Ui.Error(f, "Sélectionnez le cabinet."); return; }
                 chosen = (string)it.Val;
                 f.DialogResult = DialogResult.OK;
                 f.Close();

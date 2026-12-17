@@ -295,13 +295,13 @@ namespace Etabli
         {
             if (existing == null && _resolved == null && _designation.Text.Trim().Length == 0)
             {
-                Ui.NotifyError("Choisissez un produit du catalogue ou saisissez une désignation.");
+                Ui.Error(this, "Choisissez un produit du catalogue ou saisissez une désignation.");
                 return;
             }
             int q;
             if (!int.TryParse(_qty.Text.Trim(), out q) || q < 1)
             {
-                Ui.NotifyError("Quantité invalide (1 minimum).");
+                Ui.Error(this, "Quantité invalide (1 minimum).");
                 return;
             }
             DialogResult = DialogResult.OK;

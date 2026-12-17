@@ -135,7 +135,11 @@ namespace Etabli
 
                 // verrou mono-ecrivain : sans le verrou, lecture seule claire
                 string lockReason;
-                if (NasLock.Acquire(out lockReason))
+                if (LicenseState.ClockAhead)
+                {
+                    Store.Alert(LicenseState.ClockAheadMessage);
+                }
+                else if (NasLock.Acquire(out lockReason))
                 {
                     try { BackupEngine.MaybeDaily(); }
                     catch { }
@@ -250,7 +254,7 @@ namespace Etabli
         {
             if (_grid.CurrentRow == null || _grid.CurrentRow.Index < 0 || _grid.CurrentRow.Index >= _items.Count)
             {
-                Ui.NotifyError("Sélectionnez un fichier à restaurer.");
+                Ui.Error(this, "Sélectionnez un fichier à restaurer.");
                 return;
             }
             RecoveryCandidate c = _items[_grid.CurrentRow.Index];
@@ -264,7 +268,7 @@ namespace Etabli
                 else BackupEngine.RestoreContainerFile(c.Path);
                 if (Store.UnreadableContainer)
                 {
-                    Ui.NotifyError("Le fichier restauré n'a pas pu être relu.");
+                    Ui.Error(this, "Le fichier restauré n'a pas pu être relu.");
                     return;
                 }
                 DialogResult = DialogResult.OK;
@@ -272,7 +276,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
         }
 
@@ -290,7 +294,7 @@ namespace Etabli
                         BackupEngine.RestoreContainerFile(d.FileName);
                     if (Store.UnreadableContainer)
                     {
-                        Ui.NotifyError("Le fichier sélectionné n'a pas pu être relu.");
+                        Ui.Error(this, "Le fichier sélectionné n'a pas pu être relu.");
                         return;
                     }
                     DialogResult = DialogResult.OK;
@@ -298,7 +302,7 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                 }
             }
         }

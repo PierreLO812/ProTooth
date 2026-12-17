@@ -11,7 +11,8 @@ namespace Etabli
         public const string ProductName = "Établi";          // affichage
         public const string ExeName = "Etabli";              // fichiers exe
         public const string DataFolderName = "Etabli";       // %APPDATA%\Etabli
-        public const string Version = "1.0.2";
+        public const string Version = "1.0.3";
+        public const string ReleaseDate = "2026-02-01";  // plancher de publication pour détection horloge en retard
 
         public const string ContainerFile = "data.etdb";
         public const string KeyFile = "key.etk";

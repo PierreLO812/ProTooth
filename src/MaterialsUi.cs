@@ -31,6 +31,8 @@ namespace Etabli
         private FlatButton _btnRecv;
         private FlatButton _btnAdjust;
         private FlatButton _btnRecall;
+        private FlatButton _btnLabel;
+        private EmptyStatePanel _empty;
 
         // onglet MDR / conformité
         private DataGridView _mdrGrid;
@@ -52,7 +54,7 @@ namespace Etabli
             BackColor = Theme.Bg;
             Font = Theme.FontOf(9f, FontStyle.Regular);
 
-            TabControl tabs = new TabControl();
+            UiTabControl tabs = new UiTabControl();
             tabs.Dock = DockStyle.Fill;
             tabs.Font = Theme.BodyFont;
 
@@ -145,7 +147,16 @@ namespace Etabli
             _matGrid.Columns["c5"].FillWeight = 12;
             _matGrid.Columns["c6"].FillWeight = 10;
             _matGrid.SelectionChanged += MatSelectionChanged;
-            p.Controls.Add(GridCard(_matGrid), 0, 2);
+            Control matCard = GridCard(_matGrid);
+            _empty = new EmptyStatePanel(
+                "Aucun matériau",
+                "Ajoutez un matériau pour gérer les lots et la traçabilité.",
+                "Nouveau…",
+                MatNewClick);
+            _empty.Name = "materials.empty";
+            _empty.Visible = false;
+            matCard.Controls.Add(_empty);
+            p.Controls.Add(matCard, 0, 2);
 
             FlowLayoutPanel rowBtns = ButtonsRow();
             _btnMatNew = FlatButton.PrimaryBtn("Nouveau…");
@@ -204,12 +215,13 @@ namespace Etabli
             _btnAdjust.Click += AdjustClick;
             _btnRecall = FlatButton.DangerBtn("Rappeler le lot…");
             _btnRecall.Click += RecallClick;
-            FlatButton labelBtn = FlatButton.SecondaryBtn("Étiquette (PDF)…");
-            labelBtn.Click += delegate
+            _btnLabel = FlatButton.SecondaryBtn("Étiquette (PDF)…");
+            _btnLabel.Click += delegate
             {
                 try
                 {
                     Lot l = SelectedLot();
+                    if (l == null) { Ui.Error(this, "Sélectionnez un lot."); return; }
                     using (System.Windows.Forms.SaveFileDialog d = new System.Windows.Forms.SaveFileDialog())
                     {
                         d.FileName = "lot-" + l.Numero + ".pdf";
@@ -221,12 +233,12 @@ namespace Etabli
                         Shell.Open(d.FileName);
                     }
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             };
             rowBtns.Controls.Add(_btnRecv);
             rowBtns.Controls.Add(_btnAdjust);
             rowBtns.Controls.Add(_btnRecall);
-            rowBtns.Controls.Add(labelBtn);
+            rowBtns.Controls.Add(_btnLabel);
             p.Controls.Add(rowBtns, 0, 3);
 
             Label caption = Cap("Alertes stock", true);
@@ -476,6 +488,10 @@ namespace Etabli
                 _matGrid.Rows[idx].Tag = m;
                 if (!m.Actif) _matGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.Muted;
             }
+            bool empty = _matGrid.Rows.Count == 0;
+            if (_empty != null) _empty.Visible = empty;
+            if (_btnMatNew != null) _btnMatNew.Visible = !empty;
+            _matGrid.Visible = !empty;
             if (keptId.Length > 0)
             {
                 foreach (DataGridViewRow row in _matGrid.Rows)
@@ -511,9 +527,9 @@ namespace Etabli
                     LotStatusLabel(l.Statut), D(l.ReceptionDate));
                 _lotGrid.Rows[idx].Tag = l;
                 if (l.Statut == "rappele")
-                    _lotGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.Danger;
+                    _lotGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.DangerText;
                 else if (l.Statut == "quarantaine")
-                    _lotGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.Warn;
+                    _lotGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.WarnText;
             }
             Lot fefo = Store.FefoLot(m.Id, 0);
             if (fefo != null)
@@ -537,7 +553,7 @@ namespace Etabli
                 int idx = _alertGrid.Rows.Add("Sous le seuil", m.Libelle, "",
                     "stock " + Milli(total) + " " + m.Unite + " < seuil " + Milli(m.SeuilMilli));
                 _alertGrid.Rows[idx].Tag = m;
-                _alertGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.Warn;
+                _alertGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.WarnText;
             }
         }
 
@@ -547,7 +563,7 @@ namespace Etabli
             int idx = _alertGrid.Rows.Add(type, m != null ? m.Libelle : "?", l.Numero, detail);
             _alertGrid.Rows[idx].Tag = l;
             _alertGrid.Rows[idx].DefaultCellStyle.ForeColor =
-                type == "Périmé" ? Theme.Danger : Theme.Warn;
+                type == "Périmé" ? Theme.DangerText : Theme.WarnText;
         }
 
         private void LoadMdr()
@@ -567,7 +583,7 @@ namespace Etabli
                     pat != null ? pat.Code : "", D(t.DateLivraisonPromise),
                     liv ? "livré — dossier incomplet" : "à générer avant livraison");
                 _mdrGrid.Rows[idx].Tag = t;
-                if (liv) _mdrGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.Danger;
+                if (liv) _mdrGrid.Rows[idx].DefaultCellStyle.ForeColor = Theme.DangerText;
             }
 
             List<Declaration> decs = new List<Declaration>(Store.Data.Declarations);
@@ -613,6 +629,7 @@ namespace Etabli
             _btnRecv.Enabled = matWrite && m != null;
             _btnAdjust.Enabled = matWrite && l != null;
             _btnRecall.Enabled = Store.Can("lots.recall") && l != null;
+            if (_btnLabel != null) _btnLabel.Enabled = l != null;
             _btnGenerate.Enabled = Store.Can("mdr.generate") && SelectedMdrWork() != null;
             _btnPdf.Enabled = SelectedDeclaration() != null;
             _btnTrace.Enabled = SelectedDeclaration() != null;
@@ -761,7 +778,7 @@ namespace Etabli
             }
             catch (Exception ex)
             {
-                Ui.NotifyError(ex.Message);
+                Ui.Error(this, ex.Message);
             }
         }
 
@@ -832,7 +849,7 @@ namespace Etabli
                     if (warnings.Length > 0) Ui.NotifyWarn(warnings);
                     return;
                 }
-                Ui.NotifyError("GTIN ou lot inconnu dans la base des matériaux" +
+                Ui.Error(this, "GTIN ou lot inconnu dans la base des matériaux" +
                     (r.Lot.Length > 0 ? " (lot " + r.Lot + ")." : "."));
                 if (warnings.Length > 0) Ui.NotifyWarn(warnings);
                 return;
@@ -849,7 +866,7 @@ namespace Etabli
                     return;
                 }
             }
-            Ui.NotifyError("Lot introuvable : " + s + ".");
+            Ui.Error(this, "Lot introuvable : " + s + ".");
         }
 
         private void FilterTextChanged(object sender, EventArgs e)
@@ -865,7 +882,7 @@ namespace Etabli
             Materiau m = Store.ResolveMateriau(_matFilter.Text.Trim());
             if (m == null)
             {
-                Ui.NotifyError("Aucun matériau ne correspond à \"" + _matFilter.Text.Trim() + "\".");
+                Ui.Error(this, "Aucun matériau ne correspond à \"" + _matFilter.Text.Trim() + "\".");
                 return;
             }
             SelectMaterial(m);
@@ -886,13 +903,13 @@ namespace Etabli
                 RefreshData();
                 SelectMaterial(m);
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void MatEditClick(object sender, EventArgs e)
         {
             Materiau m = SelectedMaterial();
-            if (m == null) { Ui.NotifyError("Sélectionnez un matériau."); return; }
+            if (m == null) { Ui.Error(this, "Sélectionnez un matériau."); return; }
             if (!MaterialDialog(m)) return;
             try
             {
@@ -901,13 +918,13 @@ namespace Etabli
                 RefreshData();
                 SelectMaterial(m);
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void RecvClick(object sender, EventArgs e)
         {
             Materiau m = SelectedMaterial();
-            if (m == null) { Ui.NotifyError("Sélectionnez un matériau."); return; }
+            if (m == null) { Ui.Error(this, "Sélectionnez un matériau."); return; }
             RecvInfo ri = ReceptionDialog(m, "", "");
             if (!ri.Ok) return;
             try
@@ -918,13 +935,13 @@ namespace Etabli
                 SelectMaterial(m);
                 SelectLot(l);
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void AdjustClick(object sender, EventArgs e)
         {
             Lot l = SelectedLot();
-            if (l == null) { Ui.NotifyError("Sélectionnez un lot."); return; }
+            if (l == null) { Ui.Error(this, "Sélectionnez un lot."); return; }
             AdjInfo ai = AdjustDialog(l);
             if (!ai.Ok) return;
             try
@@ -936,18 +953,18 @@ namespace Etabli
                 SelectMaterial(m);
                 SelectLot(l);
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void RecallClick(object sender, EventArgs e)
         {
             Lot l = SelectedLot();
-            if (l == null) { Ui.NotifyError("Sélectionnez un lot."); return; }
+            if (l == null) { Ui.Error(this, "Sélectionnez un lot."); return; }
             string motif = PromptText("Rappel de lot",
                 "Motif du rappel (obligatoire) :", "", true);
             if (motif == null || motif.Trim().Length < 3)
             {
-                if (motif != null) Ui.NotifyError("Motif de rappel obligatoire (3 caractères minimum).");
+                if (motif != null) Ui.Error(this, "Motif de rappel obligatoire (3 caractères minimum).");
                 return;
             }
             if (!Ui.Confirm(this, "Rappel de lot",
@@ -960,7 +977,7 @@ namespace Etabli
                 RefreshData();
                 ShowRecallResult(res);
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void AlertDoubleClick(object sender, EventArgs e)
@@ -984,7 +1001,7 @@ namespace Etabli
         private void GenerateClick(object sender, EventArgs e)
         {
             Travail t = SelectedMdrWork();
-            if (t == null) { Ui.NotifyError("Sélectionnez un travail dans la liste."); return; }
+            if (t == null) { Ui.Error(this, "Sélectionnez un travail dans la liste."); return; }
             Declaration existing = Store.LatestDeclaration(t.Id);
             SignInfo si = SignDialog(t, existing);
             if (!si.Ok) return;
@@ -997,31 +1014,31 @@ namespace Etabli
                 Ui.Notify("Déclaration " + signed.Numero + " signée.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void DeclarationPdfClick(object sender, EventArgs e)
         {
             Declaration d = SelectedDeclaration();
-            if (d == null) { Ui.NotifyError("Sélectionnez une déclaration."); return; }
+            if (d == null) { Ui.Error(this, "Sélectionnez une déclaration."); return; }
             try
             {
                 byte[] pdf = MdrDocs.DeclarationPdf(d, Store.GetTravail(d.TravailId));
                 SavePdf(pdf, "Declaration-" + d.Numero + ".pdf");
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void TraceClick(object sender, EventArgs e)
         {
             Declaration d = SelectedDeclaration();
-            if (d == null) { Ui.NotifyError("Sélectionnez une déclaration."); return; }
+            if (d == null) { Ui.Error(this, "Sélectionnez une déclaration."); return; }
             try
             {
                 byte[] pdf = Store.TraceabilitySheet(d.TravailId);
                 SavePdf(pdf, "Tracabilite-" + d.Instantane.TravailNumero + ".pdf");
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void IncNewClick(object sender, EventArgs e)
@@ -1034,13 +1051,13 @@ namespace Etabli
                 Ui.Notify("Incident enregistré.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void IncCloseClick(object sender, EventArgs e)
         {
             Incident i = SelectedIncident();
-            if (i == null) { Ui.NotifyError("Sélectionnez un incident."); return; }
+            if (i == null) { Ui.Error(this, "Sélectionnez un incident."); return; }
             string mesures = PromptText("Clôture d'incident",
                 "Mesures prises (facultatif) :", i.Mesures, true);
             if (mesures == null) return;
@@ -1052,7 +1069,7 @@ namespace Etabli
                 Ui.Notify("Incident clôturé.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void QuarterPdfClick(object sender, EventArgs e)
@@ -1065,7 +1082,7 @@ namespace Etabli
                     Store.IncidentsForQuarter(year, quarter));
                 SavePdf(pdf, "Rapport-qualite-T" + quarter + "-" + year + ".pdf");
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void MdrDoubleClick(object sender, EventArgs e)
@@ -1302,14 +1319,14 @@ namespace Etabli
             {
                 if (libelle.Text.Trim().Length < 2)
                 {
-                    Ui.NotifyError("Libellé du matériau requis (2 caractères minimum).");
+                    Ui.Error(f, "Libellé du matériau requis (2 caractères minimum).");
                     return;
                 }
                 long seuilMilli = 0;
                 string sv = seuil.Text.Trim();
                 if (sv.Length > 0 && !TryParseMilli(sv, out seuilMilli))
                 {
-                    Ui.NotifyError("Seuil invalide (exemples : 10 ou 2,5).");
+                    Ui.Error(f, "Seuil invalide (exemples : 10 ou 2,5).");
                     return;
                 }
                 m.Libelle = libelle.Text.Trim();
@@ -1364,12 +1381,12 @@ namespace Etabli
             ok.Click += delegate
             {
                 string n = lotBox.Text.Trim();
-                if (n.Length == 0) { Ui.NotifyError("Numéro de lot requis."); return; }
+                if (n.Length == 0) { Ui.Error(f, "Numéro de lot requis."); return; }
                 foreach (Lot l in Store.LotsFor(m.Id))
                 {
                     if (string.Compare(l.Numero, n, StringComparison.OrdinalIgnoreCase) == 0)
                     {
-                        Ui.NotifyError("Ce numéro de lot existe déjà pour ce matériau.");
+                        Ui.Error(f, "Ce numéro de lot existe déjà pour ce matériau.");
                         return;
                     }
                 }
@@ -1377,10 +1394,10 @@ namespace Etabli
                 string q = qty.Text.Trim();
                 if (q.Length > 0 && !TryParseMilli(q, out milli))
                 {
-                    Ui.NotifyError("Quantité invalide (exemples : 10 ou 2,5).");
+                    Ui.Error(f, "Quantité invalide (exemples : 10 ou 2,5).");
                     return;
                 }
-                if (milli < 0) { Ui.NotifyError("Quantité négative interdite."); return; }
+                if (milli < 0) { Ui.Error(f, "Quantité négative interdite."); return; }
                 ri.Ok = true;
                 ri.Numero = n;
                 ri.Peremption = dp.Checked ? dp.Value.ToString("yyyy-MM-dd") : "";
@@ -1426,11 +1443,11 @@ namespace Etabli
                 long milli;
                 if (!TryParseMilli(delta.Text, out milli) || milli == 0)
                 {
-                    Ui.NotifyError("Mouvement invalide (exemples : -0,5 ou 2).");
+                    Ui.Error(f, "Mouvement invalide (exemples : -0,5 ou 2).");
                     return;
                 }
                 CbItem sel = motif.SelectedItem as CbItem;
-                if (sel == null) { Ui.NotifyError("Choisissez un motif."); return; }
+                if (sel == null) { Ui.Error(f, "Choisissez un motif."); return; }
                 ai.Ok = true;
                 ai.DeltaMilli = milli;
                 ai.Motif = sel.Value as string;
@@ -1517,7 +1534,7 @@ namespace Etabli
             {
                 if (desc.Text.Trim().Length < 5)
                 {
-                    Ui.NotifyError("Description requise (5 caractères minimum).");
+                    Ui.Error(f, "Description requise (5 caractères minimum).");
                     return;
                 }
                 CbItem selType = type.SelectedItem as CbItem;
@@ -1570,12 +1587,12 @@ namespace Etabli
             {
                 if (login.Text.Trim().Length == 0 || pass.Text.Length == 0)
                 {
-                    Ui.NotifyError("Login et mot de passe du signataire requis.");
+                    Ui.Error(f, "Login et mot de passe du signataire requis.");
                     return;
                 }
                 if (existing != null && motif.Text.Trim().Length < 3)
                 {
-                    Ui.NotifyError("Motif obligatoire pour une nouvelle version.");
+                    Ui.Error(f, "Motif obligatoire pour une nouvelle version.");
                     return;
                 }
                 si.Ok = true;
@@ -1608,14 +1625,14 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                     return;
                 }
                 if (Ui.Confirm(this, "Ouvrir le document",
                     "Fichier enregistré : " + d.FileName + ". Ouvrir le PDF ?"))
                 {
                     try { Shell.Open(d.FileName); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); }
                 }
             }
         }
@@ -1633,14 +1650,14 @@ namespace Etabli
                 }
                 catch (Exception ex)
                 {
-                    Ui.NotifyError(ex.Message);
+                    Ui.Error(this, ex.Message);
                     return;
                 }
                 if (Ui.Confirm(this, "Ouvrir le fichier",
                     "Fichier enregistré : " + d.FileName + ". Ouvrir le fichier ?"))
                 {
                     try { Shell.Open(d.FileName); }
-                    catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                    catch (Exception ex) { Ui.Error(this, ex.Message); }
                 }
             }
         }

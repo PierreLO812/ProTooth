@@ -23,7 +23,30 @@ jobs:
         shell: cmd
         run: build.cmd
 
-      - name: Tests d'acceptation complets 3 fois (T01-T110)
+      - name: Configuration et vérification 144 DPI (150 % réel)
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue } catch {}
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class CiDpi {
+              [DllImport("user32.dll", SetLastError = true)]
+              public static extern bool SystemParametersInfo(uint uiAction, int uiParam, IntPtr pvParam, uint fWinIni);
+          }
+          "@
+          # SPI_SETLOGICALDPIOVERRIDE (0x009F) : +2 crans depuis 100 % => 150 % (144 DPI)
+          [CiDpi]::SystemParametersInfo(0x009F, 2, [IntPtr]::Zero, 1) | Out-Null
+          Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'Win8DpiScaling' -Value 1 -Type DWord -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name 'LogPixels' -Value 144 -Type DWord -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop\WindowMetrics' -Name 'AppliedDPI' -Value 144 -Type DWord -ErrorAction SilentlyContinue
+          $out = & .\dist\Etabli.Tests.exe --probe-dpi-150
+          Write-Output "Sonde PerMonitorV2 CI : $out"
+          if ($out -notmatch 'DPI=(143|144|145)\b') {
+            throw "Le runner CI n'a pas atteint 144 DPI (+-1) apres configuration : $out"
+          }
+
+      - name: Tests d'acceptation complets 3 fois (T01-T124)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tests-out | Out-Null

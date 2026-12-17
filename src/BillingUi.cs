@@ -19,22 +19,20 @@ namespace Etabli
         private DataGridView _grid;
         private DataGridView _overdueGrid;
         private DataGridView _regGrid;
+        private EmptyStatePanel _empty;
         private Label _tvaLabel;
         private Label _dueLabel;
         private ComboBox _clientCombo;
         private DateTimePicker _monthPick;
-        private DateTimePicker _fromPick;
-        private DateTimePicker _toPick;
         private FlatButton _draftBtn;
         private FlatButton _issueBtn;
         private FlatButton _creditBtn;
         private FlatButton _payBtn;
-        private FlatButton _printBtn;
-        private FlatButton _remindBtn;
-        private FlatButton _csvBtn;
-        private FlatButton _fecBtn;
-        private FlatButton _zipBtn;
+        private FlatButton _docsBtn;
+        private FlatButton _exportBtn;
         private FlatButton _reverseBtn;
+        private ContextMenuStrip _docsMenu;
+        private ContextMenuStrip _exportMenu;
 
         private static readonly string[] PayModes = new string[] { "cheque", "virement", "cb", "especes", "autre" };
         private static readonly string[] PayModeLabels = new string[] { "Chèque", "Virement", "CB", "Espèces", "Autre" };
@@ -45,78 +43,77 @@ namespace Etabli
             BackColor = Theme.Bg;
             Font = Theme.BodyFont;
 
-            // ================= barre d'outils (haut, wrapping) =================
-            Panel toolbar = new Panel();
+            // ================= barre d'outils (1 seule ligne, sans débordement) =================
+            FlowLayoutPanel toolbar = new FlowLayoutPanel();
+            toolbar.FlowDirection = FlowDirection.LeftToRight;
+            toolbar.WrapContents = false;
             toolbar.AutoSize = true;
             toolbar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             toolbar.BackColor = Theme.Bg;
-            toolbar.Padding = new Padding(12, 6, 12, 2);
+            toolbar.Padding = new Padding(12, 8, 12, 6);
 
-            FlowLayoutPanel row1 = Ui.Toolbar();
-            row1.Padding = new Padding(0, 2, 0, 2);
             Label lClient = MutedWithMargin("Cabinet :");
             _clientCombo = Ui.Combo();
-            _clientCombo.Width = 210;
-            _clientCombo.Margin = new Padding(0, 2, 10, 2);
-            Label lMonth = MutedWithMargin("Mois facturé :");
+            _clientCombo.Width = 140;
+            _clientCombo.Margin = new Padding(0, 2, 6, 2);
+
+            Label lMonth = MutedWithMargin("Mois :");
             _monthPick = Ui.DatePick();
-            _monthPick.Width = 104;
-            _monthPick.Margin = new Padding(0, 2, 10, 2);
+            _monthPick.Width = 96;
+            _monthPick.Margin = new Padding(0, 2, 8, 2);
             _monthPick.Value = Clock.Now().Date;
+
             _draftBtn = FlatButton.PrimaryBtn("Brouillon du mois");
             _draftBtn.Name = "bill.draft";
+            _draftBtn.Padding = new Padding(8, 0, 8, 0);
             _draftBtn.Click += delegate { DraftMonth(); };
-            _issueBtn = FlatButton.SecondaryBtn("Émettre la sélection");
+
+            _issueBtn = FlatButton.SecondaryBtn("Émettre");
             _issueBtn.Name = "bill.issue";
+            _issueBtn.Padding = new Padding(8, 0, 8, 0);
             _issueBtn.Click += delegate { IssueSelected(); };
+
             _creditBtn = FlatButton.SecondaryBtn("Avoir…");
             _creditBtn.Name = "bill.credit";
+            _creditBtn.Padding = new Padding(8, 0, 8, 0);
             _creditBtn.Click += delegate { CreditNote(); };
+
             _payBtn = FlatButton.SecondaryBtn("Règlement…");
             _payBtn.Name = "bill.pay";
+            _payBtn.Padding = new Padding(8, 0, 8, 0);
             _payBtn.Click += delegate { ShowPaymentDialog(); };
-            _printBtn = FlatButton.GhostBtn("Imprimer");
-            _printBtn.Click += delegate { PrintInvoice(); };
-            _remindBtn = FlatButton.GhostBtn("Relance PDF");
-            _remindBtn.Click += delegate { PrintReminder(); };
-            row1.Controls.Add(lClient);
-            row1.Controls.Add(_clientCombo);
-            row1.Controls.Add(lMonth);
-            row1.Controls.Add(_monthPick);
-            row1.Controls.Add(_draftBtn);
-            row1.Controls.Add(_issueBtn);
-            row1.Controls.Add(_creditBtn);
-            row1.Controls.Add(_payBtn);
-            row1.Controls.Add(_printBtn);
-            row1.Controls.Add(_remindBtn);
 
-            FlowLayoutPanel row2 = Ui.Toolbar();
-            row2.Padding = new Padding(0, 2, 0, 2);
-            Label lFrom = MutedWithMargin("Du :");
-            _fromPick = Ui.DatePick();
-            _fromPick.Width = 104;
-            _fromPick.Margin = new Padding(0, 2, 8, 2);
-            _fromPick.Value = new DateTime(Clock.Now().Year, 1, 1);
-            Label lTo = MutedWithMargin("au :");
-            _toPick = Ui.DatePick();
-            _toPick.Width = 104;
-            _toPick.Margin = new Padding(0, 2, 10, 2);
-            _toPick.Value = Clock.Now().Date;
-            _csvBtn = FlatButton.GhostBtn("Ventes CSV");
-            _csvBtn.Click += delegate { ExportSales(); };
-            _fecBtn = FlatButton.GhostBtn("FEC");
-            _fecBtn.Click += delegate { ExportFec(); };
-            _zipBtn = FlatButton.GhostBtn("ZIP des factures du mois");
-            _zipBtn.Click += delegate { ExportZip(); };
-            row2.Controls.Add(lFrom);
-            row2.Controls.Add(_fromPick);
-            row2.Controls.Add(lTo);
-            row2.Controls.Add(_toPick);
-            row2.Controls.Add(_csvBtn);
-            row2.Controls.Add(_fecBtn);
-            row2.Controls.Add(_zipBtn);
+            _docsMenu = new ContextMenuStrip();
+            _docsMenu.Items.Add("Imprimer la facture PDF", null, delegate { PrintInvoice(); });
+            _docsMenu.Items.Add("Courrier de relance PDF", null, delegate { PrintReminder(); });
+            _docsBtn = FlatButton.GhostBtn("Documents ▾");
+            _docsBtn.Padding = new Padding(8, 0, 8, 0);
+            _docsBtn.Click += delegate
+            {
+                _docsMenu.Show(_docsBtn, new Point(0, _docsBtn.Height));
+            };
 
-            Ui.Form(toolbar, row1, row2);
+            _exportMenu = new ContextMenuStrip();
+            _exportMenu.Items.Add("Ventes CSV (période…)", null, delegate { ExportSales(); });
+            _exportMenu.Items.Add("Export FEC (période…)", null, delegate { ExportFec(); });
+            _exportMenu.Items.Add("ZIP des factures du mois", null, delegate { ExportZip(); });
+            _exportBtn = FlatButton.GhostBtn("Exports ▾");
+            _exportBtn.Padding = new Padding(8, 0, 8, 0);
+            _exportBtn.Click += delegate
+            {
+                _exportMenu.Show(_exportBtn, new Point(0, _exportBtn.Height));
+            };
+
+            toolbar.Controls.Add(lClient);
+            toolbar.Controls.Add(_clientCombo);
+            toolbar.Controls.Add(lMonth);
+            toolbar.Controls.Add(_monthPick);
+            toolbar.Controls.Add(_draftBtn);
+            toolbar.Controls.Add(_issueBtn);
+            toolbar.Controls.Add(_creditBtn);
+            toolbar.Controls.Add(_payBtn);
+            toolbar.Controls.Add(_docsBtn);
+            toolbar.Controls.Add(_exportBtn);
 
             // ================= zone principale + colonne droite =================
             TableLayoutPanel cols = new TableLayoutPanel();
@@ -145,12 +142,30 @@ namespace Etabli
             _grid.Columns.Add("Paye", "Payé");
             _grid.Columns.Add("Statut", "Statut");
             _grid.Columns["Numero"].AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
-            _grid.Columns["Numero"].MinimumWidth = 115;
+            _grid.Columns["Numero"].MinimumWidth = 110;
+            _grid.Columns["Type"].MinimumWidth = 60;
             _grid.Columns["Client"].FillWeight = 140;
-            _grid.SelectionChanged += delegate { UpdateTvaLabel(); };
+            _grid.Columns["Periode"].MinimumWidth = 72;
+            _grid.Columns["Statut"].MinimumWidth = 84;
+            _grid.SelectionChanged += delegate { UpdateTvaLabel(); UpdateSelectionButtons(); };
+
+            _empty = new EmptyStatePanel(
+                "Aucune facture",
+                "Générez le brouillon mensuel pour un cabinet pour commencer.",
+                "Brouillon du mois",
+                delegate { DraftMonth(); });
+            _empty.Name = "bill.empty";
+
+            Panel gridHost = new Panel();
+            gridHost.Dock = DockStyle.Fill;
+            gridHost.BackColor = Theme.Bg;
+            _grid.Dock = DockStyle.Fill;
+            gridHost.Controls.Add(_grid);
+            gridHost.Controls.Add(_empty);
+
             _tvaLabel = Ui.Muted("");
             _tvaLabel.Padding = new Padding(0, 6, 0, 0);
-            Ui.Stack(main, _grid, null, new Control[] { _tvaLabel });
+            Ui.Stack(main, gridHost, null, new Control[] { _tvaLabel });
             cols.Controls.Add(main, 0, 0);
 
             TableLayoutPanel rightRows = new TableLayoutPanel();
@@ -192,6 +207,7 @@ namespace Etabli
             _regGrid.Columns.Add("Montant", "Montant");
             _regGrid.Columns.Add("Mode", "Mode");
             _regGrid.Columns.Add("Etat", "État");
+            _regGrid.SelectionChanged += delegate { UpdateSelectionButtons(); };
             FlowLayoutPanel regBtns = Ui.Toolbar();
             regBtns.BackColor = Theme.Panel;
             regBtns.Padding = new Padding(0, 6, 0, 0);
@@ -205,6 +221,29 @@ namespace Etabli
             Ui.Stack(this, cols, new Control[] { toolbar }, null);
 
             RefreshData();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (_docsMenu != null) { _docsMenu.Dispose(); _docsMenu = null; }
+                if (_exportMenu != null) { _exportMenu.Dispose(); _exportMenu = null; }
+            }
+            base.Dispose(disposing);
+        }
+
+        private void UpdateSelectionButtons()
+        {
+            Facture sel = SelectedInvoice();
+            bool inv = Store.Can("billing.invoice");
+            bool cred = Store.Can("billing.credit");
+            bool pay = Store.Can("billing.pay");
+            if (_draftBtn != null) _draftBtn.Enabled = inv;
+            if (_issueBtn != null) _issueBtn.Enabled = inv && sel != null && sel.Statut == "brouillon";
+            if (_creditBtn != null) _creditBtn.Enabled = cred && sel != null && sel.Statut == "emise" && sel.TypeFacture == "facture";
+            if (_payBtn != null) _payBtn.Enabled = pay;
+            if (_reverseBtn != null) _reverseBtn.Enabled = pay && _regGrid.SelectedRows.Count > 0;
         }
 
         // Recharge tout depuis le Store (appelé aussi par la coque).
@@ -223,6 +262,10 @@ namespace Etabli
                     f.TypeFacture == "avoir" ? "—" : Eur(Store.InvoicePaidCents(f)), PayStatusLabel(f));
                 _grid.Rows[i].Tag = f;
             }
+            bool isEmpty = _grid.Rows.Count == 0;
+            _empty.Visible = isEmpty;
+            _grid.Visible = !isEmpty;
+            if (isEmpty) _empty.BringToFront();
 
             _overdueGrid.Rows.Clear();
             long totalDue = 0;
@@ -255,13 +298,7 @@ namespace Etabli
             }
 
             FillClientCombo();
-            bool inv = Store.Can("billing.invoice");
-            _draftBtn.Enabled = inv;
-            _issueBtn.Enabled = inv;
-            _creditBtn.Enabled = Store.Can("billing.credit");
-            bool pay = Store.Can("billing.pay");
-            _payBtn.Enabled = pay;
-            _reverseBtn.Enabled = pay;
+            UpdateSelectionButtons();
             UpdateTvaLabel();
         }
 
@@ -270,7 +307,7 @@ namespace Etabli
         private void DraftMonth()
         {
             CbItem it = _clientCombo.SelectedItem as CbItem;
-            if (it == null) { Ui.NotifyError("Sélectionnez un cabinet."); return; }
+            if (it == null) { Ui.Error(this, "Sélectionnez un cabinet."); return; }
             string periode = _monthPick.Value.ToString("yyyy-MM");
             try
             {
@@ -289,21 +326,21 @@ namespace Etabli
                 }
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void IssueSelected()
         {
             Facture f = SelectedInvoice();
-            if (f == null) { Ui.NotifyError("Sélectionnez une facture brouillon."); return; }
-            if (f.Statut != "brouillon") { Ui.NotifyError("Cette facture est déjà émise : immuable."); return; }
+            if (f == null) { Ui.Error(this, "Sélectionnez une facture brouillon."); return; }
+            if (f.Statut != "brouillon") { Ui.Error(this, "Cette facture est déjà émise : immuable."); return; }
             try
             {
                 Store.IssueInvoice(f);
                 Ui.Notify("Facture " + f.Numero + " émise — échéance " + FmtDate(f.DateEcheance) + ".");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- avoir ----------------
@@ -311,10 +348,10 @@ namespace Etabli
         private void CreditNote()
         {
             Facture f = SelectedInvoice();
-            if (f == null) { Ui.NotifyError("Sélectionnez une facture émise."); return; }
+            if (f == null) { Ui.Error(this, "Sélectionnez une facture émise."); return; }
             if (f.Statut != "emise" || f.TypeFacture != "facture")
             {
-                Ui.NotifyError("Un avoir se prend uniquement sur une facture émise.");
+                Ui.Error(this, "Un avoir se prend uniquement sur une facture émise.");
                 return;
             }
             try
@@ -325,7 +362,7 @@ namespace Etabli
                 foreach (long v in remByRate.Values) maxHt += v;
                 if (maxHt <= 0)
                 {
-                    Ui.NotifyError("Cette facture a déjà été entièrement couverte par des avoirs.");
+                    Ui.Error(this, "Cette facture a déjà été entièrement couverte par des avoirs.");
                     return;
                 }
                 string defMontant = (maxHt / 100m).ToString("0.00", CultureInfo.GetCultureInfo("fr-FR"));
@@ -333,11 +370,11 @@ namespace Etabli
                     "Montant HT de l'avoir (€ — max " + defMontant + " €) :", defMontant);
                 if (montantS == null) return;
                 long cents = Store.ParseDecimalCents(montantS);
-                if (cents <= 0) { Ui.NotifyError("Montant de l'avoir invalide."); return; }
+                if (cents <= 0) { Ui.Error(this, "Montant de l'avoir invalide."); return; }
                 string motif = AskText(this, "Avoir sur " + f.Numero, "Motif de l'avoir :", "");
                 if (motif == null || motif.Trim().Length < 3)
                 {
-                    Ui.NotifyError("Motif de l'avoir obligatoire (3 caractères minimum).");
+                    Ui.Error(this, "Motif de l'avoir obligatoire (3 caractères minimum).");
                     return;
                 }
                 // Repartit le montant HT proportionnellement aux taux de TVA creditables de la facture (M2).
@@ -379,7 +416,7 @@ namespace Etabli
                 Ui.Notify("Avoir " + av.Numero + " émis sur " + f.Numero + ".");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- règlements ----------------
@@ -392,7 +429,7 @@ namespace Etabli
                 if (dlg.ShowDialog(this) == DialogResult.OK) RefreshData();
                 dlg.Dispose();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private Form BuildPaymentDialog()
@@ -461,9 +498,9 @@ namespace Etabli
                 try
                 {
                     CbItem it = clientCombo.SelectedItem as CbItem;
-                    if (it == null) { Ui.NotifyError("Sélectionnez un cabinet."); return; }
+                    if (it == null) { Ui.Error(f, "Sélectionnez un cabinet."); return; }
                     long cents = Store.ParseDecimalCents(montant.Text);
-                    if (cents <= 0) { Ui.NotifyError("Montant du règlement invalide."); return; }
+                    if (cents <= 0) { Ui.Error(f, "Montant du règlement invalide."); return; }
                     Reglement r = new Reglement();
                     r.ClientId = (string)it.Val;
                     r.MontantCents = cents;
@@ -493,7 +530,7 @@ namespace Etabli
                     f.DialogResult = DialogResult.OK;
                     f.Close();
                 }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(f, ex.Message); }
             };
             btns.Controls.Add(ok);
             btns.Controls.Add(cancel);
@@ -503,24 +540,24 @@ namespace Etabli
 
         private void ReverseSelectedReglement()
         {
-            if (_regGrid.SelectedRows.Count == 0) { Ui.NotifyError("Sélectionnez un règlement."); return; }
+            if (_regGrid.SelectedRows.Count == 0) { Ui.Error(this, "Sélectionnez un règlement."); return; }
             Reglement r = _regGrid.SelectedRows[0].Tag as Reglement;
             if (r == null) return;
-            if (r.Contrepasse) { Ui.NotifyError("Règlement déjà contre-passé : immuable."); return; }
+            if (r.Contrepasse) { Ui.Error(this, "Règlement déjà contre-passé : immuable."); return; }
             try
             {
                 string motif = AskText(this, "Contre-passation " + r.Numero,
                     "Motif de la contre-passation (jamais de suppression) :", "");
                 if (motif == null || motif.Trim().Length < 3)
                 {
-                    Ui.NotifyError("Motif obligatoire (3 caractères minimum).");
+                    Ui.Error(this, "Motif obligatoire (3 caractères minimum).");
                     return;
                 }
                 Store.ReverseReglement(r, motif);
                 Ui.Notify("Règlement " + r.Numero + " contre-passé.");
                 RefreshData();
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- impressions ----------------
@@ -528,10 +565,10 @@ namespace Etabli
         private void PrintInvoice()
         {
             Facture f = SelectedInvoice();
-            if (f == null) { Ui.NotifyError("Sélectionnez une facture."); return; }
+            if (f == null) { Ui.Error(this, "Sélectionnez une facture."); return; }
             if (f.Statut != "emise")
             {
-                Ui.NotifyError("Brouillon : émettez la facture avant de l'imprimer.");
+                Ui.Error(this, "Brouillon : émettez la facture avant de l'imprimer.");
                 return;
             }
             try
@@ -539,16 +576,16 @@ namespace Etabli
                 byte[] pdf = BillingDocs.InvoicePdf(f);
                 SaveBytes(f.Numero + ".pdf", pdf, "Document PDF|*.pdf");
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void PrintReminder()
         {
             Facture f = SelectedInvoice();
-            if (f == null) { Ui.NotifyError("Sélectionnez une facture émise impayée."); return; }
+            if (f == null) { Ui.Error(this, "Sélectionnez une facture émise impayée."); return; }
             if (f.Statut != "emise" || f.TypeFacture == "avoir" || Store.InvoiceBalanceCents(f) <= 0)
             {
-                Ui.NotifyError("La relance concerne une facture émise non payée.");
+                Ui.Error(this, "La relance concerne une facture émise non payée.");
                 return;
             }
             try
@@ -557,36 +594,83 @@ namespace Etabli
                 SaveBytes("relance-" + f.Numero + ".pdf", pdf, "Document PDF|*.pdf");
                 Ui.Notify("Courrier de relance enregistré : à envoyer par vos soins.");
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- exports comptables ----------------
+
+        private static bool AskDateRange(IWin32Window owner, string title, out DateTime from, out DateTime to)
+        {
+            from = new DateTime(Clock.Now().Year, 1, 1);
+            to = Clock.Now().Date;
+            Form f = new TvForm();
+            f.Text = title;
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.ShowInTaskbar = false;
+            f.MinimizeBox = false;
+            f.MaximizeBox = false;
+            f.ClientSize = new Size(380, 210);
+            f.Font = Theme.BodyFont;
+            f.BackColor = Theme.Bg;
+
+            DateTimePicker dpFrom = Ui.DatePick();
+            dpFrom.Value = from;
+            DateTimePicker dpTo = Ui.DatePick();
+            dpTo.Value = to;
+
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(12, 10, 12, 6);
+            body.BackColor = Theme.Bg;
+            Ui.Form(body, Ui.Field("Du :", dpFrom), Ui.Field("Au :", dpTo));
+
+            FlowLayoutPanel btns = Ui.ButtonsRow();
+            FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
+            cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
+            FlatButton ok = FlatButton.PrimaryBtn("Exporter");
+            ok.Click += delegate { f.DialogResult = DialogResult.OK; f.Close(); };
+            btns.Controls.Add(ok);
+            btns.Controls.Add(cancel);
+            Ui.Stack(f, body, null, new Control[] { btns });
+            f.AcceptButton = ok;
+            f.CancelButton = cancel;
+            if (f.ShowDialog(owner) == DialogResult.OK)
+            {
+                from = dpFrom.Value.Date;
+                to = dpTo.Value.Date;
+                return true;
+            }
+            return false;
+        }
 
         private void ExportSales()
         {
             try
             {
-                string csv = Store.ExportSalesCsv(_fromPick.Value.Date, _toPick.Value.Date);
-                string name = "ventes-" + _fromPick.Value.ToString("yyyy-MM-dd") + "-" +
-                    _toPick.Value.ToString("yyyy-MM-dd") + ".csv";
+                DateTime from, to;
+                if (!AskDateRange(this, "Exporter les ventes CSV", out from, out to)) return;
+                string csv = Store.ExportSalesCsv(from, to);
+                string name = "ventes-" + from.ToString("yyyy-MM-dd") + "-" + to.ToString("yyyy-MM-dd") + ".csv";
                 SaveText(name, csv, "Fichier CSV|*.csv");
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void ExportFec()
         {
             try
             {
-                string fec = Store.ExportFec(_fromPick.Value.Date, _toPick.Value.Date);
-                string name = "FEC-" + _fromPick.Value.ToString("yyyyMMdd") + "-" +
-                    _toPick.Value.ToString("yyyyMMdd") + ".txt";
+                DateTime from, to;
+                if (!AskDateRange(this, "Export comptable FEC", out from, out to)) return;
+                string fec = Store.ExportFec(from, to);
+                string name = "FEC-" + from.ToString("yyyyMMdd") + "-" + to.ToString("yyyyMMdd") + ".txt";
                 if (SaveText(name, fec, "Fichier FEC|*.txt"))
                 {
                     Ui.Notify("FEC généré à partir des factures du logiciel : à contrôler avec votre comptable.");
                 }
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         private void ExportZip()
@@ -604,7 +688,7 @@ namespace Etabli
                     Ui.Notify("Archive " + d.FileName + " enregistrée (PDF + CSV de la période).");
                 }
             }
-            catch (Exception ex) { Ui.NotifyError(ex.Message); }
+            catch (Exception ex) { Ui.Error(this, ex.Message); }
         }
 
         // ---------------- aides ----------------
@@ -672,7 +756,7 @@ namespace Etabli
         private static Label MutedWithMargin(string text)
         {
             Label l = Ui.Muted(text);
-            l.Margin = new Padding(0, 7, 6, 4);
+            l.Margin = new Padding(0, 7, 4, 4);
             return l;
         }
 
@@ -704,7 +788,7 @@ namespace Etabli
                 if (d.ShowDialog(this) != DialogResult.OK) return false;
                 File.WriteAllText(d.FileName, text, new UTF8Encoding(true));
                 try { Shell.Open(d.FileName); }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
                 return true;
             }
         }
@@ -718,7 +802,7 @@ namespace Etabli
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 File.WriteAllBytes(d.FileName, data);
                 try { Shell.Open(d.FileName); }
-                catch (Exception ex) { Ui.NotifyError(ex.Message); }
+                catch (Exception ex) { Ui.Error(this, ex.Message); }
             }
         }
 
