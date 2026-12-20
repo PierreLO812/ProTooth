@@ -284,7 +284,8 @@ namespace Etabli.Tests
             Store.UpgradedFromOlder = 0;
             Store.Data = new AppData();
             Store.CurrentUser = null;
-            Store.UiAlerts = new List<string>();
+            // 1.0.4 : §3.3 — le harnais ne réinitialise pas UiAlerts avec new List<string>(), c'est l'appli/Store qui l'instancie.
+            if (Store.UiAlerts != null) Store.UiAlerts.Clear();
             LicenseCrypto.LastError = "";
             NasLock.IsWriter = false;
         }
@@ -4743,7 +4744,13 @@ namespace Etabli.Tests
             Run("T121 UI U4 U5 U6 U9 kanban KPI etats vides onglets", T121SmallUiFixes_U4_U5_U6_U9);
             Run("T122 UI U7 erreurs bloquantes modales", T122ModalErrors_U7);
             Run("T123 UI U10 contraste barre etat et carte Aujourdhui", T123TodayAndStatusContrast_U10);
-            Run("T124 Version 1.0.3 et workflow CI", T124VersionAndWorkflow103);
+            Run("T124 Version 1.0.4 et workflow CI", T124VersionAndWorkflow103);
+            Run("T125 Absence reelle +3 +10 +30 essai et licence", T125RealAbsenceNotClockAhead);
+            Run("T126 Sortie de secours depuis ClockAhead", T126EmergencyResetFromClockAhead);
+            Run("T127 Alertes reelles dans MainForm sans init harnais", T127RealAlertsDisplayedInMainForm);
+            Run("T128 Login sans verrou ne modifie pas data.etdb", T128LoginDoesNotWriteWithoutLock);
+            Run("T129 Format Mois et dialogue Phrase de recuperation", T129BillingMonthFormatAndPassphraseDialog);
+            Run("T130 Non-regression N1 2 postes et M5 alerte", T130RegressionN1AndM5WithRealAlert);
         }
     }
 }

@@ -390,12 +390,15 @@ namespace Etabli
             _dataLabel.Font = Theme.SmallFont;
 
             _alertLabel = new Label();
+            _alertLabel.Name = "status.alerts";
             _alertLabel.AutoSize = true;
             _alertLabel.Anchor = AnchorStyles.Right;
             _alertLabel.TextAlign = ContentAlignment.MiddleRight;
             _alertLabel.Margin = new Padding(Theme.S2, 0, Theme.S1, 0);
             _alertLabel.ForeColor = Theme.DangerText;
             _alertLabel.Font = Theme.SmallBoldFont;
+            _alertLabel.Cursor = Cursors.Hand;
+            _alertLabel.Click += delegate { NavTo("today"); };
 
             _statusBar.Controls.Add(_licLabel, 0, 0);
             _statusBar.Controls.Add(_lockLabel, 1, 0);
@@ -954,9 +957,16 @@ namespace Etabli
             _dataLabel.Text = leaf.Length > 0 ? ("Données : " + leaf) : dir;
             _dataLabel.ForeColor = Theme.Muted;
             if (_licTip != null && dir.Length > 0) _licTip.SetToolTip(_dataLabel, Store.DataDir);
-            int alerts = Store.UiAlerts != null ? Store.UiAlerts.Count : 0;
+            System.Collections.Generic.List<string> snapshot = Store.GetAlertsSnapshot();
+            int alerts = snapshot.Count;
             _alertLabel.Text = alerts > 0 ? alerts + " alerte(s)" : "";
             _alertLabel.ForeColor = Theme.DangerText;
+            if (_licTip != null)
+            {
+                _licTip.SetToolTip(_alertLabel, alerts > 0
+                    ? string.Join("\n", snapshot.ToArray())
+                    : "");
+            }
         }
 
         private void AskForLock()
@@ -970,6 +980,9 @@ namespace Etabli
             string reason;
             if (NasLock.Acquire(out reason))
             {
+                Store.WritesBlocked = false;
+                Store.WritesBlockedReason = "";
+                Store.RemoveAlertsContaining("verrou");
                 Ui.Notify("Verrou récupéré : ce poste est maintenant écrivain.");
             }
             else

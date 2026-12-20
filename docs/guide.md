@@ -1,6 +1,6 @@
 # Guide utilisateur d'Établi
 
-Ce guide décrit l'utilisation d'Établi 1.0.3, écran par écran, **tel que le logiciel est implémenté**. Il ne comporte pas de captures ; les libellés cités entre guillemets sont ceux des boutons et des champs de l'interface. Pour l'installation, l'option `--root` et le premier lancement, voir `docs/installation.md` et le `README.md` ; pour les raccourcis et la grammaire de saisie rapide, `docs/raccourcis.md`.
+Ce guide décrit l'utilisation d'Établi 1.0.4, écran par écran, **tel que le logiciel est implémenté**. Il ne comporte pas de captures ; les libellés cités entre guillemets sont ceux des boutons et des champs de l'interface. Pour l'installation, l'option `--root` et le premier lancement, voir `docs/installation.md` et le `README.md` ; pour les raccourcis et la grammaire de saisie rapide, `docs/raccourcis.md`.
 
 ## Prise en main : la fenêtre principale
 

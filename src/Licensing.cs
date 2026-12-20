@@ -49,7 +49,7 @@ namespace Etabli
 
         public void Write(string payload)
         {
-            if (LicenseState.ClockAhead) return;
+            if (LicenseState.ClockAhead || Store.IsReadOnlyProbe) return;
             if (Store.Data == null || Store.Data.Settings == null) return;
             if (Store.WritesBlocked || Store.UnreadableContainer || NasLock.HasActiveOtherWriter()) return;
             string s, l;
@@ -80,7 +80,7 @@ namespace Etabli
                     changed = true;
                 }
             }
-            if (changed && Vault.Unlocked && !Store.WritesBlocked && !Store.UnreadableContainer && !LicenseState.ClockAhead)
+            if (changed && Vault.Unlocked && !Store.WritesBlocked && !Store.UnreadableContainer && !LicenseState.ClockAhead && !Store.IsReadOnlyProbe)
             {
                 try { using (Store.SystemWrite("license.anchors")) Store.Save(); }
                 catch { }
@@ -299,14 +299,31 @@ namespace Etabli
                 suspect = true;
         }
 
-        private static void CollectNonAnchorDataIndex(out DateTime? maxDataIndex)
+        // Collecte les dates fiables non-ancres (TrustedClock / StationClocks).
+        // otherStationMaxIndex ne considere que les entrees d'un AUTRE poste (StationId != CurrentStationId())
+        // posterieures au dernier license.reset, afin qu'une absence reelle sur un poste unique ne soit
+        // jamais prise pour une avance frauduleuse d'horloge (v1.0.4).
+        private static void CollectNonAnchorDataIndex(out DateTime? maxDataIndex, out DateTime? otherStationMaxIndex)
         {
             maxDataIndex = null;
+            otherStationMaxIndex = null;
+            string currentSid = CurrentStationId();
             // N1 : ne JAMAIS faire confiance a File.GetLastWriteTimeUtc ni aux audits sans drapeau TrustedClock
             if (Store.Data != null && Store.Data.Audit != null)
             {
-                foreach (AuditEntry ae in Store.Data.Audit)
+                int lastResetIdx = -1;
+                for (int i = Store.Data.Audit.Count - 1; i >= 0; i--)
                 {
+                    AuditEntry ae = Store.Data.Audit[i];
+                    if (ae != null && ae.TrustedClock && ae.Action == "license.reset")
+                    {
+                        lastResetIdx = i;
+                        break;
+                    }
+                }
+                for (int i = 0; i < Store.Data.Audit.Count; i++)
+                {
+                    AuditEntry ae = Store.Data.Audit[i];
                     if (ae == null || !ae.TrustedClock || string.IsNullOrEmpty(ae.Utc)) continue;
                     DateTime d;
                     if (DateTime.TryParseExact(ae.Utc.Trim(),
@@ -316,6 +333,11 @@ namespace Etabli
                     {
                         if (maxDataIndex == null || d.Date > maxDataIndex.Value)
                             maxDataIndex = d.Date;
+                        if (i >= lastResetIdx && !string.IsNullOrEmpty(ae.StationId) && ae.StationId != currentSid)
+                        {
+                            if (otherStationMaxIndex == null || d.Date > otherStationMaxIndex.Value)
+                                otherStationMaxIndex = d.Date;
+                        }
                     }
                 }
             }
@@ -328,6 +350,11 @@ namespace Etabli
                     {
                         if (maxDataIndex == null || sc.Date > maxDataIndex.Value)
                             maxDataIndex = sc.Date;
+                        if (!string.IsNullOrEmpty(kv.Key) && kv.Key != currentSid)
+                        {
+                            if (otherStationMaxIndex == null || sc.Date > otherStationMaxIndex.Value)
+                                otherStationMaxIndex = sc.Date;
+                        }
                     }
                 }
             }
@@ -335,16 +362,17 @@ namespace Etabli
 
         private static void ReadAnchorsConsensus(DateTime clockToday, out DateTime? earliestStart,
             out DateTime? plausibleLocalLastSeen, out DateTime? sharedLastSeen,
-            out DateTime? maxDataIndex, out bool sharedOutOfBounds)
+            out DateTime? maxDataIndex, out DateTime? otherStationMaxIndex, out bool sharedOutOfBounds)
         {
             earliestStart = null;
             plausibleLocalLastSeen = null;
             sharedLastSeen = null;
             sharedOutOfBounds = false;
-            CollectNonAnchorDataIndex(out maxDataIndex);
+            CollectNonAnchorDataIndex(out maxDataIndex, out otherStationMaxIndex);
 
             // 1) Ancres locales d'abord : toute ancre locale sans marque |SUSPECT
-            // a deja passe le controle de saut borne lors de son ecriture.
+            // est prise en compte pour le recul (M5). Les marques |SUSPECT heritees
+            // d'une version anterieure ne bloquent jamais un poste sain.
             if (Anchors != null)
             {
                 foreach (ILicenseAnchor anchor in Anchors)
@@ -423,13 +451,13 @@ namespace Etabli
             }
         }
 
-        private static void WriteAnchors(DateTime? start, DateTime lastSeen, DateTime? maxIndex, bool allowShared)
+        private static void WriteAnchors(DateTime? start, DateTime lastSeen, DateTime? otherStationIndex, bool allowShared)
         {
             if (Anchors == null) return;
             string s = start.HasValue ? start.Value.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "";
             string l = lastSeen.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            bool exceedSharedLimit = maxIndex.HasValue && lastSeen.Date > maxIndex.Value.AddDays(MaxForwardJumpDays + 1);
-            bool canWriteShared = allowShared && !exceedSharedLimit && !ClockAhead && !Store.WritesBlocked && !NasLock.HasActiveOtherWriter();
+            bool exceedSharedLimit = otherStationIndex.HasValue && lastSeen.Date > otherStationIndex.Value.AddDays(MaxForwardJumpDays + 1);
+            bool canWriteShared = allowShared && !exceedSharedLimit && !ClockAhead && !Store.WritesBlocked && !Store.IsReadOnlyProbe && !NasLock.HasActiveOtherWriter();
             string localPayload = "TRIAL|" + s + "|" + l;
             foreach (ILicenseAnchor anchor in Anchors)
             {
@@ -442,6 +470,17 @@ namespace Etabli
             }
         }
 
+        private static LicenseInfo ReadVerifiedLicense(string publicKeyXml, out DateTime expiry)
+        {
+            expiry = DateTime.MinValue;
+            string content = null;
+            try { if (File.Exists(LicensePath)) content = File.ReadAllText(LicensePath, Encoding.UTF8); } catch { }
+            if (content == null) return null;
+            LicenseInfo info = LicenseCrypto.ParseAndVerify(content, publicKeyXml);
+            if (info == null || !TryParseIsoDate(info.Expiry, out expiry)) return null;
+            return info;
+        }
+
         // Met a jour LastSeen (appele par le minuteur 30s de MainForm, M5).
         public static void TouchLastSeen()
         {
@@ -449,15 +488,12 @@ namespace Etabli
             {
                 if (ClockAhead) return;
                 DateTime clockToday = Clock.Now().Date;
-                DateTime? earliestStart, localSeen, sharedSeen, maxDataIndex;
+                DateTime? earliestStart, localSeen, sharedSeen, maxDataIndex, otherStationMaxIndex;
                 bool sharedOut;
-                ReadAnchorsConsensus(clockToday, out earliestStart, out localSeen, out sharedSeen, out maxDataIndex, out sharedOut);
-                DateTime? refIndex = maxDataIndex;
-                if (sharedSeen.HasValue && (refIndex == null || sharedSeen.Value > refIndex.Value))
-                    refIndex = sharedSeen.Value;
-                if (localSeen.HasValue && (refIndex == null || localSeen.Value > refIndex.Value))
-                    refIndex = localSeen.Value;
-                if (refIndex.HasValue && clockToday > refIndex.Value.AddDays(MaxForwardJumpDays))
+                ReadAnchorsConsensus(clockToday, out earliestStart, out localSeen, out sharedSeen, out maxDataIndex, out otherStationMaxIndex, out sharedOut);
+                DateTime dummyExpiry;
+                bool hasValidLicense = ReadVerifiedLicense(null, out dummyExpiry) != null;
+                if (!hasValidLicense && otherStationMaxIndex.HasValue && clockToday > otherStationMaxIndex.Value.AddDays(MaxForwardJumpDays))
                 {
                     WriteLocalAnchors(earliestStart, clockToday, true);
                     return;
@@ -465,7 +501,7 @@ namespace Etabli
                 DateTime effective = clockToday;
                 if (localSeen.HasValue && localSeen.Value > effective) effective = localSeen.Value;
                 if (sharedSeen.HasValue && sharedSeen.Value > effective) effective = sharedSeen.Value;
-                WriteAnchors(earliestStart, effective, refIndex, !sharedOut);
+                WriteAnchors(earliestStart, effective, hasValidLicense ? null : otherStationMaxIndex, !sharedOut);
             }
             catch { }
         }
@@ -485,14 +521,18 @@ namespace Etabli
             Current = null;
 
             DateTime clockToday = Clock.Now().Date;
-            DateTime? earliestStart, plausibleLocalSeen, sharedSeen, maxDataIndex;
+            DateTime? earliestStart, plausibleLocalSeen, sharedSeen, maxDataIndex, otherStationMaxIndex;
             bool sharedOutOfBounds;
-            ReadAnchorsConsensus(clockToday, out earliestStart, out plausibleLocalSeen, out sharedSeen, out maxDataIndex, out sharedOutOfBounds);
+            ReadAnchorsConsensus(clockToday, out earliestStart, out plausibleLocalSeen, out sharedSeen, out maxDataIndex, out otherStationMaxIndex, out sharedOutOfBounds);
 
             if (sharedOutOfBounds)
             {
                 SharedClockWarning = "Une date incohérente a été détectée dans les données partagées (horloge d'un poste probablement avancée).";
                 Store.Alert(SharedClockWarning);
+            }
+            else
+            {
+                Store.RemoveAlertsContaining("données partagées");
             }
 
             // Indice de reference fiable (donnees fiables + valeur partagee plausible + ancres locales plausibles)
@@ -501,22 +541,6 @@ namespace Etabli
                 refIndex = sharedSeen.Value;
             if (plausibleLocalSeen.HasValue && (refIndex == null || plausibleLocalSeen.Value > refIndex.Value))
                 refIndex = plausibleLocalSeen.Value;
-
-            // Point 5 : horloge locale en avance de plus de MaxForwardJumpDays sur les indices
-            if (refIndex.HasValue && clockToday > refIndex.Value.AddDays(MaxForwardJumpDays))
-            {
-                Mode = "readonly";
-                DaysLeft = 0;
-                ReadOnly = true;
-                ClockInconsistent = true;
-                ClockAhead = true;
-                ClockAheadDateStr = clockToday.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
-                ClockAheadMessage = "L'horloge de ce poste semble en avance (" + ClockAheadDateStr +
-                    "). Corrigez la date et l'heure de Windows puis relancez Établi.";
-                // Ecrit localement comme suspect ; n'ecrit jamais dans le conteneur partage
-                WriteLocalAnchors(earliestStart, clockToday, true);
-                return;
-            }
 
             // Avertissement non bloquant si l'horloge locale semble en retard sur la reference fiable (ou date version)
             DateTime? behindRef = refIndex;
@@ -532,6 +556,10 @@ namespace Etabli
                     clockToday.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) +
                     "). Vérifiez la date et l'heure de Windows.";
                 Store.Alert(ClockBehindMessage);
+            }
+            else
+            {
+                Store.RemoveAlertsContaining("semble en retard");
             }
 
             // Point 4 : consensus = max(horloge locale, ancres locales plausibles, ancre partagee plausible)
@@ -551,46 +579,57 @@ namespace Etabli
                 return;
             }
 
-            string content = null;
-            try { if (File.Exists(LicensePath)) content = File.ReadAllText(LicensePath, Encoding.UTF8); } catch { }
-            if (content != null)
+            // 1) Licence payee valide : prioritaire, jamais bloquee par ClockAhead (§3.1)
+            DateTime expiry;
+            LicenseInfo info = ReadVerifiedLicense(publicKeyXml, out expiry);
+            if (info != null)
             {
-                LicenseInfo info = LicenseCrypto.ParseAndVerify(content, publicKeyXml);
-                if (info != null)
+                Store.RemoveAlertsContaining("semble en avance");
+                WriteAnchors(earliestStart, today, null, !sharedOutOfBounds);
+                if (expiry.Date >= today)
                 {
-                    DateTime expiry;
-                    bool okDate = TryParseIsoDate(info.Expiry, out expiry);
-                    if (okDate)
-                    {
-                        WriteAnchors(earliestStart, today, refIndex, !sharedOutOfBounds);
-                        if (expiry.Date >= today)
-                        {
-                            Current = info;
-                            Mode = "licensed";
-                            DaysLeft = (int)(expiry.Date - today).TotalDays;
-                            return;
-                        }
-                        int since = (int)(today - expiry.Date).TotalDays;
-                        if (since <= GraceDays)
-                        {
-                            Current = info;
-                            Mode = "grace";
-                            DaysLeft = Math.Max(0, GraceDays - since);
-                            return;
-                        }
-                        // licence authentique mais perimee depuis longtemps :
-                        // lecture seule definitive, jamais de nouvel essai.
-                        Mode = "readonly";
-                        DaysLeft = 0;
-                        ReadOnly = true;
-                        return;
-                    }
+                    Current = info;
+                    Mode = "licensed";
+                    DaysLeft = (int)(expiry.Date - today).TotalDays;
+                    return;
                 }
+                int since = (int)(today - expiry.Date).TotalDays;
+                if (since <= GraceDays)
+                {
+                    Current = info;
+                    Mode = "grace";
+                    DaysLeft = Math.Max(0, GraceDays - since);
+                    return;
+                }
+                // licence authentique mais perimee depuis longtemps :
+                // lecture seule definitive, jamais de nouvel essai.
+                Mode = "readonly";
+                DaysLeft = 0;
+                ReadOnly = true;
+                return;
             }
 
-            // pas de licence valide : essai 14j puis courtoisie 15j puis lecture seule (M4, M5)
+            // 2) Non licencie / essai : ClockAhead uniquement si l'horloge contredit un AUTRE poste fiable (> MaxForwardJumpDays)
+            if (otherStationMaxIndex.HasValue && clockToday > otherStationMaxIndex.Value.AddDays(MaxForwardJumpDays))
+            {
+                Mode = "readonly";
+                DaysLeft = 0;
+                ReadOnly = true;
+                ClockInconsistent = true;
+                ClockAhead = true;
+                ClockAheadDateStr = clockToday.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+                ClockAheadMessage = "L'horloge de ce poste semble en avance (" + ClockAheadDateStr +
+                    "). Corrigez la date et l'heure de Windows puis relancez Établi.";
+                Store.Alert(ClockAheadMessage);
+                // Ecrit localement comme suspect ; n'ecrit jamais dans le conteneur partage
+                WriteLocalAnchors(earliestStart, clockToday, true);
+                return;
+            }
+            Store.RemoveAlertsContaining("semble en avance");
+
+            // 3) Pas de licence valide : essai 14j puis courtoisie 15j puis lecture seule (M4, M5)
             DateTime start = earliestStart.HasValue ? earliestStart.Value.Date : today;
-            WriteAnchors(start, today, refIndex, !sharedOutOfBounds);
+            WriteAnchors(start, today, otherStationMaxIndex, !sharedOutOfBounds);
 
             int used = (int)(today - start).TotalDays;
             if (used < 0) used = 0;
@@ -616,27 +655,24 @@ namespace Etabli
             }
         }
 
-        // Point 6 (N1) : Sortie de secours, toujours disponible pour le gerant ayant le verrou d'ecriture.
-        // Recalcule les ancres depuis l'horloge actuelle si coherente avec les indices fiables,
-        // conserve la date de debut la plus ancienne et audite l'operation.
+        // Point 6 (N1) : Sortie de secours, disponible pour le gerant (y compris depuis ClockAhead).
+        // Acquiet le verrou d'ecriture si libre, conserve la date de debut la plus ancienne (M5),
+        // nettoie les marques ClockAhead / StationClocks divergentes, audite l'operation et
+        // restaure l'ecriture dans la meme session sans redemarrage (§3.2).
         public static void ResetTrialTracking(string recoveryPassphrase)
         {
             if (Store.CurrentUser == null || Store.CurrentUser.Role != "gerant")
                 throw new Exception("Seul le gérant peut réinitialiser le suivi de dates.");
-            if (ClockAhead)
-                throw new Exception(ClockAheadMessage);
-            if (!NasLock.IsWriter || Store.WritesBlocked || Store.UnreadableContainer)
+            if (Store.UnreadableContainer)
+                throw new Exception("Action impossible : le conteneur de données est illisible.");
+            if (!NasLock.IsWriter && NasLock.HasActiveOtherWriter())
+                throw new Exception("Action impossible sans le verrou d'écriture sur le dossier partagé.");
+            if (!NasLock.IsWriter && Store.WritesBlocked && !ClockAhead)
                 throw new Exception("Action impossible sans le verrou d'écriture sur le dossier partagé.");
             if (string.IsNullOrEmpty(Store.DataDir) || !Vault.VerifyPassphrase(Store.DataDir, recoveryPassphrase))
                 throw new Exception("Phrase de récupération incorrecte.");
 
             DateTime clockToday = Clock.Now().Date;
-            DateTime? maxDataIndex;
-            CollectNonAnchorDataIndex(out maxDataIndex);
-            if (maxDataIndex.HasValue && clockToday > maxDataIndex.Value.AddDays(MaxForwardJumpDays + 1))
-                throw new Exception("L'horloge actuelle (" + clockToday.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) +
-                    ") est en avance par rapport aux données du dossier. Corrigez d'abord l'heure de Windows.");
-
             DateTime? earliestStart = null;
             if (Store.Data != null && Store.Data.Settings != null)
             {
@@ -664,6 +700,33 @@ namespace Etabli
                 throw new Exception("L'horloge actuelle (" + clockToday.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) +
                     ") est antérieure au début d'essai enregistré (" + earliestStart.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) + ").");
 
+            if (!NasLock.IsWriter)
+            {
+                bool prevAhead = ClockAhead;
+                bool prevInconsistent = ClockInconsistent;
+                string prevMsg = ClockAheadMessage;
+                string prevDate = ClockAheadDateStr;
+                ClockAhead = false;
+                ClockInconsistent = false;
+                string lockReason;
+                if (!NasLock.Acquire(out lockReason))
+                {
+                    ClockAhead = prevAhead;
+                    ClockInconsistent = prevInconsistent;
+                    ClockAheadMessage = prevMsg;
+                    ClockAheadDateStr = prevDate;
+                    throw new Exception("Action impossible sans le verrou d'écriture sur le dossier partagé (" + lockReason + ").");
+                }
+            }
+
+            ClockAhead = false;
+            ClockInconsistent = false;
+            ClockAheadMessage = "";
+            ClockAheadDateStr = "";
+            ReadOnly = false;
+            Store.WritesBlocked = false;
+            Store.WritesBlockedReason = "";
+
             DateTime keptStart = earliestStart.HasValue ? earliestStart.Value : clockToday;
             string sIso = keptStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string todayIso = clockToday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -679,7 +742,8 @@ namespace Etabli
                     foreach (KeyValuePair<string, string> kv in Store.Data.Settings.StationClocks)
                     {
                         DateTime sc;
-                        if (TryParseIsoDate(kv.Value, out sc) && sc.Date <= clockToday.AddDays(MaxForwardJumpDays))
+                        if (TryParseIsoDate(kv.Value, out sc) &&
+                            Math.Abs((sc.Date - clockToday).TotalDays) <= MaxForwardJumpDays)
                             cleaned[kv.Key] = kv.Value;
                     }
                 }
@@ -700,6 +764,9 @@ namespace Etabli
                     try { a.Write(payload); } catch { }
                 }
             }
+            Store.RemoveAlertsContaining("semble en avance");
+            Store.RemoveAlertsContaining("données partagées");
+            Store.RemoveAlertsContaining("verrou");
             Evaluate();
         }
 

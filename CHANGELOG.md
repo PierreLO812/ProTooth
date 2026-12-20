@@ -1,5 +1,33 @@
 # Journal des modifications
 
+## 1.0.4 — 20/12/2026
+
+Correctif critique du blocage après absence réelle (§3.1), sortie de secours en session courante (§3.2), affichage réel des alertes (§3.3), verrouillage strict au login et format du sélecteur mensuel (§3.4).
+
+### Rectification sur les v1.0.2 et v1.0.3
+
+- **Le blocage après une absence réelle de plus de 2 jours existait déjà en 1.0.2 et 1.0.3** : un poste sain rouvert après un week-end ou une absence (+3, +10 ou +30 jours) basculait à tort en `ClockAhead` (« Horloge en avance — lecture seule ») parce que la comparaison à `MaxForwardJumpDays (2)` s'appuyait sur la dernière utilisation du poste lui-même et passait avant la lecture d'une licence payante valide.
+- **L'alerte non bloquante M5 (« horloge en retard ») annoncée en 1.0.3 ne s'affichait pas dans l'application** : `Store.UiAlerts` n'était initialisé que dans le harnais de tests (`tests/Tests.cs`) et restait `null` dans `Etabli.exe`, rendant `Store.Alert(...)` silencieux à l'exécution normale.
+
+### Corrigé
+
+- **Absence réelle non bloquante et licence prioritaire (§3.1)** :
+  - `LicenseState.Evaluate` et `TouchLastSeen` vérifient désormais une licence signée valide (`ReadVerifiedLicense`) **avant** tout garde-fou temporel d'essai : un client sous licence n'est jamais bloqué par `ClockAhead`.
+  - Hors licence payante, une absence réelle (+3, +10, +30 jours) ne déclenche jamais `ClockAhead` ni la lecture seule anticipée ; `ClockAhead` ne se déclenche qu'en cas de contradiction réelle avec une date fiable écrite par **un autre poste** (`StationId != CurrentStationId()` dans `StationClocks` / audits `TrustedClock` postérieurs au dernier `license.reset`), au-delà de `MaxForwardJumpDays`.
+  - Les ancres locales marquées `|SUSPECT` par la v1.0.3 ne bloquent plus un poste sain et sont assainies automatiquement. L'isolation N1 multi-postes (`T111`–`T114`) et le garde-fou M5 contre le recul d'horloge (`T64`, `T84`) sont conservés.
+- **Sortie de secours depuis `ClockAhead` dans la même session (§3.2)** :
+  - `LicenseState.ResetTrialTracking` fonctionne directement depuis `ClockAhead` ou la lecture seule (avec vérification préalable de la phrase de récupération et du plancher M5 avant acquisition de `NasLock`), conserve la date de début d'essai la plus ancienne, audite `license.reset`, nettoie les horloges divergentes et rend le poste immédiatement inscriptible **dans la même session** sans redémarrage.
+  - Le dialogue de saisie de la phrase (*Paramètres › Licence › Réinitialiser le suivi de dates…*) porte désormais le titre **« Phrase de récupération »** et sa mise en page (`WorkForm.PromptText` via `Ui.Form`) empêche tout chevauchement entre le libellé et le champ à 100 % comme à 150 % DPI.
+- **Affichage réel des alertes dans l'interface (§3.3)** :
+  - `Store.UiAlerts` est désormais instancié en production dans `Store` (accès protégé par verrou thread-safe), affiché dans la barre d'état (`MainForm._alertLabel` : compteur « n alerte(s) » cliquable vers *Aujourd'hui* avec info-bulle détaillée) et dans la carte **« État du poste »** de `TodayPage` avec retour à la ligne et hauteur dynamique sans masquage ni troncature (horloge en retard M5, date incohérente dans les données partagées, verrou détenu ou perdu).
+- **Verrouillage au login et sélecteur Mois (§3.4)** :
+  - `Program.Main` acquiert `NasLock` avant d'ouvrir `LoginForm` (avec `Evaluate()` exécuté en sonde lecture seule préalable), et `Store.Login` vérifie `!NasLock.HasActiveOtherWriter()` afin qu'aucune écriture de `data.etdb` (`auth.login`, compteur d'échecs `FailedCount`) n'ait lieu si un autre poste détient un verrou frais.
+  - Le sélecteur **« Mois : »** de la page *Facturation* (`BillingUi.cs`) utilise le format personnalisé `MM/yyyy` (ex. `12/2026`).
+
+### Ajouté
+
+- **Tests T125–T130 et journal `docs/regression-1.0.4.md`** : tests de non-régression reproduisant chaque défaut à l'état rouge sur `v1.0.3` (`71a9dcb`) puis vert sur `v1.0.4`, sans réinitialisation artificielle de `Store.UiAlerts` dans le harnais pour `T127` / `T130`.
+
 ## 1.0.3 — 17/12/2026
 
 Correctif ciblé multi-postes (horloge avancée N1), contrôle DPI 150 % réel (N3), durabilité des écritures sur disque, thème sombre à chaud et finition d'interface (U1–U10).

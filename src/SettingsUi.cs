@@ -630,13 +630,15 @@ namespace Etabli
 
         public static bool PromptResetTrialTracking(Control owner)
         {
-            string phrase = WorkForm.PromptText(owner, "Réinitialiser le suivi de dates",
+            string phrase = WorkForm.PromptText(owner, "Phrase de récupération",
                 "Saisissez la phrase de récupération de 12 mots :");
             if (string.IsNullOrEmpty(phrase)) return false;
             try
             {
                 LicenseState.ResetTrialTracking(phrase);
                 Ui.Notify("Suivi de dates réinitialisé.");
+                MainForm mf = owner != null ? (owner.FindForm() as MainForm) : null;
+                if (mf != null) mf.UpdateStatus();
                 return true;
             }
             catch (Exception ex)

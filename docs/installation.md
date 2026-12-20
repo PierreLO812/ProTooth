@@ -1,6 +1,6 @@
 # Installation et exploitation
 
-Ce document décrit les configurations prises en charge par Établi 1.0.2 : poste seul, multi-poste avec dossier de données sur NAS, poste d'atelier, option `--root`, sauvegarde/restauration en direct, et les procédures de secours (mot de passe perdu, phrase de récupération perdue). Le premier lancement (assistant en six étapes, phrase de récupération) est décrit dans le `README.md`.
+Ce document décrit les configurations prises en charge par Établi 1.0.4 : poste seul, multi-poste avec dossier de données sur NAS, poste d'atelier, option `--root`, sauvegarde/restauration en direct, et les procédures de secours (mot de passe perdu, phrase de récupération perdue). Le premier lancement (assistant en six étapes, phrase de récupération) est décrit dans le `README.md`.
 
 Dans tous les cas : Windows 10/11, .NET Framework 4.x actif (inclus dans Windows), aucun droit administrateur nécessaire. Les données sont chiffrées (AES-256) dans le dossier que vous choisissez.
 
@@ -24,7 +24,7 @@ Plusieurs postes peuvent partager **le même dossier de données** sur un NAS ou
 - La barre d'état indique « Poste écrivain » ou « Lecture seule (autre poste) » ; le bouton **« Demander la main »** tente de prendre le verrou (le détenteur doit fermer Établi ou attendre l'expiration du verrou, 2 minutes).
 - Si le dossier réseau devient inaccessible en cours de session, le poste passe en lecture seule : aucune perte silencieuse, aucune écriture partielle.
 - Le poste qui possède le verrou exécute la maintenance : sauvegardes planifiées, ingestion du pointage atelier.
-- **Horloge système (N1, depuis la 1.0.2)** : une horloge réglée trop loin dans le futur ou en arrière sur un poste ne bloque jamais les autres postes du laboratoire. Seul le poste dont l'horloge est décalée passe en lecture seule (« Horloge Windows décalée ») et retrouve automatiquement l'écriture dès que l'heure système est corrigée ; en dernier recours, le gérant peut réinitialiser le suivi des dates depuis *Paramètres › Licence › Réinitialiser le suivi de dates…* avec la phrase de récupération de 12 mots.
+- **Horloge système (N1, renforcé en 1.0.4)** : une absence réelle (+3, +10, +30 jours) sur un poste sain ne bloque jamais l'écriture ; seul un décalage réel entre la date du poste et les dates fiables d'autres postes du laboratoire déclenche le mode **Poste lecteur** (« Horloge en avance (jj/mm/aaaa) - lecture seule »), sans jamais écrire dans `data.etdb` ni prendre `writer.lock`. Le poste retrouve l'écriture dès que l'heure système est corrigée ; en dernier recours, le gérant peut réinitialiser le suivi des dates depuis *Paramètres › Licence › Réinitialiser le suivi de dates…* (dialogue **« Phrase de récupération »** utilisable directement dans la même session).
 
 Mise en place :
 
@@ -67,7 +67,7 @@ Il n'existe pas de mot de passe universel ni de procédure de contournement.
 
 ## 6. Perte de la clé ou de la phrase de récupération
 
-Le fonctionnement du coffre : la clé maîtresse de `key.etk` est protégée par la phrase de 12 mots (PBKDF2, 310 000 itérations, tolérante à la casse et aux espaces multiples) et, sur chaque poste/compte Windows ayant déjà déverrouillé le coffre, par une clé locale DPAPI stockée localement (sans écraser les autres postes).
+Le fonctionnement du coffre : la clé maîtresse de `key.etk` est protégée par la phrase de récupération de 12 mots (PBKDF2, 310 000 itérations, tolérante à la casse et aux espaces multiples) et, sur chaque poste/compte Windows ayant déjà déverrouillé le coffre, par une clé locale DPAPI stockée localement (sans écraser les autres postes).
 
 - **Autre poste, autre compte Windows** : le logiciel demande la **phrase de récupération une seule fois**, enregistre la clé locale DPAPI pour ce poste et ce compte, puis **ne la redemande plus** aux lancements suivants.
 - **Phrase perdue, poste déjà déverrouillé disponible** : les données continuent de s'ouvrir normalement via la clé locale DPAPI de ce poste. Recommandation dans ce cas : dès que possible, exportez ce que vous voulez conserver et refaites une installation propre en notant la nouvelle phrase. La phrase n'est **jamais** réaffichée.
@@ -86,7 +86,7 @@ Les limites du mode portable sont celles de Windows : DPAPI est lié au compte e
 
 ## 8. Programme d'installation (Inno Setup)
 
-Le script `installer/Etabli.iss` (Inno Setup 6) produit `Etabli-Setup-1.0.2.exe` :
+Le script `installer/Etabli.iss` (Inno Setup 6) produit `Etabli-Setup-1.0.4.exe` :
 
 - installation **par utilisateur**, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\Établi` ;
 - icône de bureau facultative, groupe « Démarrer », langue française ;

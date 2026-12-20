@@ -246,10 +246,7 @@ namespace Etabli
             s.Items.Add(LicenseState.ClockAhead
                 ? "Verrou : poste lecteur (horloge en avance)"
                 : (NasLock.IsWriter ? "Verrou : poste écrivain" : "Verrou : lecture seule (autre poste)"));
-            if (Store.UiAlerts != null)
-            {
-                foreach (string a in Store.UiAlerts) s.Items.Add(a);
-            }
+            foreach (string a in Store.GetAlertsSnapshot()) s.Items.Add(a);
             sections.Add(s);
 
             int gridCount = sections.Count - 1; // 12 sections sur 3 colonnes -> 4 lignes, dernière carte pleine largeur sur ligne 4
@@ -291,11 +288,11 @@ namespace Etabli
             bool isPostStatus = s.Title == "État du poste";
             bool showResetBtn = isPostStatus && LicenseState.ReadOnly &&
                 Store.CurrentUser != null && Store.CurrentUser.Role == "gerant";
+            int alertCount = isPostStatus ? Math.Max(0, s.Items.Count - 3) : 0;
             int cardH;
             if (isPostStatus)
             {
-                int extraRows = s.Items.Count > 3 ? 18 : 0;
-                cardH = 54 + extraRows + (showResetBtn ? 34 : 0);
+                cardH = 54 + (alertCount * 22) + (showResetBtn ? 34 : 0);
             }
             else if (s.Items.Count == 0)
             {
@@ -337,16 +334,52 @@ namespace Etabli
                 row.BackColor = Theme.Panel;
                 row.Margin = new Padding(0);
                 row.Padding = new Padding(0);
+                List<Label> alertLabels = new List<Label>();
                 for (int i = 0; i < s.Items.Count; i++)
                 {
+                    bool isAlert = i >= 3;
+                    string txt = s.Items[i] ?? "";
+                    if (isAlert)
+                        txt = txt.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ").Trim();
                     Label itemLbl = new Label();
-                    itemLbl.Text = (i > 0 ? "•  " : "") + s.Items[i];
+                    itemLbl.Text = isAlert ? ("!  " + txt) : ((i > 0 ? "•  " : "") + txt);
                     itemLbl.AutoSize = true;
-                    itemLbl.Font = Theme.SmallFont;
-                    itemLbl.ForeColor = Theme.Text;
+                    itemLbl.Font = isAlert ? Theme.SmallBoldFont : Theme.SmallFont;
+                    itemLbl.ForeColor = isAlert ? Theme.DangerText : Theme.Text;
                     itemLbl.BackColor = Theme.Panel;
-                    itemLbl.Margin = new Padding(0, 1, 14, 1);
+                    itemLbl.Margin = isAlert ? new Padding(0, 2, 4, 2) : new Padding(0, 1, 14, 1);
+                    if (isAlert)
+                    {
+                        itemLbl.MaximumSize = new Size(880, 0);
+                        alertLabels.Add(itemLbl);
+                    }
                     row.Controls.Add(itemLbl);
+                    if (i == 2 && s.Items.Count > 3) row.SetFlowBreak(itemLbl, true);
+                    if (isAlert) row.SetFlowBreak(itemLbl, true);
+                }
+                if (alertLabels.Count > 0)
+                {
+                    Action fitAlerts = delegate
+                    {
+                        int avail = row.ClientSize.Width > 80 ? row.ClientSize.Width : 880;
+                        int totalContentH = 22;
+                        foreach (Label al in alertLabels)
+                        {
+                            int maxW = Math.Max(120, avail - al.Margin.Horizontal - 4);
+                            al.MaximumSize = new Size(maxW, 0);
+                            Size pref = TextRenderer.MeasureText(al.Text, al.Font,
+                                new Size(maxW, int.MaxValue), TextFormatFlags.WordBreak);
+                            totalContentH += pref.Height + al.Margin.Vertical + 2;
+                        }
+                        int needCardH = card.Padding.Vertical + title.Height + totalContentH + (showResetBtn ? 34 : 0) + 6;
+                        if (needCardH > card.MinimumSize.Height || card.Height != needCardH)
+                        {
+                            card.MinimumSize = new Size(0, needCardH);
+                            card.Height = needCardH;
+                        }
+                    };
+                    row.SizeChanged += delegate { fitAlerts(); };
+                    fitAlerts();
                 }
                 content = row;
             }

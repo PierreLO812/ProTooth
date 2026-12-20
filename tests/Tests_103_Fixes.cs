@@ -73,7 +73,9 @@ namespace Etabli.Tests
 
             DateTime j0 = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc);
             DateTime j30 = j0.AddDays(30); // 16/01/2027
-            InitSharedBaseForN1(dataDir, rootA, j0);
+            // 1.0.4 : la base partagée est initialisée depuis le Poste 2 (rootB) à J0,
+            // afin que Poste 1 (rootA) à J+30 soit réellement un autre poste en avance (§3.1).
+            InitSharedBaseForN1(dataDir, rootB, j0);
 
             MemoryLicenseAnchor memA = new MemoryLicenseAnchor();
             MemoryLicenseAnchor memB = new MemoryLicenseAnchor();
@@ -198,7 +200,9 @@ namespace Etabli.Tests
 
             DateTime j0 = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc);
             DateTime j30 = j0.AddDays(30);
-            InitSharedBaseForN1(dataDir, rootA, j0);
+            // 1.0.4 : la base partagée est initialisée depuis posteB (J0) pour qu'un saut
+            // de posteA à J+30 représente bien une contradiction inter-postes N1 (§3.1).
+            InitSharedBaseForN1(dataDir, rootB, j0);
 
             try
             {
@@ -661,9 +665,9 @@ namespace Etabli.Tests
                             "T119 index.md n'affirme pas 'réel' sans DPI mesuré 144 : " + line);
                     }
                 }
-                // En 1.0.3, le répertoire de captures doit être 1.0.3/ et non prétendre 144 sans mesure
-                Check(idx.Contains("1.0.3/") && !idx.Contains("# Captures d'écrans QA — Établi 1.0.2"),
-                    "T119 docs/qa-screens/index.md mis à jour pour 1.0.3");
+                // 1.0.4 : le répertoire courant des captures dans index.md est 1.0.4/ et CHANGELOG 1.0.4 reste honnête
+                Check(idx.Contains("1.0.4/") && !idx.Contains("# Captures d'écrans QA — Établi 1.0.2"),
+                    "T119 docs/qa-screens/index.md mis à jour pour 1.0.4");
             }
         }
 
@@ -1030,16 +1034,17 @@ namespace Etabli.Tests
         }
 
         // --------------------------------------------------------------
-        // T124 : Version 1.0.3 et workflow CI (4 assets, 3 exécutions, strict DPI).
+        // T124 : Version 1.0.4 et workflow CI (4 assets, 3 exécutions, strict DPI).
+        // 1.0.4 : version cible mise à jour de 1.0.3 à 1.0.4.
         // --------------------------------------------------------------
         private static void T124VersionAndWorkflow103()
         {
-            CheckEq("1.0.3", AppInfo.Version, "T124 AppInfo.Version == 1.0.3");
+            CheckEq("1.0.4", AppInfo.Version, "T124 AppInfo.Version == 1.0.4");
             string repo = FindRepo();
             string asm = File.ReadAllText(Path.Combine(repo, "src", "AssemblyInfo.cs"), Encoding.UTF8);
-            Check(asm.Contains("1.0.3"), "T124 AssemblyInfo.cs contient 1.0.3");
+            Check(asm.Contains("1.0.4"), "T124 AssemblyInfo.cs contient 1.0.4");
             string iss = File.ReadAllText(Path.Combine(repo, "installer", "Etabli.iss"), Encoding.UTF8);
-            Check(iss.Contains("1.0.3"), "T124 installer/Etabli.iss contient 1.0.3");
+            Check(iss.Contains("1.0.4"), "T124 installer/Etabli.iss contient 1.0.4");
 
             string wf = File.ReadAllText(Path.Combine(repo, ".github", "workflows", "build.yml"), Encoding.UTF8);
             Check(wf.Contains("Etabli.Tests.exe"), "T124 workflow publie Etabli.Tests.exe");

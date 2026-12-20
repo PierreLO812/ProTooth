@@ -34,26 +34,39 @@ namespace Etabli.Tests
         // --------------------------------------------------------------
         private static void T81N1Propagation()
         {
-            Prepare("t81");
+            string dir = Prepare("t81");
+            // 1.0.4 : deux repertoires locaux distincts pour simuler deux postes (StationId differents),
+            // car un poste unique qui se rouvre apres absence reelle ne declenche plus ClockAhead (§3.1).
+            string rootA = Path.Combine(dir, "posteA");
+            string rootB = Path.Combine(dir, "posteB");
+            Directory.CreateDirectory(rootA);
+            Directory.CreateDirectory(rootB);
             AddUsers();
             As(_uGerant);
             DateTime j0 = DateTime.UtcNow.Date;
             Clock.Now = delegate { return j0.AddHours(10); };
             Store.Data.Settings.TrialStartedAt = j0.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            Store.Save();
 
             MemoryLicenseAnchor locA = new MemoryLicenseAnchor();
             MemoryLicenseAnchor locB = new MemoryLicenseAnchor();
             ContainerLicenseAnchor shared = new ContainerLicenseAnchor();
 
+            // Poste B etablit la date de reference du cabinet a J0
+            Boot.RootDir = rootB;
+            Store.Save();
+            LicenseState.Anchors = new List<ILicenseAnchor> { shared, locB };
+            LicenseState.Evaluate();
+            CheckEq("trial", LicenseState.Mode, "T81 poste B J0 => trial");
+
             // Poste A a J0
+            Boot.RootDir = rootA;
             LicenseState.Anchors = new List<ILicenseAnchor> { shared, locA };
             LicenseState.Evaluate();
             CheckEq("trial", LicenseState.Mode, "T81 poste A J0 => trial");
             Check(!LicenseState.ReadOnly, "T81 poste A J0 => inscriptible");
             CheckEq(14, LicenseState.DaysLeft, "T81 poste A J0 => 14 jours");
 
-            // Poste A saute a J+31
+            // Poste A saute a J+31 face au poste B reste a J0
             DateTime j31 = j0.AddDays(31);
             Clock.Now = delegate { return j31.AddHours(10); };
             LicenseState.Evaluate();
@@ -61,7 +74,8 @@ namespace Etabli.Tests
             Check(Store.Data.Settings.TrialLastSeenUtc != j31.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 "T81 ancre partagee non empoisonnee par J+31 (" + Store.Data.Settings.TrialLastSeenUtc + ")");
 
-            // Poste B (horloge normale J+1, ancres locales neuves, meme conteneur)
+            // Poste B (horloge normale J+1, meme conteneur)
+            Boot.RootDir = rootB;
             Clock.Now = delegate { return j0.AddDays(1).AddHours(10); };
             LicenseState.Anchors = new List<ILicenseAnchor> { shared, locB };
             LicenseState.Evaluate();
@@ -75,7 +89,14 @@ namespace Etabli.Tests
         // --------------------------------------------------------------
         private static void T82N1AutoRecovery()
         {
-            Prepare("t82");
+            string dir = Prepare("t82");
+            // 1.0.4 : un poste pair enregistre J+5 pour tester la detection ClockAhead
+            // entre deux postes distincts puis l'auto-recuperation quand l'horloge revient (§3.1).
+            string rootA = Path.Combine(dir, "posteA");
+            string rootPeer = Path.Combine(dir, "postePair");
+            Directory.CreateDirectory(rootA);
+            Directory.CreateDirectory(rootPeer);
+            Boot.RootDir = rootA;
             AddUsers();
             As(_uGerant);
             DateTime j0 = DateTime.UtcNow.Date;
@@ -83,11 +104,12 @@ namespace Etabli.Tests
             Store.Data.Settings.TrialStartedAt = j0.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             Store.Save();
 
+            MemoryLicenseAnchor memA = new MemoryLicenseAnchor();
             LicenseState.Anchors = new List<ILicenseAnchor>
             {
                 new ContainerLicenseAnchor(),
                 new StampFileLicenseAnchor(),
-                new MemoryLicenseAnchor()
+                memA
             };
             LicenseState.Evaluate();
             CheckEq(14, LicenseState.DaysLeft, "T82 J0 => 14 jours");
@@ -101,7 +123,25 @@ namespace Etabli.Tests
             CheckEq("trial", LicenseState.Mode, "T82 J+5 => trial");
             CheckEq(9, LicenseState.DaysLeft, "T82 J+5 => 9 jours restants");
 
-            // Saut d'horloge a J+31 sur ce poste
+            // Poste pair enregistre egalement J+5 sur le dossier partage
+            Boot.RootDir = rootPeer;
+            LicenseState.Anchors = new List<ILicenseAnchor>
+            {
+                new ContainerLicenseAnchor(),
+                new StampFileLicenseAnchor(),
+                new MemoryLicenseAnchor()
+            };
+            Store.Save();
+            LicenseState.Evaluate();
+
+            // Saut d'horloge a J+31 sur le poste A
+            Boot.RootDir = rootA;
+            LicenseState.Anchors = new List<ILicenseAnchor>
+            {
+                new ContainerLicenseAnchor(),
+                new StampFileLicenseAnchor(),
+                memA
+            };
             DateTime j31 = j0.AddDays(31);
             Clock.Now = delegate { return j31.AddHours(9); };
             LicenseState.Evaluate();
