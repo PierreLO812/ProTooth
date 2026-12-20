@@ -1823,7 +1823,7 @@ namespace Etabli.Tests
                             g.Clear(bg.Color);
                             g.FillRectangle(bar, 0, 0, w, headerH);
                             g.DrawString("Avant — Établi v" + beforeVer + " (" + name + ")", hf, fg, pad, 8);
-                            g.DrawString("Après — Établi v1.0.3 (" + name + ")", hf, fg, b1.Width + pad * 2, 8);
+                            g.DrawString("Après — Établi v" + AppInfo.Version + " (" + name + ")", hf, fg, b1.Width + pad * 2, 8);
                             g.DrawImageUnscaled(b1, pad, headerH + pad);
                             g.DrawLine(sep, b1.Width + pad + pad / 2, headerH + 6, b1.Width + pad + pad / 2, h - 6);
                             g.DrawImageUnscaled(b2, b1.Width + pad * 2, headerH + pad);
@@ -1838,17 +1838,17 @@ namespace Etabli.Tests
         private static void WriteScreensIndex(string qaBaseDir, string dirOut, string beforeVer, Dictionary<string, uint> dpis100, Dictionary<string, uint> dpis150, uint sysDpi150, bool usedReal150)
         {
             string relFolder = Path.GetFileName(dirOut);
-            if (string.IsNullOrEmpty(relFolder)) relFolder = "1.0.3";
+            if (string.IsNullOrEmpty(relFolder)) relFolder = AppInfo.Version;
             bool strictReal = usedReal150 && LayoutAudit.IsStrict150Dpi(sysDpi150);
 
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("# Captures d'écrans QA — Établi 1.0.3");
+            sb.AppendLine("# Captures d'écrans QA — Établi " + AppInfo.Version);
             sb.AppendLine();
             sb.AppendLine("- **Captures 100 % (96 DPI)** : `PrintWindow(PW_RENDERFULLCONTENT)` sans activation (`ShowWithoutActivation`) dans un processus 96 DPI.");
             sb.AppendLine("- **Captures 150 % (" + (strictReal ? ("réel Windows PerMonitorV2, " + sysDpi150 + " DPI mesuré") : ("non conforme 144 DPI — mesuré " + sysDpi150 + " DPI")) + ")** : processus enfant séparé `--shots-150-real` initialisé avec `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` avant toute création de fenêtre.");
             sb.AppendLine("- **Données** : jeu de données fictif uniquement, dossier neutre (aucun chemin utilisateur `C:\\Users\\`).");
             sb.AppendLine();
-            sb.AppendLine("## Captures 1.0.3 (thème clair, 100 % et 150 %)");
+            sb.AppendLine("## Captures " + AppInfo.Version + " (thème clair, 100 % et 150 %)");
             sb.AppendLine();
             sb.AppendLine("| Fichier | Échelle | Dimensions | DPI effectif (`GetDpiForWindow`) | Méthode |");
             sb.AppendLine("| --- | --- | --- | --- | --- |");
@@ -1888,7 +1888,7 @@ namespace Etabli.Tests
             if (Directory.Exists(darkDir))
             {
                 sb.AppendLine();
-                sb.AppendLine("## Captures 1.0.3 — thème sombre (100 %)");
+                sb.AppendLine("## Captures " + AppInfo.Version + " — thème sombre (100 %)");
                 sb.AppendLine();
                 sb.AppendLine("| Fichier | Dimensions | DPI effectif (`GetDpiForWindow`) |");
                 sb.AppendLine("| --- | --- | --- |");
@@ -1912,7 +1912,7 @@ namespace Etabli.Tests
                 string[] mFiles = Directory.GetFiles(montDir, "*.png");
                 Array.Sort(mFiles, StringComparer.OrdinalIgnoreCase);
                 sb.AppendLine();
-                sb.AppendLine("## Planches avant / après (`" + beforeVer + "` vs `1.0.3`)");
+                sb.AppendLine("## Planches avant / après (`" + beforeVer + "` vs `" + AppInfo.Version + "`)");
                 sb.AppendLine();
                 sb.AppendLine("| Planche | Dimensions |");
                 sb.AppendLine("| --- | --- |");
@@ -1988,16 +1988,22 @@ namespace Etabli.Tests
                 if (!usedReal150 || !LayoutAudit.IsStrict150Dpi(sysDpi150))
                     throw new Exception("DPI 150 % non strict : SYS_DPI=" + sysDpi150 + ", REAL_DPI=" + usedReal150);
 
-                // 4) Planches avant/apres & index.md si dossier parent contient 1.0.2/ ou 1.0.1/
+                // 4) Planches avant/apres & index.md si dossier parent contient 1.0.3/, 1.0.2/ ou 1.0.1/
                 string parentDir = Path.GetDirectoryName(fullOut);
+                string dir103 = parentDir != null ? Path.Combine(parentDir, "1.0.3") : "";
                 string dir102 = parentDir != null ? Path.Combine(parentDir, "1.0.2") : "";
                 string dir101 = parentDir != null ? Path.Combine(parentDir, "1.0.1") : "";
-                if (!string.IsNullOrEmpty(dir102) && Directory.Exists(dir102))
+                if (!string.IsNullOrEmpty(dir103) && Directory.Exists(dir103) && !string.Equals(Path.GetFullPath(dir103), fullOut, StringComparison.OrdinalIgnoreCase))
+                {
+                    BuildAvantApresMontages(dir103, "1.0.3", fullOut, Path.Combine(parentDir, "avant-apres"));
+                    WriteScreensIndex(parentDir, fullOut, "1.0.3", dpis100, dpis150, sysDpi150, usedReal150);
+                }
+                else if (!string.IsNullOrEmpty(dir102) && Directory.Exists(dir102) && !string.Equals(Path.GetFullPath(dir102), fullOut, StringComparison.OrdinalIgnoreCase))
                 {
                     BuildAvantApresMontages(dir102, "1.0.2", fullOut, Path.Combine(parentDir, "avant-apres"));
                     WriteScreensIndex(parentDir, fullOut, "1.0.2", dpis100, dpis150, sysDpi150, usedReal150);
                 }
-                else if (!string.IsNullOrEmpty(dir101) && Directory.Exists(dir101))
+                else if (!string.IsNullOrEmpty(dir101) && Directory.Exists(dir101) && !string.Equals(Path.GetFullPath(dir101), fullOut, StringComparison.OrdinalIgnoreCase))
                 {
                     BuildAvantApresMontages(dir101, "1.0.1", fullOut, Path.Combine(parentDir, "avant-apres"));
                     WriteScreensIndex(parentDir, fullOut, "1.0.1", dpis100, dpis150, sysDpi150, usedReal150);

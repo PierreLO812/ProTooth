@@ -247,7 +247,16 @@ namespace Etabli
         // bascule en lecture seule avec message — aucune écrasement possible.
         public static bool EnsureStillWriter()
         {
-            if (!IsWriter) return true;   // session déjà en lecture seule
+            if (!IsWriter)
+            {
+                if (HasActiveOtherWriter())
+                {
+                    Store.WritesBlocked = true;
+                    Store.WritesBlockedReason = "verrou d'écriture détenu par un autre poste";
+                    return false;
+                }
+                return true;   // session autonome sans verrou concurrent
+            }
             if (LicenseState.ClockAhead)
             {
                 Lost("horloge système en avance");
@@ -313,6 +322,12 @@ namespace Etabli
                     File.Delete(LockPath);
             }
             catch { }
+        }
+
+        internal static void RefreshOwner()
+        {
+            if (!IsWriter || LicenseState.ClockAhead) return;
+            try { Write(); } catch { }
         }
 
         private static void Write()

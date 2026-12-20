@@ -51,7 +51,7 @@ Dans Établi, le régime de TVA est un paramètre **par produit** (Exonéré 261
 
 Établi produit des factures avec les mentions d'usage (identité des parties, numérotation séquentielle, dates, TVA par ligne et par taux, échéance, pénalités de retard, indemnité forfaitaire de recouvrement — textes paramétrables), des avoirs en négatif, un journal des ventes CSV, un export **FEC** et une archive ZIP mensuelle des PDF. Le FEC est généré à partir des factures et avoirs du logiciel : **à contrôler avec votre comptable**.
 
-La **facturation électronique obligatoire** s'approche : selon le calendrier légal en vigueur, la **réception** de factures électroniques est exigée des entreprises depuis le **1er septembre 2026**, et l'**émission** le sera à partir du **1er septembre 2027** pour les PME. La version 1.0.2 **ne produit pas** de facture au format Factur-X ni ne dépose de fichier sur une plateforme agréée : ces fonctions sont prévues pour une version 1.x, et le calendrier précis (profils, formats, plateformes) est **à vérifier avec votre comptable ou l'UNPPD selon votre situation**.
+La **facturation électronique obligatoire** s'approche : selon le calendrier légal en vigueur, la **réception** de factures électroniques est exigée des entreprises depuis le **1er septembre 2026**, et l'**émission** le sera à partir du **1er septembre 2027** pour les PME. La version 1.0.4 **ne produit pas** de facture au format Factur-X ni ne dépose de fichier sur une plateforme agréée : ces fonctions sont prévues pour une version 1.x, et le calendrier précis (profils, formats, plateformes) est **à vérifier avec votre comptable ou l'UNPPD selon votre situation**.
 
 ## 8. Ce qu'Établi ne fait pas
 

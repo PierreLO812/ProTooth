@@ -1,21 +1,21 @@
 # Établi
 
 [![Build & tests](https://github.com/PierreLO812/ProTooth/actions/workflows/build.yml/badge.svg)](https://github.com/PierreLO812/ProTooth/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/PierreLO812/ProTooth)](https://github.com/PierreLO812/ProTooth/releases/tag/v1.0.3)
+[![Release](https://img.shields.io/github/v/release/PierreLO812/ProTooth)](https://github.com/PierreLO812/ProTooth/releases/tag/v1.0.4)
 [![Licence AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue.svg)](LICENSE)
 [![Plateforme](https://img.shields.io/badge/plateforme-Windows%2010%2F11-0078D6.svg)](docs/installation.md)
-[![Tests](https://img.shields.io/badge/tests-T01--T124%20%2B%20UIA-success.svg)](docs/QA.md)
+[![Tests](https://img.shields.io/badge/tests-T01--T130%20%2B%20UIA-success.svg)](docs/QA.md)
 
 Établi est un logiciel de gestion pour laboratoire de prothèse dentaire, pour Windows 10/11 (64 bits). Il est **local-first** : toutes les données restent sur votre poste ou sur votre dossier réseau, chiffrées ; le logiciel ne fait **aucun appel réseau** et n'envoie **aucune télémétrie**.
 
 - Un seul exécutable portable, `Etabli.exe`, sans installation obligatoire ni dépendance.
 - Interface en français (thème clair / sombre à chaud, WCAG AA), pilotable au clavier, vérifiée à 100 %, 125 %, 150 % et 200 % DPI.
 - Code source ouvert sous licence **AGPL-3.0** (voir `LICENSE` et la page « À propos » du logiciel).
-- Version : **1.0.3** ([notes de version et téléchargement v1.0.3](https://github.com/PierreLO812/ProTooth/releases/tag/v1.0.3)).
+- Version : **1.0.4** ([notes de version et téléchargement v1.0.4](https://github.com/PierreLO812/ProTooth/releases/tag/v1.0.4)).
 
 ## Démarrage en 1 clic (Premiers pas)
 
-Téléchargez **`Etabli.exe`** depuis la [version 1.0.3 publiée](https://github.com/PierreLO812/ProTooth/releases/tag/v1.0.3), mettez-le où vous voulez, double-cliquez. C'est tout : aucun droit administrateur, aucune installation, aucune dépendance. L'assistant de premier lancement en 6 étapes configure le dossier chiffré (AES-256), votre laboratoire, le compte gérant et le catalogue d'exemple sans blocage, puis vous affiche votre **phrase de récupération** de 12 mots — notez-la sur papier. L'option `--root <dossier>` permet aussi de choisir un dossier racine dédié (mode portable ou multi-profils).
+Téléchargez **`Etabli.exe`** depuis la [version 1.0.4 publiée](https://github.com/PierreLO812/ProTooth/releases/tag/v1.0.4), mettez-le où vous voulez, double-cliquez. C'est tout : aucun droit administrateur, aucune installation, aucune dépendance. L'assistant de premier lancement en 6 étapes configure le dossier chiffré (AES-256), votre laboratoire, le compte gérant et le catalogue d'exemple sans blocage, puis vous affiche votre **phrase de récupération** de 12 mots — notez-la sur papier. L'option `--root <dossier>` permet aussi de choisir un dossier racine dédié (mode portable ou multi-profils).
 
 Le périmètre couvert : cabinets clients et praticiens prescripteurs, patients, bons de travail (avec saisie rapide au clavier), catalogue et tarifs, production (tâches, file opérateur, contrôle qualité), réception de fichiers de scan et visionneuse 3D, matériaux et lots avec traçabilité, dossier d'aide à la conformité au règlement (UE) 2017/745 (déclaration de conformité Annexe XIII et fiche de traçabilité), livraisons et tournées, facturation mensuelle avec TVA par ligne et exports comptables, échange signé de fichiers `.dentpack` avec les cabinets, statistiques, archives annuelles, sauvegardes chiffrées avec restauration en direct et multi-postes sur NAS.
 
@@ -25,7 +25,7 @@ Le périmètre couvert : cabinets clients et praticiens prescripteurs, patients,
 
 ### Version portable (recommandée pour essayer)
 
-1. Récupérez `Etabli.exe` depuis la [version 1.0.3](https://github.com/PierreLO812/ProTooth/releases/tag/v1.0.3) (ou le ZIP portable `Etabli-1.0.3-portable.zip` accompagné de `LICENSE` et de la documentation, ainsi que `Etabli.Tests.exe` pour rejouer la suite de tests sans recompiler).
+1. Récupérez `Etabli.exe` depuis la [version 1.0.4](https://github.com/PierreLO812/ProTooth/releases/tag/v1.0.4) (ou le ZIP portable `Etabli-1.0.4-portable.zip` accompagné de `LICENSE` et de la documentation, ainsi que `Etabli.Tests.exe` pour rejouer la suite de tests sans recompiler).
 2. Copiez-le où vous voulez (dossier local, dossier réseau, clé USB — il fonctionne depuis n'importe quel dossier, y compris amovible).
 3. Double-cliquez : l'assistant de premier lancement s'ouvre (voir ci-dessous).
 
@@ -33,7 +33,7 @@ Aucun droit administrateur n'est nécessaire. Le mode portable fonctionne depuis
 
 ### Programme d'installation (Inno Setup)
 
-Le dépôt contient `installer/Etabli.iss`, un script Inno Setup 6 prêt à compiler (menu *Tools › Compile* d'Inno Setup, ou `ISCC.exe Etabli.iss`). Il produit `Etabli-Setup-1.0.3.exe` :
+Le dépôt contient `installer/Etabli.iss`, un script Inno Setup 6 prêt à compiler (menu *Tools › Compile* d'Inno Setup, ou `ISCC.exe Etabli.iss`). Il produit `Etabli-Setup-1.0.4.exe` :
 
 - installation **par utilisateur**, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\Établi` ;
 - icône de bureau facultative, groupe du menu Démarrer, langue française ;

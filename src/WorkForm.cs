@@ -426,35 +426,54 @@ namespace Etabli
             f.StartPosition = FormStartPosition.CenterParent;
             f.ShowInTaskbar = false;
             f.MinimizeBox = false; f.MaximizeBox = false;
-            f.ClientSize = new Size(460, 160);
+            f.ClientSize = new Size(480, 176);
             f.Font = Theme.BodyFont;
             f.BackColor = Theme.Bg;
             f.KeyPreview = true;
-            TextBox input = new TextBox();
-            input.Dock = DockStyle.Top;
-            input.Font = Theme.FontOf(11f, FontStyle.Regular);
-            input.BackColor = Theme.Panel;
-            input.ForeColor = Theme.Text;
-            f.Controls.Add(input);
+
+            Panel body = new Panel();
+            body.Padding = new Padding(Theme.S4, Theme.S3, Theme.S4, Theme.S2);
+            body.BackColor = Theme.Bg;
+
             Label l = Ui.Muted(label);
-            l.Dock = DockStyle.Top;
-            l.Padding = new Padding(4, 8, 4, 4);
-            f.Controls.Add(l);
-            FlowLayoutPanel row = new FlowLayoutPanel();
-            row.Dock = DockStyle.Bottom;
-            row.Height = 46;
-            row.FlowDirection = FlowDirection.RightToLeft;
-            row.Padding = new Padding(8);
-            row.BackColor = Theme.Bg;
-            f.Controls.Add(row);
+            l.AutoSize = true;
+            l.Padding = new Padding(0, 0, 0, Theme.S2);
+
+            TextBox input = Ui.Input();
+            UiFieldBox box = Ui.FieldBox(input, Theme.S2);
+
+            FlowLayoutPanel row = Ui.ButtonsRow();
             FlatButton cancel = FlatButton.SecondaryBtn("Annuler");
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
             FlatButton ok = FlatButton.PrimaryBtn("Valider");
             ok.Click += delegate { f.DialogResult = DialogResult.OK; f.Close(); };
             row.Controls.Add(ok);
             row.Controls.Add(cancel);
-            input.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { f.DialogResult = DialogResult.OK; f.Close(); e.Handled = true; } };
-            f.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) { f.DialogResult = DialogResult.Cancel; f.Close(); } };
+
+            Action adjustLayout = delegate
+            {
+                int maxW = Math.Max(180, f.ClientSize.Width - body.Padding.Horizontal - 4);
+                l.MaximumSize = new Size(maxW, 0);
+                Size lSz = l.GetPreferredSize(new Size(maxW, 0));
+                int needH = body.Padding.Vertical + lSz.Height + box.Height + box.Margin.Vertical + row.Height + Theme.S2;
+                if (f.ClientSize.Height < needH)
+                    f.ClientSize = new Size(f.ClientSize.Width, needH);
+            };
+
+            Ui.Form(body, l, box);
+            Ui.Stack(f, body, null, new Control[] { row });
+            adjustLayout();
+            f.SizeChanged += delegate { adjustLayout(); };
+
+            input.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { f.DialogResult = DialogResult.OK; f.Close(); e.Handled = true; }
+            };
+            f.KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape) { f.DialogResult = DialogResult.Cancel; f.Close(); }
+            };
+            f.ActiveControl = input;
             if (f.ShowDialog(owner) == DialogResult.OK) return input.Text;
             return null;
         }

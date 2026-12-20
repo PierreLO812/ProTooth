@@ -38,26 +38,27 @@ namespace Etabli
                         (left >= 60 ? (left / 60) + " min" : left + " s") + ".");
                 }
             }
+            bool canPersistAuth = !LicenseState.ClockAhead && !WritesBlocked && !UnreadableContainer && !NasLock.HasActiveOtherWriter();
             if (!CheckPassword(password, u.PasswordHash))
             {
-                if (!LicenseState.ClockAhead)
+                int fails = u.FailedCount + 1;
+                if (canPersistAuth)
                 {
-                    u.FailedCount++;
+                    u.FailedCount = Math.Min(fails, 20);
                     u.LastFailAt = NowISO();
-                    u.FailedCount = Math.Min(u.FailedCount, 20);
                     Audit("auth.fail", "user", u.Id, "Échec de connexion (" + u.FailedCount + ").");
-                    if (!UnreadableContainer) { using (SystemWrite("auth.fail")) Save(); }
+                    using (SystemWrite("auth.fail")) Save();
                 }
-                if (u.FailedCount >= 5)
+                if (fails >= 5)
                 {
-                    int wait = Auth.ThrottleSeconds(u.FailedCount);
+                    int wait = Auth.ThrottleSeconds(fails);
                     throw new Exception("Mot de passe incorrect. Compte verrouillé : réessayez dans " +
                         (wait >= 60 ? (wait / 60) + " min" : wait + " s") + ".");
                 }
                 throw new Exception("Mot de passe incorrect.");
             }
             CurrentUser = u;
-            if (!LicenseState.ClockAhead)
+            if (canPersistAuth)
             {
                 if (u.FailedCount > 0)
                 {
@@ -65,14 +66,14 @@ namespace Etabli
                     u.LastFailAt = "";
                 }
                 Audit("auth.login", "user", u.Id, "Connexion de " + u.DisplayName + ".");
-                if (!UnreadableContainer) { using (SystemWrite("auth.login")) Save(); }
+                using (SystemWrite("auth.login")) Save();
             }
             return u;
         }
 
         public static void Logout()
         {
-            if (CurrentUser != null && !LicenseState.ClockAhead)
+            if (CurrentUser != null && !LicenseState.ClockAhead && !WritesBlocked && !UnreadableContainer && !NasLock.HasActiveOtherWriter())
             {
                 Audit("auth.logout", "user", CurrentUser.Id, "Déconnexion de " + CurrentUser.DisplayName + ".");
             }

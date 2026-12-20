@@ -536,6 +536,33 @@ namespace Etabli
         [ThreadStatic]
         private static int _systemWriteDepth;
 
+        [ThreadStatic]
+        private static int _readOnlyProbeDepth;
+
+        internal static bool IsReadOnlyProbe
+        {
+            get { return _readOnlyProbeDepth > 0; }
+        }
+
+        private sealed class ReadOnlyProbeScope : IDisposable
+        {
+            private bool _disposed;
+            public void Dispose()
+            {
+                if (!_disposed)
+                {
+                    _disposed = true;
+                    if (_readOnlyProbeDepth > 0) _readOnlyProbeDepth--;
+                }
+            }
+        }
+
+        internal static IDisposable ReadOnlyProbe()
+        {
+            _readOnlyProbeDepth++;
+            return new ReadOnlyProbeScope();
+        }
+
         private sealed class SystemWriteScope : IDisposable
         {
             private bool _disposed;
@@ -561,6 +588,7 @@ namespace Etabli
         public static void Save()
         {
             LastSaveSucceeded = false;
+            if (IsReadOnlyProbe) return;
             if (UnreadableContainer)
                 throw new InvalidOperationException("Conteneur illisible : écriture interdite pour protéger vos données existantes.");
             if (LicenseState.ClockAhead)
@@ -939,12 +967,50 @@ namespace Etabli
 
         // ---------------- alertes UI (file de messages) ----------------
 
-        public static List<string> UiAlerts;
+        private static readonly object _alertsLock = new object();
+
+        public static List<string> UiAlerts = new List<string>();
 
         public static void Alert(string message)
         {
-            if (UiAlerts != null && !string.IsNullOrEmpty(message) && !UiAlerts.Contains(message))
-                UiAlerts.Add(message);
+            if (string.IsNullOrEmpty(message)) return;
+            lock (_alertsLock)
+            {
+                if (UiAlerts == null) UiAlerts = new List<string>();
+                if (!UiAlerts.Contains(message))
+                    UiAlerts.Add(message);
+            }
+        }
+
+        internal static void ClearAlerts()
+        {
+            lock (_alertsLock)
+            {
+                if (UiAlerts == null) UiAlerts = new List<string>();
+                else UiAlerts.Clear();
+            }
+        }
+
+        internal static void RemoveAlertsContaining(string fragment)
+        {
+            if (string.IsNullOrEmpty(fragment)) return;
+            lock (_alertsLock)
+            {
+                if (UiAlerts == null) return;
+                for (int i = UiAlerts.Count - 1; i >= 0; i--)
+                {
+                    if (UiAlerts[i] != null && UiAlerts[i].IndexOf(fragment, StringComparison.OrdinalIgnoreCase) >= 0)
+                        UiAlerts.RemoveAt(i);
+                }
+            }
+        }
+
+        internal static List<string> GetAlertsSnapshot()
+        {
+            lock (_alertsLock)
+            {
+                return UiAlerts != null ? new List<string>(UiAlerts) : new List<string>();
+            }
         }
 
         // ---------------- utilisateurs ----------------

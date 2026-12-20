@@ -46,7 +46,7 @@ jobs:
             throw "Le runner CI n'a pas atteint 144 DPI (+-1) apres configuration : $out"
           }
 
-      - name: Tests d'acceptation complets 3 fois (T01-T124)
+      - name: Tests d'acceptation complets 3 fois (T01-T130)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tests-out | Out-Null

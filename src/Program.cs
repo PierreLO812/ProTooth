@@ -115,6 +115,7 @@ namespace Etabli
                     }
                 }
 
+                Store.ClearAlerts();
                 Store.Load();
                 if (Store.UnreadableContainer)
                 {
@@ -124,33 +125,42 @@ namespace Etabli
                             return;
                     }
                 }
-                LicenseState.Evaluate();
-
-                // connexion (echecs comptes, delai progressif dans Store.Login)
-                using (LoginForm login = new LoginForm(false))
+                using (Store.ReadOnlyProbe())
                 {
-                    DialogResult r = login.ShowDialog();
-                    if (r != DialogResult.OK || login.Authenticated == null) return;
+                    LicenseState.Evaluate();
                 }
 
-                // verrou mono-ecrivain : sans le verrou, lecture seule claire
+                // verrou mono-ecrivain : acquis avant la connexion pour qu'un poste
+                // lecteur n'ecrive jamais dans data.etdb lors du login (§3.4.1)
                 string lockReason;
                 if (LicenseState.ClockAhead)
                 {
                     Store.Alert(LicenseState.ClockAheadMessage);
                 }
-                else if (NasLock.Acquire(out lockReason))
+                else if (!NasLock.Acquire(out lockReason))
                 {
-                    try { BackupEngine.MaybeDaily(); }
-                    catch { }
-                }
-                else
-                {
-                    Store.Alert("Lecture seule : " + lockReason);
+                    Store.WritesBlocked = true;
+                    Store.WritesBlockedReason = lockReason;
+                    Store.Alert("Lecture seule : verrou détenu par un autre poste (" + lockReason + ").");
                 }
 
                 try
                 {
+                    // connexion (echecs comptes, delai progressif dans Store.Login)
+                    using (LoginForm login = new LoginForm(false))
+                    {
+                        DialogResult r = login.ShowDialog();
+                        if (r != DialogResult.OK || login.Authenticated == null) return;
+                    }
+
+                    if (!LicenseState.ClockAhead && NasLock.IsWriter)
+                    {
+                        NasLock.RefreshOwner();
+                        LicenseState.TouchLastSeen();
+                        try { BackupEngine.MaybeDaily(); }
+                        catch { }
+                    }
+
                     Application.Run(new MainForm());
                 }
                 finally

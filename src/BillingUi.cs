@@ -59,6 +59,9 @@ namespace Etabli
 
             Label lMonth = MutedWithMargin("Mois :");
             _monthPick = Ui.DatePick();
+            _monthPick.Name = "bill.month";
+            _monthPick.Format = DateTimePickerFormat.Custom;
+            _monthPick.CustomFormat = "MM/yyyy";
             _monthPick.Width = 96;
             _monthPick.Margin = new Padding(0, 2, 8, 2);
             _monthPick.Value = Clock.Now().Date;
