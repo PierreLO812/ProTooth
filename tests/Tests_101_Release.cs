@@ -1,5 +1,6 @@
 ﻿// Établi — AGPL-3.0
 // 1.0.4 : test T80 adapte pour verifier la coherence version 1.0.4 et les captures 1.0.4.
+// 1.1.0 : coherence version portee a 1.1.0 (AppInfo, AssemblyInfo, installeur a source unique).
 using System;
 using System.IO;
 using System.Text;
@@ -14,25 +15,30 @@ namespace Etabli.Tests
             string repo = FindRepo();
             Check(!string.IsNullOrEmpty(repo), "T80 depot trouve");
             // 1.0.4 : version cible passee de 1.0.3 a 1.0.4
-            CheckEq("1.0.4", AppInfo.Version, "T80 AppInfo.Version == 1.0.4");
+            // 1.1.0 : version cible passee de 1.0.4 a 1.1.0
+            CheckEq("1.1.0", AppInfo.Version, "T80 AppInfo.Version == 1.1.0");
             CheckEq("", LicenseCrypto.PublicKeyXml, "T80 LicenseCrypto.PublicKeyXml toujours vide");
 
-            // 1. Coherence version 1.0.4 sur les fichiers requis
+            // 1. Coherence version 1.1.0 sur les fichiers requis
             string appInfo = File.ReadAllText(Path.Combine(repo, "src", "AppInfo.cs"), Encoding.UTF8);
-            Check(Regex.IsMatch(appInfo, "public\\s+const\\s+string\\s+Version\\s*=\\s*\"1\\.0\\.4\""),
-                "T80 src/AppInfo.cs contient Version = 1.0.4");
+            // 1.1.0 : Version = 1.1.0
+            Check(Regex.IsMatch(appInfo, "public\\s+const\\s+string\\s+Version\\s*=\\s*\"1\\.1\\.0\""),
+                "T80 src/AppInfo.cs contient Version = 1.1.0");
 
             string asmInfo = File.ReadAllText(Path.Combine(repo, "src", "AssemblyInfo.cs"), Encoding.UTF8);
-            Check(Regex.IsMatch(asmInfo, "AssemblyVersion\\(\"1\\.0\\.4\\.0\"\\)"),
-                "T80 src/AssemblyInfo.cs AssemblyVersion 1.0.4.0");
-            Check(Regex.IsMatch(asmInfo, "AssemblyFileVersion\\(\"1\\.0\\.4\\.0\"\\)"),
-                "T80 src/AssemblyInfo.cs AssemblyFileVersion 1.0.4.0");
+            // 1.1.0 : versions d'assembly 1.1.0.0
+            Check(Regex.IsMatch(asmInfo, "AssemblyVersion\\(\"1\\.1\\.0\\.0\"\\)"),
+                "T80 src/AssemblyInfo.cs AssemblyVersion 1.1.0.0");
+            Check(Regex.IsMatch(asmInfo, "AssemblyFileVersion\\(\"1\\.1\\.0\\.0\"\\)"),
+                "T80 src/AssemblyInfo.cs AssemblyFileVersion 1.1.0.0");
 
             string iss = File.ReadAllText(Path.Combine(repo, "installer", "Etabli.iss"), Encoding.UTF8);
-            Check(Regex.IsMatch(iss, "#define\\s+AppVersion\\s+\"1\\.0\\.4\""),
-                "T80 installer/Etabli.iss AppVersion 1.0.4");
-            Check(Regex.IsMatch(iss, "OutputBaseFilename=Etabli-Setup-1\\.0\\.4"),
-                "T80 installer/Etabli.iss OutputBaseFilename Etabli-Setup-1.0.4");
+            // 1.1.0 : la version vient d'une source unique (AppInfo.cs, /DAppVersion en CI) ;
+            // la valeur par defaut du #ifndef doit rester egale a la version.
+            Check(Regex.IsMatch(iss, "#define\\s+AppVersion\\s+\"1\\.1\\.0\""),
+                "T80 installer/Etabli.iss AppVersion 1.1.0");
+            Check(Regex.IsMatch(iss, "OutputBaseFilename=Etabli-Setup-\\{#AppVersion\\}"),
+                "T80 installer/Etabli.iss OutputBaseFilename derive de {#AppVersion}");
 
             string readme = File.ReadAllText(Path.Combine(repo, "README.md"), Encoding.UTF8);
             Check(Regex.IsMatch(readme, "Version\\s*:\\s*\\*\\*1\\.0\\.4\\*\\*"),

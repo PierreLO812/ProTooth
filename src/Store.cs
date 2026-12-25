@@ -62,6 +62,9 @@ namespace Etabli
         public List<AtelierOperator> AtelierOperators = new List<AtelierOperator>();
         public List<WorkspaceState> Workspaces = new List<WorkspaceState>();
         public Dictionary<string, int> Seq = new Dictionary<string, int>();   // numerotation par prefixe+annee
+        // 1.1.0 : toute cle racine inconnue d'une version anterieure est
+        // conservee ici (valeur JSON brute) : une migration ne supprime rien.
+        public Dictionary<string, string> UnknownKeys = new Dictionary<string, string>();
     }
 
     // Configuration de demarrage (non sensible, non chiffree) : emplacement
@@ -240,7 +243,8 @@ namespace Etabli
     // verifiee par les tests.
     public static partial class Store
     {
-        public const int ContainerVersion = 1;
+        // Versions du conteneur : 1 = 1.0.0 a 1.0.4, 2 = 1.1.0.
+        public const int ContainerVersion = 2;
 
         public static AppData Data;
         public static User CurrentUser;
@@ -402,6 +406,16 @@ namespace Etabli
                 }
             }
             catch { }
+            // 1.1.0 : copies de securite creees avant une migration de version.
+            try
+            {
+                foreach (string c in Directory.GetFiles(DataDir, AppInfo.ContainerFile + ".premigration-*").OrderByDescending(x => x))
+                {
+                    FileInfo fi = new FileInfo(c);
+                    list.Add(new RecoveryCandidate { Path = c, Kind = "copie avant mise à niveau", Date = fi.LastWriteTime, Size = fi.Length, IsContainerFile = true });
+                }
+            }
+            catch { }
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string[] dirs = new string[] { BackupDir, Data != null && Data.Settings != null ? Data.Settings.BackupFolder : "" };
             foreach (string bd in dirs)
@@ -498,7 +512,8 @@ namespace Etabli
                 byte[] boxed = File.ReadAllBytes(path);
                 byte[] plain;
                 if (!AesBox.TryDecrypt(Vault.MasterKey, boxed, out plain)) return false;
-                AppData loaded = FastJsonReader.Deserialize<AppData>(Encoding.UTF8.GetString(plain));
+                string json = Encoding.UTF8.GetString(plain);
+                AppData loaded = FastJsonReader.Deserialize<AppData>(json);
                 if (loaded == null) return false;
                 Data = loaded;
                 EnsureClientCodes();
@@ -515,20 +530,197 @@ namespace Etabli
                 }
                 if (Data.Version < ContainerVersion)
                 {
-                    UpgradedFromOlder = Data.Version < 1 ? 1 : Data.Version;
-                    Migrate(Data.Version);
-                    Data.Version = ContainerVersion;
+                    // 1.1.0 : copie de securite AVANT toute migration. Si elle
+                    // echoue, on ne migre pas et le poste passe en lecture seule :
+                    // le fichier de donnees reste intact sur le disque.
+                    if (!CreatePreMigrationBackup(path))
+                    {
+                        Alert("Avant la mise à niveau de vos données, Établi n'a pas pu créer la copie de sécurité prévue.\n" +
+                              "Le fichier de données reste inchangé et ce poste passe en LECTURE SEULE.\n" +
+                              "Vérifiez l'espace disponible et les droits d'écriture sur le dossier de données,\n" +
+                              "puis fermez et rouvrez Établi.");
+                        WritesBlocked = true;
+                        WritesBlockedReason = "copie de sécurité avant mise à niveau impossible à créer";
+                        return true;
+                    }
+                    // 1.1.0 : conserver toute cle racine inconnue de l'ancienne
+                    // version, puis migrer ; une migration ne supprime jamais rien.
+                    if (Data.UnknownKeys == null) Data.UnknownKeys = new Dictionary<string, string>();
+                    CaptureUnknownKeys(json);
+                    try
+                    {
+                        UpgradedFromOlder = Data.Version < 1 ? 1 : Data.Version;
+                        Migrate(Data.Version);
+                        Data.Version = ContainerVersion;
+                    }
+                    catch (Exception)
+                    {
+                        Alert("La mise à niveau de vos données a échoué (conteneur illisible ou endommagé).\n" +
+                              "Aucune donnée n'a été écrasée : le fichier de données reste inchangé sur le disque,\n" +
+                              "et la copie de sécurité créée avant la tentative est conservée.\n" +
+                              "Fermez Établi, puis envoyez le journal au support pour être aidé.");
+                        UnreadableContainer = true;
+                        return false;
+                    }
                 }
                 return true;
             }
             catch { return false; }
         }
 
+        // 1.1.0 : copie horodatee du conteneur dans le meme dossier, nom ASCII,
+        // AVANT toute migration. Une copie existante n'est jamais remplacee
+        // (ouvertures repetees d'un conteneur pas encore re-enregistre) et le
+        // conteneur de secours .bak n'est pas recopie.
+        private static bool CreatePreMigrationBackup(string path)
+        {
+            try
+            {
+                if (!string.Equals(Path.GetFullPath(path), Path.GetFullPath(ContainerPath), StringComparison.OrdinalIgnoreCase))
+                    return true;
+                string dir = Path.GetDirectoryName(path);
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+                if (Directory.GetFiles(dir, Path.GetFileName(path) + ".premigration-*").Length > 0)
+                    return true;
+                string stamp = Clock.Now().ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                string target = Path.Combine(dir, Path.GetFileName(path) + ".premigration-" + stamp);
+                int n = 2;
+                while (File.Exists(target))
+                {
+                    target = Path.Combine(dir, Path.GetFileName(path) + ".premigration-" + stamp + "-" + n);
+                    n++;
+                }
+                File.Copy(path, target, false);
+                return File.Exists(target);
+            }
+            catch { return false; }
+        }
+
+        // 1.1.0 : membres racine connus d'AppData, pour reconnaitre l'inconnu.
+        private static HashSet<string> _appDataMembers;
+
+        private static HashSet<string> AppDataMembers()
+        {
+            if (_appDataMembers != null) return _appDataMembers;
+            HashSet<string> set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (System.Reflection.FieldInfo f in typeof(AppData).GetFields(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                set.Add(f.Name);
+            foreach (System.Reflection.PropertyInfo p in typeof(AppData).GetProperties(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                set.Add(p.Name);
+            _appDataMembers = set;
+            return set;
+        }
+
+        // 1.1.0 : capture toute cle racine inconnue d'une version anterieure
+        // (valeur JSON brute) afin qu'aucune donnee ne soit perdue a la
+        // migration ; la valeur est re-emise telle quelle a chaque sauvegarde.
+        internal static void CaptureUnknownKeys(string json)
+        {
+            if (string.IsNullOrEmpty(json) || Data == null) return;
+            if (Data.UnknownKeys == null) Data.UnknownKeys = new Dictionary<string, string>();
+            HashSet<string> known = AppDataMembers();
+            int n = json.Length;
+            int i = 0;
+            while (i < n && json[i] != '{') i++;
+            if (i >= n) return;
+            i++;
+            while (i < n)
+            {
+                while (i < n && (char.IsWhiteSpace(json[i]) || json[i] == ',')) i++;
+                if (i >= n || json[i] == '}') break;
+                if (json[i] != '"') break;          // format inattendu : on ne touche a rien
+                int nameStart = i + 1;
+                int nameEnd = ReadJsonString(json, nameStart);
+                if (nameEnd < 0) return;
+                string name = json.Substring(nameStart, nameEnd - nameStart);
+                i = nameEnd + 1;
+                while (i < n && char.IsWhiteSpace(json[i])) i++;
+                if (i >= n || json[i] != ':') return;
+                i++;
+                while (i < n && char.IsWhiteSpace(json[i])) i++;
+                if (i >= n) return;
+                int valueStart = i;
+                int valueEnd = ReadJsonValue(json, i);
+                if (valueEnd < 0 || valueEnd <= valueStart) return;
+                if (!known.Contains(name) && !Data.UnknownKeys.ContainsKey(name))
+                    Data.UnknownKeys[name] = json.Substring(valueStart, valueEnd - valueStart);
+                i = valueEnd;
+            }
+        }
+
+        // Index du guillemet fermant d'une chaine JSON echappee, -1 si rompue.
+        private static int ReadJsonString(string s, int start)
+        {
+            int i = start;
+            while (i < s.Length)
+            {
+                char c = s[i];
+                if (c == '\\') { i += 2; continue; }
+                if (c == '"') return i;
+                i++;
+            }
+            return -1;
+        }
+
+        // Fin d'une valeur JSON (chaine, nombre, mot-cle, objet, tableau).
+        private static int ReadJsonValue(string s, int start)
+        {
+            if (start >= s.Length) return -1;
+            if (s[start] == '"') return ReadJsonString(s, start + 1) + 1;
+            int i = start;
+            if (s[i] == '{' || s[i] == '[')
+            {
+                char open = s[i];
+                char close = open == '{' ? '}' : ']';
+                int depth = 0;
+                while (i < s.Length)
+                {
+                    char c = s[i];
+                    if (c == '"')
+                    {
+                        int e = ReadJsonString(s, i + 1);
+                        if (e < 0) return -1;
+                        i = e + 1;
+                        continue;
+                    }
+                    if (c == open) depth++;
+                    else if (c == close)
+                    {
+                        depth--;
+                        if (depth == 0) return i + 1;
+                    }
+                    i++;
+                }
+                return -1;
+            }
+            while (i < s.Length && s[i] != ',' && s[i] != '}' && s[i] != ']' && !char.IsWhiteSpace(s[i])) i++;
+            return i;
+        }
+
         // Migrations ascendantes : Migrate(from) fait passer un conteneur de
-        // la version 'from' a la version courante. La version livree est 1.
+        // la version 'from' a la version courante. Chaque etape est
+        // IDEMPOTENTE : la relancer ne change rien. v1 = 1.0.0 a 1.0.4,
+        // v2 = 1.1.0 (conteneur 1.0.x : sauvegarde pre-migration + cles
+        // inconnues conservees, aucun champ existant n'est retire ni ecrase).
         public static void Migrate(int from)
         {
-            // v1 : premiere version publiee, rien a migrer.
+            if (from < 2) MigrateV1ToV2();
+        }
+
+        // v1 -> v2 : les nouveaux membres recoivent leur valeur par defaut a
+        // la deserialisation (tout nouveau champ reste facultatif a la
+        // lecture) ; on garantit juste que les conteneurs obligatoires
+        // existent, sans jamais ecraser une valeur deja presente.
+        private static void MigrateV1ToV2()
+        {
+            if (Data == null) Data = new AppData();
+            if (Data.UnknownKeys == null) Data.UnknownKeys = new Dictionary<string, string>();
+            if (Data.Settings == null) Data.Settings = new LabSettings();
+            if (Data.Seq == null) Data.Seq = new Dictionary<string, int>();
+            if (Data.Settings.StationClocks == null)
+                Data.Settings.StationClocks = new Dictionary<string, string>();
         }
 
         internal static bool LastSaveSucceeded;

@@ -15,6 +15,7 @@
 /main:Etabli.Program
 /out:dist\Etabli.exe
 src\AppIcon.cs
+src\AboutUi.cs
 src\AppInfo.cs
 src\AssemblyInfo.cs
 src\AtelierForm.cs
@@ -28,6 +29,7 @@ src\DeliveryUi.cs
 src\DocCanvas.cs
 src\Docs.cs
 src\ExchangeUi.cs
+src\Fec.cs
 src\ExportUtils.cs
 src\FastJson.cs
 src\FastJsonReader.cs
@@ -68,3 +70,4 @@ src\Viewer3D.cs
 src\Wizard.cs
 src\WorkForm.cs
 src\WorkUi.cs
+src\Generated\PublisherKey.g.cs

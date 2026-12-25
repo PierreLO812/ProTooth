@@ -1,14 +1,14 @@
 # Installation et exploitation
 
-Ce document décrit les configurations prises en charge par Établi 1.0.4 : poste seul, multi-poste avec dossier de données sur NAS, poste d'atelier, option `--root`, sauvegarde/restauration en direct, et les procédures de secours (mot de passe perdu, phrase de récupération perdue). Le premier lancement (assistant en six étapes, phrase de récupération) est décrit dans le `README.md`.
+Ce document décrit les configurations prises en charge par Établi 1.1.0 : installation en un clic, poste seul, multi-poste avec dossier de données sur NAS, poste d'atelier, option `--root`, sauvegarde/restauration en direct, et les procédures de secours (mot de passe perdu, phrase de récupération perdue). Le premier lancement (assistant en six étapes, phrase de récupération) est décrit dans le `README.md`.
 
-Dans tous les cas : Windows 10/11, .NET Framework 4.x actif (inclus dans Windows), aucun droit administrateur nécessaire. Les données sont chiffrées (AES-256) dans le dossier que vous choisissez.
+Dans tous les cas : Windows 10/11, .NET Framework 4.x actif (inclus dans Windows), aucun droit administrateur nécessaire. Les données sont chiffrées (AES-256) dans le dossier que vous choisissez, et aucune donnée n'est envoyée sur Internet.
 
 ## 1. Poste seul
 
-1. Copiez `Etabli.exe` dans un dossier (ou installez avec le programme d'installation, voir §8).
+1. Installez avec le programme d'installation `Etabli-Setup-1.1.0.exe` (double-clic, voir §8), ou copiez `Etabli.exe` (version portable) dans un dossier.
 2. Lancez-le : l'assistant de premier lancement demande le **dossier des données** — acceptez l'emplacement proposé (`%APPDATA%\Etabli` par défaut) ou choisissez-en un autre. Rien n'est écrit sur le disque avant le clic final sur « Terminer » à l'étape 6.
-3. Notez la **phrase de récupération de 12 mots** à l'étape 4 : elle est affichée une seule fois.
+3. Notez la **phrase de récupération de 12 mots** à l'étape 4 : elle est affichée une seule fois — conservez-la précieusement sur papier, hors de l'ordinateur. C'est la seule façon de rouvrir vos données sur un nouveau poste (et le seul recours du gérant en cas d'horloge modifiée sur un poste, voir §2).
 
 Le dossier de données contient notamment : `data.etdb` (conteneur chiffré), `key.etk` (clé maîtresse protégée par la phrase de récupération), `files\` (pièces chiffrées), `backups\` (sauvegardes chiffrées), `license.etlic` (licence installée), `writer.lock` (verrou d'écriture, en multi-poste), `archive-AAAA.etdb` (archives annuelles, en lecture seule), `events\` (pointage atelier). L'apparence (clair / sombre / système) est mémorisée localement par poste (`%LOCALAPPDATA%\Etabli\ui-prefs.json`).
 
@@ -24,7 +24,7 @@ Plusieurs postes peuvent partager **le même dossier de données** sur un NAS ou
 - La barre d'état indique « Poste écrivain » ou « Lecture seule (autre poste) » ; le bouton **« Demander la main »** tente de prendre le verrou (le détenteur doit fermer Établi ou attendre l'expiration du verrou, 2 minutes).
 - Si le dossier réseau devient inaccessible en cours de session, le poste passe en lecture seule : aucune perte silencieuse, aucune écriture partielle.
 - Le poste qui possède le verrou exécute la maintenance : sauvegardes planifiées, ingestion du pointage atelier.
-- **Horloge système (N1, renforcé en 1.0.4)** : une absence réelle (+3, +10, +30 jours) sur un poste sain ne bloque jamais l'écriture ; seul un décalage réel entre la date du poste et les dates fiables d'autres postes du laboratoire déclenche le mode **Poste lecteur** (« Horloge en avance (jj/mm/aaaa) - lecture seule »), sans jamais écrire dans `data.etdb` ni prendre `writer.lock`. Le poste retrouve l'écriture dès que l'heure système est corrigée ; en dernier recours, le gérant peut réinitialiser le suivi des dates depuis *Paramètres › Licence › Réinitialiser le suivi de dates…* (dialogue **« Phrase de récupération »** utilisable directement dans la même session).
+- **Horloge système (clarifié en 1.1.0)** : une absence réelle entre deux utilisations (un week-end, des vacances — 3, 10 ou 30 jours) ne bloque jamais l'écriture : le temps écoulé sans activité ne prouve aucune avance d'horloge. Seul un **décalage réel entre les postes** déclenche le mode **Poste lecteur** (« Horloge en avance (jj/mm/aaaa) - lecture seule ») : le poste concerné n'écrit rien dans `data.etdb` et ne prend pas `writer.lock`. Il retrouve l'écriture dès que l'heure système est corrigée. Si un poste affiche une **alerte d'horloge incohérente** : **vérifiez la date et l'heure Windows de chacun des postes** (réglage automatique recommandé) ; en dernier recours, le gérant peut réinitialiser le suivi des dates depuis *Paramètres › Licence › Réinitialiser le suivi de dates…* avec la **phrase de récupération** (dialogue utilisable directement, effet immédiat dans la même session, sans perte de données).
 
 Mise en place :
 
@@ -53,7 +53,8 @@ Les sauvegardes sont **chiffrées** et contiennent le conteneur, les pièces `fi
 - **Automatique** : sauvegarde quotidienne (à l'ouverture du poste écrivain), à la fermeture, hebdomadaire (lundi) et mensuelle (le 1er). Rotation : les **7** dernières quotidiennes, **4** hebdomadaires et **12** mensuelles sont conservées, les plus anciennes supprimées.
 - **Manuelle** : *Paramètres › Sauvegardes* › « Sauvegarder maintenant », ou palette de commandes (`Ctrl+K`) › « Sauvegarde immédiate ».
 - **Dossier** : par défaut `backups\` du dossier de données ; réglable (*Paramètres › Laboratoire*) — choisissez si possible un **volume différent** du dossier de données (un NAS distinct, un disque externe).
-- **Restauration en direct (sans redémarrage)** : réservée au **gérant** sur le **poste écrivain**. Sélectionnez la sauvegarde dans la liste, « Restaurer la sélection », confirmez en tapant le nom du fichier. Avant tout remplacement, le logiciel vérifie l'intégrité cryptographique de l'archive (et l'absence de chemins hostiles), **crée un instantané de sécurité** de l'état actuel, remplace le conteneur, les pièces et les archives, puis **recharge immédiatement les données en mémoire et rafraîchit tous les écrans sans nécessiter de redémarrage**. Fermez néanmoins les autres postes avant de restaurer.
+- **Export vers une clé USB** : *Paramètres › Sauvegardes* › « Exporter une sauvegarde vers… » copie la sauvegarde choisie vers une clé USB ou un disque externe. Toutes les sauvegardes restent **locales** : aucune n'est envoyée sur Internet.
+- **Restauration en direct (sans redémarrage)** : réservée au **gérant** sur le **poste écrivain**. Sélectionnez la sauvegarde dans la liste, « Restaurer… », confirmez en tapant le nom du fichier. Avant tout remplacement, le logiciel vérifie l'intégrité cryptographique de l'archive (et l'absence de chemins hostiles), **crée un instantané de sécurité** de l'état actuel, remplace le conteneur, les pièces et les archives, puis **recharge immédiatement les données en mémoire et rafraîchit tous les écrans sans nécessiter de redémarrage**. Fermez néanmoins les autres postes avant de restaurer.
 
 Recommandation : testez une restauration sur un poste de test après la première semaine d'utilisation ; une sauvegarde jamais restaurée n'est pas une garantie.
 
@@ -84,19 +85,20 @@ Le fonctionnement du coffre : la clé maîtresse de `key.etk` est protégée par
 
 Les limites du mode portable sont celles de Windows : DPAPI est lié au compte et à la machine, donc un poste neuf demandera une fois la phrase de récupération ; et n'arrachez jamais la clé pendant que le logiciel écrit.
 
-## 8. Programme d'installation (Inno Setup)
+## 8. Programme d'installation (un clic)
 
-Le script `installer/Etabli.iss` (Inno Setup 6) produit `Etabli-Setup-1.0.4.exe` :
+L'installeur officiel `Etabli-Setup-1.1.0.exe` est publié avec chaque version, construit et vérifié avant publication (la version affichée vient du fichier de version du logiciel : une seule source) :
 
 - installation **par utilisateur**, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\Établi` ;
-- icône de bureau facultative, groupe « Démarrer », langue française ;
+- si Établi est ouvert pendant l'installation, il est fermé proprement automatiquement ;
+- icône de bureau facultative, groupe « Démarrer » toujours créé, langue française ;
 - association facultative des extensions `.dentpack` et `.dentkey` (par utilisateur, clés `HKCU`) ; une tâche « Ne pas créer d'associations de fichiers » couvre le mode portable ;
 - à la fin de l'installation, un message rappelle de sauvegarder la phrase de récupération affichée au premier lancement ;
-- **la désinstallation ne supprime jamais les données** : `%APPDATA%\Etabli` et le dossier de données choisi sont conservés ; seule l'application est retirée.
+- **la désinstallation ne supprime jamais les données** : `%APPDATA%\Etabli` et le dossier de données choisi sont conservés ; un message de fin de désinstallation le rappelle. Seule l'application est retirée.
 
-Pour compiler l'installeur : installez Inno Setup 6, ouvrez `Etabli.iss`, compilez (le script attend `dist\Etabli.exe` — lancez `build.cmd` d'abord). Si vous distribuez l'installeur, signez-le avec votre certificat (`signtool`, cf. `build.cmd` et le `README`).
+Le script source `installer/Etabli.iss` (Inno Setup 6) se trouve dans le dépôt si vous préférez compiler l'installeur vous-même (le script attend `dist\Etabli.exe` — lancez `build.cmd` d'abord). Si vous distribuez l'installeur, signez-le avec votre certificat (`signtool`, cf. `build.cmd` et le `README`).
 
 ## 9. Mise à jour et désinstallation
 
-- **Mise à jour** : remplacez `Etabli.exe` par la nouvelle version. Le format du conteneur est versionné : si un jour un conteneur plus récent que le binaire est présent, le logiciel refuse les écritures (message clair) plutôt que de risquer une corruption ; dans le sens inverse, les migrations prévues s'appliquent au premier lancement. Avant toute mise à jour, faites une sauvegarde manuelle. La vérification automatique de mise à jour est désactivée par défaut et n'envoie aucune donnée.
+- **Mise à jour depuis 1.0.x** : lancez le nouvel `Etabli-Setup-1.1.0.exe` par-dessus l'installation existante (même application) : le dossier de données choisi, `%APPDATA%\Etabli` et les raccourcis sont conservés, et Établi est fermé proprement s'il est ouvert. Un dossier de données créé en 1.0.0 à 1.0.4 s'ouvre en 1.1.0 **sans perte** ; une **sauvegarde de sécurité est créée automatiquement avant la migration**. En mode portable, remplacez simplement `Etabli.exe` par la nouvelle version. Le format du conteneur est versionné : si un jour un conteneur plus récent que le binaire est présent, le logiciel refuse les écritures (message clair) plutôt que de risquer une corruption ; dans le sens inverse, les migrations prévues s'appliquent au premier lancement. La vérification automatique de mise à jour est désactivée par défaut et n'envoie aucune donnée.
 - **Désinstallation** : via le panneau Windows (installeur) ou en supprimant l'exécutable (portable). Dans les deux cas, **les données restent** — supprimez vous-même le dossier de données (et ses sauvegardes) si vous voulez réellement tout effacer, après avoir vérifié qu'aucune obligation de conservation ne s'y oppose (voir `docs/mdr.md` et `docs/rgpd.md`).

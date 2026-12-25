@@ -1,10 +1,10 @@
 # Établi et les données personnelles (RGPD) — note d'information
 
-> **Note d'information, à valider juridiquement.** Ce document décrit les choix du logiciel ; il ne constitue pas un avis juridique. Chaque point est à **vérifier avec un conseil juridique ou votre fédération professionnelle (UNPPD)**.
+> **Note d'information, à valider juridiquement.** Ce document décrit les choix du logiciel Établi 1.1.0 ; il ne constitue pas un avis juridique. Chaque point est à **vérifier avec un conseil juridique ou votre fédération professionnelle (UNPPD)**.
 
 ## 1. Qui est responsable du traitement ?
 
-Établi fonctionne **en local** : les données sont stockées sur vos postes et vos sauvegardes, dans un dossier que vous choisissez (local ou réseau). L'éditeur du logiciel n'héberge rien, ne reçoit rien et n'a aucun accès à vos données : le logiciel est hors ligne par défaut, sans télémétrie.
+Établi fonctionne **en local** : les données sont stockées sur vos postes et vos sauvegardes, dans un dossier que vous choisissez (local ou réseau), dans un **conteneur chiffré**. L'éditeur du logiciel n'héberge rien, ne reçoit rien et n'a aucun accès à vos données : le logiciel est hors ligne par défaut, sans télémétrie, et **aucune donnée n'est envoyée sur Internet**.
 
 En conséquence, **vous** (le laboratoire) êtes le responsable du traitement des données de vos patients et de vos clients. L'éditeur n'est ni hébergeur ni sous-traitant de ces données : il ne voit jamais le contenu d'un dossier de données. Aucun hébergement de données de santé à distance n'est impliqué.
 
@@ -41,11 +41,11 @@ Après l'échéance, la purge (*Paramètres › RGPD*, gérant, confirmation tap
 - Dossier MDR d'un travail : **10 ans** à compter de la livraison, **15 ans** si le produit est marqué implantable.
 - Factures et pièces comptables : conservées sans suppression par le logiciel ; leur durée relève de vos obligations comptables (usuellement 10 ans) — à confirmer avec votre comptable.
 - Journal d'audit : conservé dans le conteneur ; il alimente la preuve des actions et n'est pas purgé automatiquement.
-- Sauvegardes : rotation automatique (7 quotidiennes, 4 hebdomadaires, 12 mensuelles) ; les sauvegardes sont chiffrées.
+- Sauvegardes : rotation automatique (7 quotidiennes, 4 hebdomadaires, 12 mensuelles) ; les sauvegardes sont **chiffrées** et **locales** — **aucune n'est envoyée sur Internet**. Leur création (« Sauvegarder maintenant »), leur **restauration** (gérant, confirmation tapée, sauvegarde de sécurité automatique avant restauration) et leur **export vers une clé USB ou un disque externe** relèvent de la **responsabilité du gérant** (voir `docs/installation.md`, §4) : c'est à lui de vérifier régulièrement qu'une sauvegarde existe et qu'elle se restaure.
 
 ## 6. Sécurité
 
-- Données **chiffrées au repos** : conteneur AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC), clé maîtresse protégée par DPAPI et par la phrase de récupération de 12 mots ; pièces jointes chiffrées une à une ; rien en clair sur disque, même temporairement.
+- Données **chiffrées au repos, localement** : conteneur chiffré AES-256-CBC + HMAC-SHA256 (encrypt-then-MAC), clé maîtresse protégée par DPAPI et par la phrase de récupération de 12 mots ; pièces jointes chiffrées une à une ; rien en clair sur disque, même temporairement. **Aucune donnée n'est envoyée sur Internet** : le logiciel fonctionne en local, hors ligne, sans télémétrie.
 - **Comptes à rôles** (gérant, secrétariat, technicien, lecture), verrouillage progressif après 5 échecs, verrouillage de session après inactivité (15 min par défaut, réglable, 0 = jamais).
 - **Journal d'audit chaîné par hachage** : toute création, modification, annulation, signature, suppression, import/export est tracée ; la chaîne est vérifiable (*Paramètres › Journal d'audit*).
 - Multi-postes : un seul poste écrit (verrou), les autres sont en lecture seule.

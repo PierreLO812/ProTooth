@@ -4744,13 +4744,25 @@ namespace Etabli.Tests
             Run("T121 UI U4 U5 U6 U9 kanban KPI etats vides onglets", T121SmallUiFixes_U4_U5_U6_U9);
             Run("T122 UI U7 erreurs bloquantes modales", T122ModalErrors_U7);
             Run("T123 UI U10 contraste barre etat et carte Aujourdhui", T123TodayAndStatusContrast_U10);
-            Run("T124 Version 1.0.4 et workflow CI", T124VersionAndWorkflow103);
+            Run("T124 Version 1.1.0 et workflow CI", T124VersionAndWorkflow103); // 1.1.0
             Run("T125 Absence reelle +3 +10 +30 essai et licence", T125RealAbsenceNotClockAhead);
             Run("T126 Sortie de secours depuis ClockAhead", T126EmergencyResetFromClockAhead);
             Run("T127 Alertes reelles dans MainForm sans init harnais", T127RealAlertsDisplayedInMainForm);
             Run("T128 Login sans verrou ne modifie pas data.etdb", T128LoginDoesNotWriteWithoutLock);
             Run("T129 Format Mois et dialogue Phrase de recuperation", T129BillingMonthFormatAndPassphraseDialog);
             Run("T130 Non-regression N1 2 postes et M5 alerte", T130RegressionN1AndM5WithRealAlert);
+            Run("T131 Absence reelle vendredi lundi J+3 J+10 J+30", T131WeekendAbsenceNotClockAhead); // 1.1.0
+            Run("T132 N1 empoisonnement recuperation M5 essai epuise", T132N1PoisonRecoveryM5AndExhaustedTrial); // 1.1.0
+            Run("T135 Installeur et version", T135InstallerAndVersion); // 1.1.0
+            // 1.1.0 : §3.3 / §3.4 — écran Licence, injection de licence, sauvegardes.
+            Run("T136 Ecran Licence etats exacts et boutons", T136LicenseScreenStates); // 1.1.0
+            Run("T137 Injection licence valide et refus precis", T137LicenseInjection); // 1.1.0
+            // 1.1.0 : §3.4 — chantier données : migrations, montants, documents clients, MDR/FEC.
+            Run("T133 Migrations sans perte fixtures 1.0.0 et 1.0.4", T133MigrationNoLoss); // 1.1.0
+            Run("T134 Audit montants centimes et FEC", T134AmountsAudit); // 1.1.0
+            Run("T138 Chaines interdites documents clients", T138ClientDocsScan); // 1.1.0
+            Run("T139 MDR champs obligatoires et FEC equilibre", T139MdrRequiredFieldsAndFec); // 1.1.0
+            Run("T140 Sauvegardes sauvegarde restauration export", T140BackupsUi); // 1.1.0
         }
     }
 }

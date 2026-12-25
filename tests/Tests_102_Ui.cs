@@ -950,7 +950,8 @@ namespace Etabli.Tests
         // --------------------------------------------------------------
         private static void T110Version102AndReleaseAssets()
         {
-            CheckEq("1.0.4", AppInfo.Version, "T110 AppInfo.Version == 1.0.4");
+            // 1.1.0 : version cible passee de 1.0.4 a 1.1.0
+            CheckEq("1.1.0", AppInfo.Version, "T110 AppInfo.Version == 1.1.0");
             string repo = FindRepo();
             string wf = File.ReadAllText(Path.Combine(repo, ".github", "workflows", "build.yml"), Encoding.UTF8);
             Check(wf.Contains("Etabli.Tests.exe"), "T110 workflow CI publie Etabli.Tests.exe dans les assets");

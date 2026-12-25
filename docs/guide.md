@@ -1,6 +1,6 @@
 # Guide utilisateur d'Établi
 
-Ce guide décrit l'utilisation d'Établi 1.0.4, écran par écran, **tel que le logiciel est implémenté**. Il ne comporte pas de captures ; les libellés cités entre guillemets sont ceux des boutons et des champs de l'interface. Pour l'installation, l'option `--root` et le premier lancement, voir `docs/installation.md` et le `README.md` ; pour les raccourcis et la grammaire de saisie rapide, `docs/raccourcis.md`.
+Ce guide décrit l'utilisation d'Établi 1.1.0, écran par écran, **tel que le logiciel est implémenté**. Il ne comporte pas de captures ; les libellés cités entre guillemets sont ceux des boutons et des champs de l'interface. Pour l'installation, l'option `--root` et le premier lancement, voir `docs/installation.md` et le `README.md` ; pour les raccourcis et la grammaire de saisie rapide, `docs/raccourcis.md` ; pour la licence, les sauvegardes et le multi-postes, les sections dédiées en fin de guide.
 
 ## Prise en main : la fenêtre principale
 
@@ -234,19 +234,53 @@ Le registre qualité vit dans **Matériaux › MDR / conformité** (partie droit
 
 Le logiciel **ne déclare rien** aux autorités : les incidents graves sont à déclarer par vos soins sur le portail de l'ANSM (voir `docs/mdr.md`).
 
+## Licence et essai
+
+L'état de votre licence est visible en permanence dans la barre d'état et en détail dans **Paramètres › Licence** :
+
+- **Essai** : « Essai : N jours restants » — **14 jours**, sans carte bancaire ni engagement, toutes les fonctions disponibles.
+- **Période de courtoisie** : à l'issue de l'essai, « Période de courtoisie : N jours » — toutes les fonctions restent actives pendant **15 jours**, avec un rappel discret à l'ouverture (un dialogue poli par session et une alerte visible dans la carte « État du poste » de la page Aujourd'hui).
+- **Lecture seule** : ensuite, « Lecture seule - vos données restent consultables et exportables » — vous pouvez toujours consulter, imprimer, exporter et sauvegarder vos données ; seules les modifications sont refusées. Rien n'est verrouillé contre vous.
+- **Licence active** : « Licence active jusqu'au jj/mm/aaaa ».
+
+**Activer une licence** : depuis *Paramètres › Licence*, deux façons — collez le contenu du fichier de licence reçu de l'éditeur dans la zone prévue puis « Activer », ou « Importer un fichier .etlic… ». En cas de problème, le message indique précisément la cause (fichier illisible ou tronqué, licence invalide, licence expirée, licence prévue pour un autre site). Le tarif — **29,90 € HT par mois et par site, essai de 14 jours sans carte bancaire** — et les coordonnées de l'éditeur figurent sur le même écran ; les boutons « Acheter une licence » et « Contacter le support » n'apparaissent que si l'éditeur les a configurés.
+
+**Horloge modifiée sur un poste** (réservé au gérant) : si la date Windows d'un poste a été modifiée — en avance, ou reculée pour tenter de rallonger l'essai —, le logiciel le détecte : le poste passe en lecture seule, ou une alerte claire s'affiche invitant à **vérifier la date Windows des postes ou à utiliser la phrase de récupération**. Reculer l'horloge ne redonne jamais de jours d'essai. Le gérant rétablit la situation depuis *Paramètres › Licence › Réinitialiser le suivi de dates…* : le logiciel demande la **phrase de récupération de 12 mots**, nettoie les dates erronées et rend le poste inscriptible immédiatement, dans la même session, sans perte de données — une fois la date Windows remise à l'heure, tout redevient normal.
+
+## Sauvegardes et restauration
+
+Les sauvegardes sont **chiffrées** et **locales** : aucune n'est envoyée sur Internet. Elles se créent automatiquement (quotidienne à l'ouverture du poste écrivain et à la fermeture, hebdomadaire le lundi, mensuelle le 1er ; rotation des 7 dernières quotidiennes, 4 hebdomadaires et 12 mensuelles), et à la demande via **Paramètres › Sauvegardes** :
+
+- **« Sauvegarder maintenant »** : crée une sauvegarde immédiate, visible dans la liste (fichier, type, date, taille).
+- **« Restaurer… »** (gérant, sur le poste écrivain) : restaure la sauvegarde sélectionnée après une **confirmation tapée** (saisie du nom du fichier). Le logiciel vérifie d'abord l'intégrité de la sauvegarde, **crée une sauvegarde de sécurité de l'état actuel**, puis remplace les données et **recharge tout immédiatement, sans redémarrage**. Fermez les autres postes avant de restaurer.
+- **« Exporter une sauvegarde vers… »** : copie une sauvegarde vers une clé USB ou un disque externe — le réflexe recommandé contre le vol, l'incendie ou la panne de disque.
+- Le dossier des sauvegardes est réglable (*Paramètres › Laboratoire*) ; choisissez si possible un volume distinct du dossier de données.
+
+La sauvegarde et la restauration relèvent de la **responsabilité du gérant** : testez une restauration dès la première semaine d'utilisation — une sauvegarde jamais restaurée n'est pas une garantie.
+
+## Multi-postes : qui écrit ?
+
+Sur un dossier de données partagé (NAS ou serveur de fichiers), **un seul poste écrit à la fois** :
+
+- le poste qui détient le verrou d'écriture affiche « Poste écrivain » ; tous les autres s'ouvrent en **lecture seule** — consultation, recherche, impression et exports restent possibles, les écritures sont refusées avec un message clair ;
+- le bouton **« Demander la main »** de la barre d'état tente de récupérer le verrou (le détenteur doit fermer Établi ou attendre l'expiration du verrou, 2 minutes) ;
+- si le dossier réseau devient inaccessible en cours de session, le poste passe en lecture seule : aucune perte silencieuse, aucune écriture partielle ;
+- en cas d'**horloge incohérente d'un poste** (date Windows modifiée), une **alerte claire** s'affiche et invite à **vérifier la date Windows des postes** ou à utiliser la phrase de récupération ; le poste concerné reste lecteur tant que son heure n'est pas corrigée. Une absence simple entre deux utilisations (un week-end, des vacances) ne déclenche jamais cette alerte.
+
+
 ## Administration et RGPD
 
 La page **Paramètres** regroupe dix onglets :
 
 - **Laboratoire** : identité (raison sociale, forme juridique, capital, SIRET, adresse, code postal, ville, téléphone, email), **n° et date de déclaration d'activité ANSM** — *simple rappel affiché sur la déclaration, aucune transmission —***, responsable MDR (identifiant utilisateur autorisé à signer), dossier de réception des scans, régime de TVA par défaut, textes de facturation (pénalités de retard, indemnité de recouvrement — 40 € par défaut —, escompte, catégorie d'opération par défaut), conservation par défaut (années), confidentialité patient (`code` ou `nom`), délai de paiement par défaut, **verrouillage de session** (minutes, 0 = jamais), délai d'archivage (mois), dossier des sauvegardes, traitement des fichiers inbox après import (`deplacer` ou `supprimer`), et la grille des **sites de fabrication** (nom, adresse, pays) reprise dans la déclaration de conformité.
 - **Utilisateurs** : « Nouvel utilisateur… » (identifiant, nom affiché, rôle — technicien, secrétariat, lecture ou gérant —, initiales techniques, mot de passe avec jauge), « Changer le mot de passe… », « Désactiver… » (impossible sur son propre compte), « Mon mot de passe… » (dialogue dédié avec vérification du mot de passe actuel et confirmation). Les droits sont appliqués par la couche domaine : un rôle non autorisé voit les boutons désactivés **et** l'action refusée au niveau des données. Cinq échecs de connexion verrouillent temporairement le compte (délai progressif).
-- **Sauvegardes** : liste des sauvegardes chiffrées (fichier, type, date, taille), « Sauvegarder maintenant », « Restaurer la sélection… » (gérant sur poste écrivain, confirmation par saisie du nom de fichier, **instantané de sécurité automatique avant restauration**, rechargement en direct sans redémarrage ; fermez les autres postes). Rotation : 7 quotidiennes, 4 hebdomadaires (lundi), 12 mensuelles (le 1er) ; sauvegarde quotidienne à l'ouverture du poste écrivain et à la fermeture.
-- **Licence** : état, tarif (29,90 € par mois et par site), rappel de l'essai de 14 jours sans carte bancaire puis des **15 jours de courtoisie** puis de la lecture seule — **données et exports toujours accessibles** ; « Installer la licence » depuis un fichier `.etlic` ou un texte collé ; « Réinitialiser le suivi de dates… » (sortie de secours auditée du gérant avec phrase de récupération de 12 mots en cas d'horloge décalée) ; bouton d'achat affiché seulement si l'éditeur l'a configuré.
+- **Sauvegardes** : liste des sauvegardes chiffrées (fichier, type, date, taille), « Sauvegarder maintenant », « Restaurer… » (gérant sur poste écrivain, confirmation tapée du nom de fichier, **sauvegarde de sécurité automatique avant restauration**, rechargement en direct sans redémarrage ; fermez les autres postes) et « Exporter une sauvegarde vers… » (clé USB ou disque externe ; toutes les sauvegardes restent locales, aucune n'est envoyée sur Internet). Rotation : 7 quotidiennes, 4 hebdomadaires (lundi), 12 mensuelles (le 1er) ; sauvegarde quotidienne à l'ouverture du poste écrivain et à la fermeture. Voir la section « Sauvegardes et restauration ».
+- **Licence** : état exact de la licence (« Essai : N jours restants », « Période de courtoisie : N jours », « Lecture seule - vos données restent consultables et exportables », ou « Licence active jusqu'au jj/mm/aaaa »), tarif (29,90 € HT par mois et par site, essai de 14 jours sans carte bancaire puis **15 jours de courtoisie** puis lecture seule — **données et exports toujours accessibles**), activation en collant le contenu du fichier de licence ou via « Importer un fichier .etlic… » (messages d'erreur précis en français), coordonnées de l'éditeur (support) ; « Réinitialiser le suivi de dates… » (gérant uniquement, avec la phrase de récupération de 12 mots, en cas d'horloge décalée) ; boutons « Acheter une licence » et « Contacter le support » affichés seulement si l'éditeur les a configurés. Voir la section « Licence et essai ».
 - **Journal d'audit** : filtre instantané (action, utilisateur, détail), « Vérifier la chaîne » (chaque entrée hache la précédente — une altération est détectée et localisée), « Exporter (CSV)… » (sortie volontaire).
 - **RGPD** : « Exporter le dossier du patient (CSV + pièces déchiffrées)… » — ZIP contenant le CSV des travaux du patient et toutes ses pièces, dans un dossier choisi (sortie en clair : à manipuler avec soin) ; « Anonymiser le patient… » — efface nom, prénom et initiales, **refusé tant que la conservation MDR court** (l'obligation légale prime) ; « Purger les données MDR arrivées à échéance… » (gérant, confirmation tapée, jamais les factures). Voir `docs/rgpd.md`.
 - **Archives** : clôture annuelle (voir module Archives).
 - **Import de reprise** : fichier CSV de clients, prescripteurs, catalogue, matériaux ou lots ; séparateur `;` ou `,`, UTF-8 ou ANSI détectés, décimales à la virgule ; **aperçu sans écriture** avec rapport d'erreurs exportable ; l'import est **atomique** (tout ou rien) et audité.
 - **Atelier / Affichage** : choix du thème d'interface par poste (**Clair**, **Sombre**, **Système**, appliqué à chaud et mémorisé localement), PIN des techniciens, révocation, export du fichier de jumelage (voir Pointage atelier).
-- **À propos** : version, licence AGPL-3.0 et disponibilité du code source (obligation de la licence), rappel que le logiciel est local et hors ligne et qu'il ne traite aucune donnée de sécurité sociale, **journal des plantages** local (registre consultable).
+- **À propos** : version et **éditeur** (support), licence **AGPL-3.0 avec le texte complet**, bouton « Consulter les sources » (code source), mention **« aucune donnée n'est envoyée sur Internet : le logiciel fonctionne en local, hors ligne, sans télémétrie »**, rappel que le logiciel ne traite aucune donnée de sécurité sociale, **journal des plantages** local (registre consultable).
 
 Rappels d'exploitation : le verrou d'écran suit le délai configuré (verrouillage immédiat possible par la palette) ; la fermeture de l'application sauvegarde (si activé), libère le verrou d'écriture et nettoie les fichiers temporaires ; sur un poste non écrivain, le bouton **« Demander la main »** de la barre d'état tente de récupérer le verrou (le détenteur doit fermer Établi ou attendre l'expiration, 2 minutes).

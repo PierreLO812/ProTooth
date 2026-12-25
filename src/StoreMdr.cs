@@ -34,6 +34,35 @@ namespace Etabli
             return null;
         }
 
+        // 1.1.0 : champs obligatoires avant finalisation d'une fiche MDR :
+        // patient, traceur, materiaux tracables (lots) et date du travail.
+        // Renvoie la liste EXACTE des manques en francais (vide = complet).
+        internal static List<string> MdrMissingRequiredFields(Travail t)
+        {
+            List<string> missing = new List<string>();
+            if (t == null)
+            {
+                missing.Add("le travail concerné");
+                return missing;
+            }
+            Patient p = string.IsNullOrEmpty(t.PatientId) ? null : GetPatient(t.PatientId);
+            if (p == null || string.IsNullOrEmpty(p.Code))
+                missing.Add("l'identification du patient (code patient)");
+            if (string.IsNullOrEmpty(t.Numero))
+                missing.Add("le numéro de traceur du travail");
+            missing.AddRange(MdrMissingLots(t.Id));
+            if (string.IsNullOrEmpty(t.DateReception))
+                missing.Add("la date de réception du travail");
+            return missing;
+        }
+
+        // 1.1.0 : message de refus listant exactement les champs manquants.
+        private static string MissingFieldsMessage(string action, List<string> missing)
+        {
+            return action + " — champs obligatoires manquants : " +
+                string.Join(" ; ", missing.ToArray()) + ".";
+        }
+
         public static Declaration LatestDeclaration(string travailId)
         {
             return Data.Declarations
@@ -195,6 +224,10 @@ namespace Etabli
             if (t == null) throw new Exception("Travail introuvable.");
             if (!HasSurMesure(t))
                 throw new Exception("Aucun dispositif sur mesure sur ce travail : pas de déclaration requise.");
+            // 1.1.0 : refus avec la liste exacte des champs obligatoires manquants.
+            List<string> missingRequired = MdrMissingRequiredFields(t);
+            if (missingRequired.Count > 0)
+                throw new Exception(MissingFieldsMessage("Génération refusée", missingRequired));
             DeclarationSnap snap = BuildDeclarationSnap(t);
             snap.ExigencesNonSatisfaites = exigencesNonSatisfaites ?? "";
             // la declaration preparee porte l instantane ; elle sera figee et
@@ -236,6 +269,15 @@ namespace Etabli
                 string.IsNullOrEmpty(ls.CodePostal) || ls.CodePostal.Trim().Length == 0 ||
                 string.IsNullOrEmpty(ls.Ville) || ls.Ville.Trim().Length == 0)
                 throw new Exception("Adresse du laboratoire incomplète : renseignez-la dans Paramètres › Laboratoire");
+            // 1.1.0 : defense en profondeur — la signature est egalement refusee
+            // avec la liste exacte si un champ obligatoire manque.
+            Travail tr = GetTravail(prepared.TravailId);
+            if (tr != null)
+            {
+                List<string> missingAtSign = MdrMissingRequiredFields(tr);
+                if (missingAtSign.Count > 0)
+                    throw new Exception(MissingFieldsMessage("Finalisation refusée", missingAtSign));
+            }
             // defense en profondeur : le signataire doit etre l'utilisateur
             // connecte (la re-authentification a eu lieu via CheckMdrSigner)
             if (signer == null || CurrentUser == null || signer.Id != CurrentUser.Id)

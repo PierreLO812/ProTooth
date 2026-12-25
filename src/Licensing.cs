@@ -171,6 +171,12 @@ namespace Etabli
         public const int TrialDays = 14;
         public const int GraceDays = 15;
         public const int MaxForwardJumpDays = 2;
+        // 1.1.0 (§3.1) : tolerance inter-postes pour qualifier une avance d'horloge.
+        // Une date passee d'un autre poste ne prouve aucune avance : seul un poste
+        // sans historique local plausible (jamais passe ou ancres suspectes) peut etre
+        // bloque, et seulement au-dela de cette tolerance (couvre un week-end + jours
+        // feries sans faux positif, quitte a bloquer les sauts francs importants).
+        public const int InterStationAheadDays = 7;
 
         // Mode : licensed | trial | grace | readonly
         public static string Mode = "trial";
@@ -362,44 +368,18 @@ namespace Etabli
 
         private static void ReadAnchorsConsensus(DateTime clockToday, out DateTime? earliestStart,
             out DateTime? plausibleLocalLastSeen, out DateTime? sharedLastSeen,
-            out DateTime? maxDataIndex, out DateTime? otherStationMaxIndex, out bool sharedOutOfBounds)
+            out DateTime? maxDataIndex, out DateTime? otherStationMaxIndex, out bool sharedOutOfBounds,
+            out DateTime? rawSharedLastSeen)
         {
             earliestStart = null;
             plausibleLocalLastSeen = null;
             sharedLastSeen = null;
+            rawSharedLastSeen = null;
             sharedOutOfBounds = false;
             CollectNonAnchorDataIndex(out maxDataIndex, out otherStationMaxIndex);
 
-            // 1) Ancres locales d'abord : toute ancre locale sans marque |SUSPECT
-            // est prise en compte pour le recul (M5). Les marques |SUSPECT heritees
-            // d'une version anterieure ne bloquent jamais un poste sain.
-            if (Anchors != null)
-            {
-                foreach (ILicenseAnchor anchor in Anchors)
-                {
-                    if (anchor == null || anchor is ContainerLicenseAnchor) continue;
-                    string raw = "";
-                    try { raw = anchor.Read(); } catch { raw = ""; }
-                    string startStr, lastStr;
-                    bool suspect;
-                    SplitAnchorPayload(raw, out startStr, out lastStr, out suspect);
-                    DateTime ds;
-                    if (TryParseIsoDate(startStr, out ds))
-                    {
-                        if (earliestStart == null || ds.Date < earliestStart.Value)
-                            earliestStart = ds.Date;
-                    }
-                    DateTime dl;
-                    if (TryParseIsoDate(lastStr, out dl) && !suspect)
-                    {
-                        if (plausibleLocalLastSeen == null || dl.Date > plausibleLocalLastSeen.Value)
-                            plausibleLocalLastSeen = dl.Date;
-                    }
-                }
-            }
-
-            // 2) Ancre partagee : ignoree si elle depasse de > MaxForwardJumpDays
-            // l'horloge locale ET les donnees fiables ET les ancres locales plausibles.
+            // 0) 1.1.0 : lecture brute de l'ancre partagee d'abord ; sa date sert de temoin
+            // de corroboration aux ancres locales (meme marquee |SUSPECT, la date brute reste lue).
             ILicenseAnchor sharedAnchor = null;
             if (Anchors != null)
             {
@@ -418,22 +398,68 @@ namespace Etabli
                 DateTime ds;
                 if (TryParseIsoDate(ss, out ds))
                 {
-                    if (earliestStart == null || ds.Date < earliestStart.Value) earliestStart = ds.Date;
+                    if (earliestStart == null || ds.Date < earliestStart.Value)
+                        earliestStart = ds.Date;
                 }
                 DateTime dl;
-                if (TryParseIsoDate(sl, out dl) && !ssusp)
+                if (TryParseIsoDate(sl, out dl))
+                    rawSharedLastSeen = dl.Date;
+            }
+
+            // 1) Ancres locales : toute ancre locale sans marque |SUSPECT est prise en
+            // compte pour le recul (M5). Les marques |SUSPECT heritees d'une version
+            // anterieure ne bloquent jamais un poste sain.
+            // 1.1.0 : une ancre locale situee dans le futur de l'horloge locale n'est
+            // plausible que si les donnees partagees la corroborent (poste remis a
+            // l'heure apres une avance : l'ancre future est ecartee, sans rallonge).
+            if (Anchors != null)
+            {
+                foreach (ILicenseAnchor anchor in Anchors)
                 {
-                    bool aheadClock = dl.Date > clockToday.AddDays(MaxForwardJumpDays);
-                    bool aheadData = maxDataIndex == null || dl.Date > maxDataIndex.Value.AddDays(MaxForwardJumpDays);
-                    bool aheadLocal = plausibleLocalLastSeen == null || dl.Date > plausibleLocalLastSeen.Value.AddDays(MaxForwardJumpDays);
-                    if (aheadClock && aheadData && aheadLocal)
+                    if (anchor == null || anchor is ContainerLicenseAnchor) continue;
+                    string raw = "";
+                    try { raw = anchor.Read(); } catch { raw = ""; }
+                    string startStr, lastStr;
+                    bool suspect;
+                    SplitAnchorPayload(raw, out startStr, out lastStr, out suspect);
+                    DateTime dse;
+                    if (TryParseIsoDate(startStr, out dse))
                     {
-                        sharedOutOfBounds = true;
+                        if (earliestStart == null || dse.Date < earliestStart.Value)
+                            earliestStart = dse.Date;
                     }
-                    else
+                    DateTime dle;
+                    if (TryParseIsoDate(lastStr, out dle) && !suspect)
                     {
-                        sharedLastSeen = dl.Date;
+                        bool futureUncorroborated = dle.Date > clockToday.AddDays(MaxForwardJumpDays)
+                            && (rawSharedLastSeen == null || dle.Date > rawSharedLastSeen.Value.AddDays(MaxForwardJumpDays));
+                        if (!futureUncorroborated)
+                        {
+                            if (plausibleLocalLastSeen == null || dle.Date > plausibleLocalLastSeen.Value)
+                                plausibleLocalLastSeen = dle.Date;
+                        }
                     }
+                }
+            }
+
+            // 2) Ancre partagee : hors bornes si elle depasse de > MaxForwardJumpDays
+            // l'horloge locale ET les donnees fiables ET les ancres locales plausibles.
+            // 1.1.0 : sinon, une ancre partagee situee dans le futur de l'horloge locale
+            // est ecartee du consensus (alerte seulement) : elle ne doit ni bloquer ce
+            // poste, ni rallonger son essai, ni propager une date d'un poste en avance.
+            if (rawSharedLastSeen.HasValue)
+            {
+                DateTime dl = rawSharedLastSeen.Value;
+                bool aheadClock = dl > clockToday.AddDays(MaxForwardJumpDays);
+                bool aheadData = maxDataIndex == null || dl > maxDataIndex.Value.AddDays(MaxForwardJumpDays);
+                bool aheadLocal = plausibleLocalLastSeen == null || dl > plausibleLocalLastSeen.Value.AddDays(MaxForwardJumpDays);
+                if (aheadClock && aheadData && aheadLocal)
+                {
+                    sharedOutOfBounds = true;
+                }
+                else if (!aheadClock)
+                {
+                    sharedLastSeen = dl;
                 }
             }
         }
@@ -488,12 +514,18 @@ namespace Etabli
             {
                 if (ClockAhead) return;
                 DateTime clockToday = Clock.Now().Date;
-                DateTime? earliestStart, localSeen, sharedSeen, maxDataIndex, otherStationMaxIndex;
+                DateTime? earliestStart, localSeen, sharedSeen, maxDataIndex, otherStationMaxIndex, rawSharedSeen;
                 bool sharedOut;
-                ReadAnchorsConsensus(clockToday, out earliestStart, out localSeen, out sharedSeen, out maxDataIndex, out otherStationMaxIndex, out sharedOut);
+                ReadAnchorsConsensus(clockToday, out earliestStart, out localSeen, out sharedSeen, out maxDataIndex, out otherStationMaxIndex, out sharedOut, out rawSharedSeen);
                 DateTime dummyExpiry;
                 bool hasValidLicense = ReadVerifiedLicense(null, out dummyExpiry) != null;
-                if (!hasValidLicense && otherStationMaxIndex.HasValue && clockToday > otherStationMaxIndex.Value.AddDays(MaxForwardJumpDays))
+                // 1.1.0 (§3.1) : avance qualifiee uniquement pour un poste sans historique
+                // local plausible, et au-dela de la tolerance inter-postes.
+                bool interStationAhead = !hasValidLicense
+                    && otherStationMaxIndex.HasValue
+                    && !localSeen.HasValue
+                    && clockToday > otherStationMaxIndex.Value.AddDays(InterStationAheadDays);
+                if (interStationAhead)
                 {
                     WriteLocalAnchors(earliestStart, clockToday, true);
                     return;
@@ -521,9 +553,9 @@ namespace Etabli
             Current = null;
 
             DateTime clockToday = Clock.Now().Date;
-            DateTime? earliestStart, plausibleLocalSeen, sharedSeen, maxDataIndex, otherStationMaxIndex;
+            DateTime? earliestStart, plausibleLocalSeen, sharedSeen, maxDataIndex, otherStationMaxIndex, rawSharedSeen;
             bool sharedOutOfBounds;
-            ReadAnchorsConsensus(clockToday, out earliestStart, out plausibleLocalSeen, out sharedSeen, out maxDataIndex, out otherStationMaxIndex, out sharedOutOfBounds);
+            ReadAnchorsConsensus(clockToday, out earliestStart, out plausibleLocalSeen, out sharedSeen, out maxDataIndex, out otherStationMaxIndex, out sharedOutOfBounds, out rawSharedSeen);
 
             if (sharedOutOfBounds)
             {
@@ -576,8 +608,16 @@ namespace Etabli
                 DaysLeft = 0;
                 ReadOnly = true;
                 ClockInconsistent = true;
+                // 1.1.0 (§3.1 cas 5) : alerte claire pour le poste sain qui ouvre une base
+                // initialisee par un poste en avance : verifier les dates Windows des postes
+                // ou utiliser la phrase de recuperation (nettoyage immediat, meme session).
+                string m5Date = earliestStart.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+                string m5Msg = "La date de début d'essai enregistrée (" + m5Date +
+                    ") est située dans le futur. Vérifiez la date et l'heure de Windows de chaque poste, ou utilisez la phrase de récupération (Paramètres, gérant).";
+                Store.Alert(m5Msg);
                 return;
             }
+            Store.RemoveAlertsContaining("située dans le futur");
 
             // 1) Licence payee valide : prioritaire, jamais bloquee par ClockAhead (§3.1)
             DateTime expiry;
@@ -609,8 +649,16 @@ namespace Etabli
                 return;
             }
 
-            // 2) Non licencie / essai : ClockAhead uniquement si l'horloge contredit un AUTRE poste fiable (> MaxForwardJumpDays)
-            if (otherStationMaxIndex.HasValue && clockToday > otherStationMaxIndex.Value.AddDays(MaxForwardJumpDays))
+            // 2) Non licencie / essai : ClockAhead uniquement si preuve d'un decalage
+            // inter-postes reel (§3.1, 1.1.0) : ce poste n'a AUCUN historique local
+            // plausible (jamais passe ou ancres marquees suspectes) ET son horloge
+            // depasse de plus d'InterStationAheadDays la derniere ecriture fiable
+            // d'un autre poste. Un poste avec historique local n'est jamais bloque
+            // par une date passee : une date passee ne prouve aucune avance.
+            bool interStationAhead = otherStationMaxIndex.HasValue
+                && !plausibleLocalSeen.HasValue
+                && clockToday > otherStationMaxIndex.Value.AddDays(InterStationAheadDays);
+            if (interStationAhead)
             {
                 Mode = "readonly";
                 DaysLeft = 0;
@@ -696,9 +744,13 @@ namespace Etabli
                     }
                 }
             }
-            if (earliestStart.HasValue && clockToday < earliestStart.Value)
-                throw new Exception("L'horloge actuelle (" + clockToday.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) +
-                    ") est antérieure au début d'essai enregistré (" + earliestStart.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) + ").");
+            // 1.1.0 (§3.1 cas 5) : une date de debut d'essai situee dans le futur (base
+            // initialisee par un poste en avance) est NETTOYEE au lieu d'etre refusee :
+            // on conserve le debut le plus ancien seulement s'il reste plausible pour
+            // l'horloge actuelle, sinon la date du jour (aucune rallonge legitime).
+            DateTime keptStart = earliestStart.HasValue ? earliestStart.Value : clockToday;
+            if (keptStart > clockToday.AddDays(MaxForwardJumpDays))
+                keptStart = clockToday;
 
             if (!NasLock.IsWriter)
             {
@@ -727,7 +779,6 @@ namespace Etabli
             Store.WritesBlocked = false;
             Store.WritesBlockedReason = "";
 
-            DateTime keptStart = earliestStart.HasValue ? earliestStart.Value : clockToday;
             string sIso = keptStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string todayIso = clockToday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             string payload = "TRIAL|" + sIso + "|" + todayIso;
@@ -751,7 +802,7 @@ namespace Etabli
                 Store.Data.Settings.StationClocks = cleaned;
             }
             Store.Audit("license.reset", "settings", "trial",
-                "Réinitialisation du suivi de dates par " + Store.CurrentUser.DisplayName + " (horloge " + todayIso + ", début conservé " + sIso + ").");
+                "Réinitialisation du suivi de dates par " + Store.CurrentUser.DisplayName + " (horloge " + todayIso + ", début retenu " + sIso + ").");
             using (Store.SystemWrite("license.reset"))
             {
                 Store.Save();
@@ -789,11 +840,12 @@ namespace Etabli
     // les fichiers de licence sont émis et signés par l'éditeur (hors de l'application et hors de ce dépôt).
     public static class LicenseCrypto
     {
-        // Cle publique de verification des licences. VIDE dans la version
-        // livree : l'editeur la renseigne avant mise en vente. Tant qu'elle
-        // est vide, aucune licence n'est acceptee et le message ci-dessous
-        // s'affiche ; l'essai de 14 jours fonctionne normalement.
-        public const string PublicKeyXml = "";
+        // Cle publique de verification des licences, fournie au build par
+        // l'editeur (ET_LICENSE_PUBKEY_FILE -> src/Generated/PublisherKey.g.cs,
+        // ignore par git). VIDE dans le depot public : tant qu'elle est vide,
+        // aucune licence n'est acceptee (message dedie) et l'essai de 14 jours
+        // fonctionne normalement.
+        public static readonly string PublicKeyXml = PublisherKey.LicensePublicKeyXml;
 
         public const string NoKeyMessage = "Clé de vérification non configurée dans cette version.";
 

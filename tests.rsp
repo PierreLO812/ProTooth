@@ -14,6 +14,7 @@
 /main:Etabli.Tests.Tests
 /out:dist\Etabli.Tests.exe
 src\AppIcon.cs
+src\AboutUi.cs
 src\AppInfo.cs
 src\AssemblyInfo.cs
 src\AtelierForm.cs
@@ -80,3 +81,10 @@ tests\Tests_102_Ui.cs
 tests\Tests_103_Fixes.cs
 tests\Tests_104_Fixes.cs
 
+src\Generated\PublisherKey.g.cs
+tests\Tests_111_Installer.cs
+tests\Tests_112_License.cs
+tests\Tests_110_Clock.cs
+tests\fixtures\GenFixture.cs
+tests\Tests_113_Data.cs
+src\Fec.cs

@@ -15,3 +15,4 @@ api-index.txt
 tests-output.txt
 tests-final.txt
 tools/smoke-last.txt
+src/Generated/

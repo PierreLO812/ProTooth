@@ -14,6 +14,7 @@
 /r:System.Web.Extensions.dll
 /r:System.Xml.dll
 src\AppIcon.cs
+src\AboutUi.cs
 src\AppInfo.cs
 src\AssemblyInfo.cs
 src\AtelierForm.cs
@@ -79,3 +80,11 @@ tests\Tests_102_Fixes.cs
 tests\Tests_102_Ui.cs
 tests\Tests_103_Fixes.cs
 /main:Etabli.Tests.Tests
+src\Generated\PublisherKey.g.cs
+tests\Tests_104_Fixes.cs
+tests\Tests_111_Installer.cs
+tests\Tests_112_License.cs
+tests\Tests_110_Clock.cs
+tests\fixtures\GenFixture.cs
+tests\Tests_113_Data.cs
+src\Fec.cs

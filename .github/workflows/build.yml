@@ -14,7 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    # 1.1.0 : 45 min — construction + test de l'installeur en CI (choco, install/desinstall)
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,6 +23,145 @@ jobs:
       - name: Build (0 erreur, 0 avertissement requis)
         shell: cmd
         run: build.cmd
+
+      - name: Installeur Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') |
+            Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            Write-Output "ISCC.exe absent : installation d'Inno Setup 6 via Chocolatey"
+            choco install innosetup -y
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup a echoue (code $LASTEXITCODE)" }
+            $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe', 'C:\Program Files\Inno Setup 6\ISCC.exe') |
+              Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if (-not $iscc) { throw "ISCC.exe introuvable apres installation d'Inno Setup 6" }
+          }
+          Write-Output "ISCC utilise : $iscc"
+          $ver = [regex]::Match((Get-Content -LiteralPath src\AppInfo.cs -Raw), 'string\s+Version\s*=\s*"([^"]*)"').Groups[1].Value
+          if (-not $ver) { throw "Version introuvable dans src\AppInfo.cs" }
+          Write-Output "Version extraite de src\AppInfo.cs : $ver"
+          & $iscc "/DAppVersion=$ver" "/O$PWD\dist" installer\Etabli.iss
+          if ($LASTEXITCODE -ne 0) { throw "Compilation de installer\Etabli.iss echouee (code $LASTEXITCODE)" }
+          $setup = "dist\Etabli-Setup-$ver.exe"
+          if (-not (Test-Path $setup)) {
+            $alt = "installer\Output\Etabli-Setup-$ver.exe"
+            if (Test-Path $alt) { Copy-Item -LiteralPath $alt -Destination dist\ }
+          }
+          if (-not (Test-Path $setup)) { throw "Installeur attendu introuvable : $setup" }
+          Write-Output "Installeur genere : $setup"
+
+      - name: Signature Authenticode de l'installeur (facultative)
+        shell: pwsh
+        env:
+          ET_SIGN_CERT: ${{ secrets.ET_SIGN_CERT }}
+          ET_SIGN_PASSWORD: ${{ secrets.ET_SIGN_PASSWORD }}
+        run: |
+          if (-not $env:ET_SIGN_CERT) {
+            Write-Output "Signature ignoree : secret ET_SIGN_CERT non defini."
+            exit 0
+          }
+          $st = (Get-Command signtool -ErrorAction SilentlyContinue).Source
+          if (-not $st) {
+            $st = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits' -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1).FullName
+          }
+          if (-not $st) { throw "signtool introuvable alors que ET_SIGN_CERT est defini" }
+          $ver = [regex]::Match((Get-Content -LiteralPath src\AppInfo.cs -Raw), 'string\s+Version\s*=\s*"([^"]*)"').Groups[1].Value
+          $setup = "dist\Etabli-Setup-$ver.exe"
+          & $st sign /f $env:ET_SIGN_CERT /p $env:ET_SIGN_PASSWORD /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com $setup
+          if ($LASTEXITCODE -ne 0) { throw "Signature de l'installeur echouee (code $LASTEXITCODE)" }
+          Write-Output "Installeur signe : $setup"
+
+      - name: CI - installation, lancement et desinstallation silencieux de l'installeur
+        shell: pwsh
+        run: |
+          $ver = [regex]::Match((Get-Content -LiteralPath src\AppInfo.cs -Raw), 'string\s+Version\s*=\s*"([^"]*)"').Groups[1].Value
+          if (-not $ver) { throw "Version introuvable dans src\AppInfo.cs" }
+          $setup = (Resolve-Path ("dist\Etabli-Setup-" + $ver + ".exe")).Path
+          Write-Output "Installeur teste : $setup"
+
+          # Donnees fictives creees AVANT l'installation : elles doivent survivre a la desinstallation.
+          $fakeData = Join-Path ([System.IO.Path]::GetTempPath()) ("etabli-ci-donnees-" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8))
+          New-Item -ItemType Directory -Force -Path $fakeData | Out-Null
+          Set-Content -Path (Join-Path $fakeData "donnees-fictives.txt") -Value "donnees fictives CI - aucune donnee reelle" -Encoding ascii
+          $appData = Join-Path $env:APPDATA "Etabli"
+          New-Item -ItemType Directory -Force -Path $appData | Out-Null
+          Set-Content -Path (Join-Path $appData "boot.cfg") -Value ("datafolder=" + $fakeData) -Encoding ascii
+
+          $installDir = Join-Path ([System.IO.Path]::GetTempPath()) ("etabli-ci-install-" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8))
+          $exe = Join-Path $installDir "Etabli.exe"
+
+          # Installation silencieuse par utilisateur dans un dossier temporaire
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/CURRENTUSER", "/DIR=`"$installDir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installation silencieuse echouee (code $($p.ExitCode))" }
+          if (-not (Test-Path $exe)) { throw "Etabli.exe non installe dans $installDir" }
+          Write-Output "Installation silencieuse OK : $exe"
+
+          # Lancement de l'exe installe jusqu'a apparition de la fenetre (UIA, timeout 20 s)
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          $AE = [System.Windows.Automation.AutomationElement]
+          $TS = [System.Windows.Automation.TreeScope]
+          $Cond = [System.Windows.Automation.PropertyCondition]
+          $proc = Start-Process -FilePath $exe -WindowStyle Minimized -PassThru
+          $pidCond = New-Object $Cond($AE::ProcessIdProperty, $proc.Id)
+          $deadline = (Get-Date).AddSeconds(20)
+          $found = $false
+          while ((Get-Date) -lt $deadline) {
+            $wins = $AE::RootElement.FindAll($TS::Children, $pidCond)
+            if ($wins.Count -gt 0) { $found = $true; break }
+            Start-Sleep -Milliseconds 25
+          }
+          if (-not $found) {
+            if (-not $proc.HasExited) { try { $proc.Kill() } catch {} }
+            throw "Fenetre de l'application installee non detectee en 20 s"
+          }
+          Write-Output "Fenetre de l'application installee detectee (lancement OK)"
+          if (-not $proc.HasExited) { try { $proc.Kill() } catch {}; $null = $proc.WaitForExit(3000) }
+
+          # Desinstallation silencieuse
+          $unins = Join-Path $installDir "unins000.exe"
+          if (-not (Test-Path $unins)) { throw "unins000.exe introuvable dans $installDir" }
+          $u = Start-Process -FilePath $unins -ArgumentList "/VERYSILENT", "/CURRENTUSER" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Desinstallation silencieuse echouee (code $($u.ExitCode))" }
+          if (Test-Path $exe) { throw "Etabli.exe toujours present apres la desinstallation : $exe" }
+          Write-Output "Desinstallation silencieuse OK : exe supprime"
+
+          # Les donnees et boot.cfg survivent a la desinstallation
+          if (-not (Test-Path (Join-Path $fakeData "donnees-fictives.txt"))) { throw "Dossier de donnees altere par la desinstallation : $fakeData" }
+          $boot = Get-Content -LiteralPath (Join-Path $appData "boot.cfg") -Raw
+          if ($boot -notmatch [regex]::Escape($fakeData)) { throw "boot.cfg altere par la desinstallation" }
+          Write-Output "Donnees conservees apres desinstallation : $fakeData et boot.cfg intacts"
+
+          "ETABLI_CI_INSTALLDIR=$installDir" | Add-Content -Path $env:GITHUB_ENV
+          "ETABLI_CI_FAKEDATA=$fakeData" | Add-Content -Path $env:GITHUB_ENV
+
+      - name: CI - mise a niveau (reinstallation sur le meme dossier)
+        shell: pwsh
+        run: |
+          $ver = [regex]::Match((Get-Content -LiteralPath src\AppInfo.cs -Raw), 'string\s+Version\s*=\s*"([^"]*)"').Groups[1].Value
+          $setup = (Resolve-Path ("dist\Etabli-Setup-" + $ver + ".exe")).Path
+          $installDir = $env:ETABLI_CI_INSTALLDIR
+          $fakeData = $env:ETABLI_CI_FAKEDATA
+          if (-not $installDir -or -not $fakeData) { throw "Contexte de l'etape precedente manquant (dossier d'installation ou de donnees)" }
+
+          # Relance du setup une seconde fois sur le meme DIR (mise a niveau sur place, meme AppId)
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/CURRENTUSER", "/DIR=`"$installDir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Reinstallation echouee (code $($p.ExitCode))" }
+          $exe = Join-Path $installDir "Etabli.exe"
+          if (-not (Test-Path $exe)) { throw "Etabli.exe absent apres la reinstallation : $exe" }
+          if (-not (Test-Path (Join-Path $fakeData "donnees-fictives.txt"))) { throw "Dossier de donnees altere par la reinstallation : $fakeData" }
+          $boot = Get-Content -LiteralPath (Join-Path $env:APPDATA "Etabli\boot.cfg") -Raw
+          if ($boot -notmatch [regex]::Escape($fakeData)) { throw "boot.cfg altere par la reinstallation" }
+          Write-Output "Mise a niveau OK : exe reinstall, $fakeData et boot.cfg conserves"
+
+          # Nettoyage final : desinstallation silencieuse, l'exe doit disparaitre
+          $unins = Join-Path $installDir "unins000.exe"
+          $u = Start-Process -FilePath $unins -ArgumentList "/VERYSILENT", "/CURRENTUSER" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Desinstallation finale echouee (code $($u.ExitCode))" }
+          if (Test-Path $exe) { throw "Etabli.exe toujours present apres la desinstallation finale" }
+          Write-Output "Desinstallation finale OK : poste laisse propre"
 
       - name: Configuration et vérification 144 DPI (150 % réel)
         shell: pwsh
@@ -170,6 +310,7 @@ jobs:
           path: |
             dist/Etabli.exe
             dist/Etabli.Tests.exe
+            dist/Etabli-Setup-*.exe
             LICENSE
             tests-out/screens/*.png
             tests-out/screens/dark/*.png
@@ -208,8 +349,12 @@ jobs:
           $exeHash = (Get-FileHash -Path "dist\Etabli.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $tstHash = (Get-FileHash -Path "dist\Etabli.Tests.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $setupPath = "dist\Etabli-Setup-$ver.exe"
+          if (-not (Test-Path $setupPath)) { throw "Installeur attendu introuvable pour la release : $setupPath" }
+          $setupHash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $sumsPath = Join-Path $PWD "tests-out\SHA256SUMS.txt"
           @(
+            "$setupHash  Etabli-Setup-$ver.exe"
             "$exeHash  Etabli.exe"
             "$zipHash  $zipName"
             "$tstHash  Etabli.Tests.exe"
@@ -232,5 +377,5 @@ jobs:
           $notesPath = Join-Path $PWD "tests-out\release-notes.md"
           [System.IO.File]::WriteAllLines($notesPath, $notes.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
 
-          gh release create $tag "dist\Etabli.exe" $zipPath "dist\Etabli.Tests.exe" $sumsPath --title ("Établi " + $ver) --notes-file $notesPath
+          gh release create $tag $setupPath "dist\Etabli.exe" $zipPath "dist\Etabli.Tests.exe" $sumsPath --title ("Établi " + $ver) --notes-file $notesPath
           if ($LASTEXITCODE -ne 0) { throw "gh release create a echoue (code $LASTEXITCODE)" }

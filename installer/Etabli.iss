@@ -2,10 +2,19 @@
 ; Installation par utilisateur SANS droits administrateur par défaut.
 ; La désinstallation ne supprime JAMAIS les données (%APPDATA%\Etabli
 ; et le dossier de données choisi à l'assistant).
+; Version à source unique : src/AppInfo.cs (AppInfo.Version). La CI
+; compile avec /DAppVersion=<version> ; la valeur par défaut ci-dessous
+; n'est qu'un filet de sécurité pour une compilation locale directe.
+; 1.1.0 : mise à niveau sur place depuis la 1.0.4 (même AppId) —
+; données, dossier choisi, associations et raccourcis conservés.
+
+#ifndef AppVersion
+#define AppVersion "1.1.0"
+#endif
 
 #define MyAppName "Établi"
-#define AppVersion "1.0.4"
-#define AppPublisher "PEOSS"
+#define AppPublisher "AMELO 1927"
+#define AppContact "contact@amelo1927.com"
 #define AppExeName "Etabli.exe"
 
 [Setup]
@@ -14,6 +23,7 @@ AppName={#MyAppName}
 AppVersion={#AppVersion}
 AppVerName={#MyAppName} {#AppVersion}
 AppPublisher={#AppPublisher}
+AppContact={#AppContact}
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 ; installation par utilisateur : aucun droit administrateur requis
@@ -21,13 +31,20 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 DisableProgramGroupPage=yes
 OutputDir=Output
-OutputBaseFilename=Etabli-Setup-1.0.4
+OutputBaseFilename=Etabli-Setup-{#AppVersion}
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\LICENSE
+SetupIconFile=..\Etabli.ico
 UninstallDisplayName={#MyAppName}
+UninstallDisplayIcon={app}\{#AppExeName}
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany={#AppPublisher}
+VersionInfoDescription=Programme d'installation d'Établi — gestion de laboratoire de prothèse dentaire
+; fermeture propre d'Établi s'il est ouvert (installation, mise à niveau, désinstallation)
+CloseApplications=yes
 ; le manifeste de l'exe gere l'elevation : aucun changement ici
 ChangesAssociations=yes
 
@@ -71,7 +88,18 @@ Filename: "{app}\{#AppExeName}"; Description: "Lancer {#MyAppName}"; Flags: nowa
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    MsgBox('L''assistant de premier lancement vous demandera le dossier des données chiffrées.' + #13#10 +
-      'Sauvegardez la phrase de récupération affichée : sans elle et sans ce poste, les données sont indéchiffrables.',
-      mbInformation, MB_OK);
+    if not WizardSilent() then
+      MsgBox('L''assistant de premier lancement vous demandera le dossier des données chiffrées.' + #13#10 +
+        'Sauvegardez la phrase de récupération affichée : sans elle et sans ce poste, les données sont indéchiffrables.',
+        mbInformation, MB_OK);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    if not UninstallSilent() then
+      MsgBox('Établi a été désinstallé.' + #13#10 + #13#10 +
+        'Vos données chiffrées sont conservées : %APPDATA%\Etabli et le dossier de données choisi ne sont pas supprimés.' + #13#10 +
+        'Supprimez-les vous-même, après vérification de vos obligations de conservation, si vous souhaitez tout effacer.',
+        mbInformation, MB_OK);
 end;

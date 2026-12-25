@@ -1,6 +1,6 @@
 # Établi et le règlement (UE) 2017/745 (MDR) — note d'aide à la conformité
 
-> **Note d'information, pas un conseil juridique.** Établi est un outil d'**aide à la conformité** : il produit des documents, conserve des traces et bloque certaines actions. Il ne rend pas votre laboratoire conforme à votre place, et il n'est pas lui-même un dispositif médical. Les points ci-dessous sont à **vérifier avec un conseil juridique ou votre fédération professionnelle (UNPPD)**, et avec le texte officiel du règlement.
+> **Note d'information, pas un conseil juridique.** Établi est un outil d'**aide à la conformité** : il produit des documents, conserve des traces et bloque certaines actions. Il ne rend pas votre laboratoire conforme à votre place, et il n'est pas lui-même un dispositif médical. Dans la déclaration de conformité, le **fabricant est votre laboratoire** — jamais l'éditeur du logiciel. Les points ci-dessous sont à **vérifier avec un conseil juridique ou votre fédération professionnelle (UNPPD)**, et avec le texte officiel du règlement.
 
 ## 1. Votre statut de fabricant
 
@@ -17,7 +17,19 @@ Les prothèses dentaires fabriquées sur prescription individuelle sont en gén�
 
 Pour chaque dispositif sur mesure, l'Annexe XIII du règlement prévoit l'établissement d'une **déclaration de conformité** dont le contenu est fixé par la section 1 de cette annexe : nom et adresse du fabricant, données d'identification du dispositif, patient destinataire, praticien prescripteur, conformité aux exigences générales de sécurité et de performance de l'Annexe I (avec mention des exigences non satisfaites en totalité et de leurs motifs), le cas échéant exigences couvertes par un organisme notifié.
 
-**Ce que fait le logiciel** : depuis la fiche du travail (onglet « Dossier MDR ») ou la page Matériaux, il construit un instantané figé à partir du travail, de ses lignes, des lots utilisés et des sous-traitants, pré-remplit les **caractéristiques spécifiques** à partir des lignes du travail (champ **obligatoire** à la signature), enregistre et affiche la **date de la déclaration** sur le document, propose un texte de déclaration par défaut **paramétrable** (*Paramètres › Laboratoire*), refuse la génération si un matériau déclaré « traçable » n'a pas de lot, exige la **signature par ré-authentification** du responsable MDR ou du gérant, numérote chaque déclaration (`DC-AAAA-NNNNN-v1`), conserve chaque version (une correction crée une version `-v2` avec motif, l'ancienne reste consultable et marquée « remplacée »), génère le PDF (avec découpe des textes longs et pagination automatique sur plusieurs pages si nécessaire) et en enregistre l'empreinte SHA-256. La livraison d'un travail sur mesure sans déclaration signée est bloquée (forçage possible au gérant, avec motif audité).
+**Ce que fait le logiciel** : depuis la fiche du travail (onglet « Dossier MDR ») ou la page Matériaux, il construit un instantané figé à partir du travail, de ses lignes, des lots utilisés et des sous-traitants, pré-remplit les **caractéristiques spécifiques** à partir des lignes du travail (champ **obligatoire** à la signature), enregistre et affiche la **date de la déclaration** sur le document, propose un texte de déclaration par défaut **paramétrable** (*Paramètres › Laboratoire*), exige la **signature par ré-authentification** du responsable MDR ou du gérant, numérote chaque déclaration (`DC-AAAA-NNNNN-v1`), conserve chaque version (une correction crée une version `-v2` avec motif, l'ancienne reste consultable et marquée « remplacée »), génère le PDF (avec découpe des textes longs et pagination automatique sur plusieurs pages si nécessaire) et en enregistre l'empreinte SHA-256. La livraison d'un travail sur mesure sans déclaration signée est bloquée (forçage possible au gérant, avec motif audité).
+
+**Champs obligatoires** : la signature est refusée si un champ obligatoire manque, et le message **liste exactement les champs manquants** (depuis la version 1.1.0). Sont obligatoires :
+
+- le **fabricant** : raison sociale et **adresse complète de votre laboratoire** — jamais l'éditeur du logiciel —, ainsi que le numéro d'enregistrement ANSM s'il est renseigné ;
+- le **patient destinataire** : identifié par son **code pseudonymisé** ou par son nom, selon votre réglage de confidentialité ;
+- le **praticien prescripteur** (et son RPPS) ;
+- la **description du dispositif** : numéro du travail, désignation, dents, quantités et caractéristiques prescrites ;
+- les **matériaux** : pour chacun, fabricant, référence, **numéro de lot** et **marquage CE** (la génération est refusée si un matériau déclaré « traçable » n'a pas de lot) ;
+- la **date** de la déclaration ;
+- la **signature** du responsable.
+
+**Fiche de traçabilité** : le logiciel produit aussi la **fiche de traçabilité patient** en PDF, à remettre avec le dispositif : cabinet, code patient, désignation, dents, matériaux **avec leurs lots**, site de fabrication, date, numéro de la déclaration et mention de conservation.
 
 **Ce que le logiciel ne fait pas** : il ne valide pas juridiquement le texte ni la conformité réelle du dispositif. L'avertissement affiché à la signature — « Texte fourni à titre d'aide ; il appartient au fabricant de le valider (voir docs/mdr.md) » — doit être pris au sérieux : faites relire votre texte et votre pratique par un conseil.
 
@@ -51,7 +63,7 @@ Dans Établi, le régime de TVA est un paramètre **par produit** (Exonéré 261
 
 Établi produit des factures avec les mentions d'usage (identité des parties, numérotation séquentielle, dates, TVA par ligne et par taux, échéance, pénalités de retard, indemnité forfaitaire de recouvrement — textes paramétrables), des avoirs en négatif, un journal des ventes CSV, un export **FEC** et une archive ZIP mensuelle des PDF. Le FEC est généré à partir des factures et avoirs du logiciel : **à contrôler avec votre comptable**.
 
-La **facturation électronique obligatoire** s'approche : selon le calendrier légal en vigueur, la **réception** de factures électroniques est exigée des entreprises depuis le **1er septembre 2026**, et l'**émission** le sera à partir du **1er septembre 2027** pour les PME. La version 1.0.4 **ne produit pas** de facture au format Factur-X ni ne dépose de fichier sur une plateforme agréée : ces fonctions sont prévues pour une version 1.x, et le calendrier précis (profils, formats, plateformes) est **à vérifier avec votre comptable ou l'UNPPD selon votre situation**.
+La **facturation électronique obligatoire** s'approche : selon le calendrier légal en vigueur, la **réception** de factures électroniques est exigée des entreprises depuis le **1er septembre 2026**, et l'**émission** le sera à partir du **1er septembre 2027** pour les PME. La version 1.1.0 **ne produit pas** de facture au format Factur-X ni ne dépose de fichier sur une plateforme agréée : ces fonctions sont prévues pour une version 1.x, et le calendrier précis (profils, formats, plateformes) est **à vérifier avec votre comptable ou l'UNPPD selon votre situation**.
 
 ## 8. Ce qu'Établi ne fait pas
 

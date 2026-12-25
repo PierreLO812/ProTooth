@@ -146,9 +146,17 @@ namespace Etabli.Tests
             Clock.Now = delegate { return j31.AddHours(9); };
             LicenseState.Evaluate();
             Check(LicenseState.ReadOnly, "T82 J+31 => lecture seule temporaire");
+            // 1.1.0 : §3.1 — un poste avec historique local n'est plus bloqué pour un
+            // saut de date sans écriture postérieure d'un autre poste : une date
+            // passée ne prouve aucune avance. Le saut à J+31 consomme l'essai
+            // (expiration normale en lecture seule) et l'ancre partagée n'est pas
+            // avancée ; la récupération automatique au retour de l'horloge reste
+            // le cœur du test (essai non prolongé, inscriptible).
             string st = LicenseState.StatusText();
-            Check(st.IndexOf("horloge", StringComparison.OrdinalIgnoreCase) >= 0 && st.Contains(j31.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)),
-                "T82 message horloge en avance explicite : " + st);
+            Check(st.IndexOf("horloge", StringComparison.OrdinalIgnoreCase) < 0,
+                "T82 1.1.0 : absence traitée comme absence, pas comme avance (" + st + ")");
+            Check(Store.Data.Settings.TrialLastSeenUtc != j31.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                "T82 ancre partagée non empoisonnée par J+31 (" + Store.Data.Settings.TrialLastSeenUtc + ")");
 
             // Retour de l'horloge a J+5 => redevient inscriptible automatiquement, essai non prolonge
             Clock.Now = delegate { return j0.AddDays(5).AddHours(9); };

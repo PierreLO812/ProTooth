@@ -124,6 +124,34 @@ namespace Etabli
 
             NavTo("today");
             UpdateStatus();
+
+            // 1.1.0 : §3.3 — dialogue unique courtoisie / lecture seule (une fois par session).
+            Shown += delegate { LicenseNotice.ShowOnce(this); };
+        }
+
+        // 1.1.0 : §3.3 — ouvre Paramètres > Licence (depuis le dialogue de licence
+        // et le lien « Entrer ma licence »). Branchement uniquement.
+        public void OpenLicenseTab()
+        {
+            NavTo("settings");
+            UserControl page;
+            if (!_pages.TryGetValue("settings", out page) || page == null) return;
+            TabControl tabs = null;
+            foreach (Control c in page.Controls)
+            {
+                TabControl t = c as TabControl;
+                if (t != null) { tabs = t; break; }
+            }
+            if (tabs == null) return;
+            for (int i = 0; i < tabs.TabPages.Count; i++)
+            {
+                if (tabs.TabPages[i].Text != null &&
+                    tabs.TabPages[i].Text.IndexOf("Licence", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    tabs.SelectedIndex = i;
+                    return;
+                }
+            }
         }
 
         // ---------------- construction ----------------

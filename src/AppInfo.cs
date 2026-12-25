@@ -11,8 +11,8 @@ namespace Etabli
         public const string ProductName = "Établi";          // affichage
         public const string ExeName = "Etabli";              // fichiers exe
         public const string DataFolderName = "Etabli";       // %APPDATA%\Etabli
-        public const string Version = "1.0.4";
-        public const string ReleaseDate = "2026-02-01";  // plancher de publication pour détection horloge en retard
+        public const string Version = "1.1.0";
+        public const string ReleaseDate = "2026-12-25";  // plancher de publication pour détection horloge en retard // 1.1.0
 
         public const string ContainerFile = "data.etdb";
         public const string KeyFile = "key.etk";
@@ -25,10 +25,11 @@ namespace Etabli
 
         // Tarif affiche dans l'ecran Licence (lien d'achat parametrable,
         // vide => bouton masque, jamais de lien invente).
-        public const string PriceText = "29,90 € par mois et par site";
-        public const string BuyUrl = "";                      // renseigne par l'editeur
+        public const string PriceText = "29,90 € HT par mois et par site, essai de 14 jours sans carte bancaire";
+        public const string BuyUrl = "";                      // renseigne par l'editeur au build (ET_BUY_URL)
         public const string UpdateManifestUrl = "";          // mise a jour facultative, desactivee
-        public const string SupportEmail = "";               // renseigne par l'editeur
+        public const string PublisherName = "AMELO 1927";
+        public const string SupportEmail = "contact@amelo1927.com";
 
         // Dossier de donnees (local ou reseau) : %APPDATA%\Etabli par defaut.
         public static string DefaultRootDir()

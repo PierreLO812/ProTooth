@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
@@ -492,13 +493,19 @@ namespace Etabli
                 catch (Exception ex) { Ui.Error(this, ex.Message); }
                 RefreshData();
             };
-            _restoreBtn = FlatButton.SecondaryBtn("Restaurer la sélection…");
+            _restoreBtn = FlatButton.SecondaryBtn("Restaurer…");
             _restoreBtn.Name = "settings.backup.restore";
             _restoreBtn.Click += delegate { RestoreSelected(); };
+            // 1.1.0 : §3.4 — export d'une sauvegarde vers un dossier choisi (clé USB, disque externe).
+            FlatButton export = FlatButton.SecondaryBtn("Exporter une sauvegarde vers…");
+            export.Name = "settings.backup.export";
+            export.Click += delegate { ExportSelected(); };
             bar.Controls.Add(create);
             bar.Controls.Add(_restoreBtn);
+            bar.Controls.Add(export);
 
-            Label hint = Ui.Muted("Rotation 7 quotidiennes / 4 hebdo / 12 mensuelles. Les sauvegardes sont chiffrées (conteneur + fichiers + archives).");
+            Label hint = Ui.Muted("Rotation 7 quotidiennes / 4 hebdo / 12 mensuelles. Les sauvegardes sont chiffrées (conteneur + fichiers + archives). " +
+                "Toutes les sauvegardes restent locales : aucune n'est envoyée sur Internet.");
             hint.AutoSize = true;
             hint.Padding = new Padding(8, 4, 8, 6);
             Ui.Stack(tp, _backupsGrid, new Control[] { bar }, new Control[] { hint });
@@ -520,9 +527,13 @@ namespace Etabli
             if (!BackupEngine.CanRestore(out why)) { Ui.Error(this, why); return; }
             if (_backupsGrid.CurrentRow == null) { Ui.Error(this, "Sélectionnez une sauvegarde."); return; }
             BackupInfo b = _backupList[_backupsGrid.CurrentRow.Index];
+            // 1.1.0 : §3.4 — confirmation tapée obligatoire (refus si le texte est
+            // inexact) et instantané de sécurité créé automatiquement avant
+            // toute restauration (voir BackupEngine.Restore).
             if (!Ui.ConfirmTyped(this, "Restaurer la sauvegarde ?",
-                "La restauration remplace les données actuelles par la sauvegarde " + Path.GetFileName(b.Path) +
-                ". Un instantané préalable est créé automatiquement. Fermez les autres postes avant de continuer.", Path.GetFileName(b.Path))) return;
+                "La restauration remplace les données actuelles par la sauvegarde " + Path.GetFileName(b.Path) + ".\r\n" +
+                "Un instantané de l'état actuel est créé automatiquement avant l'opération.\r\n" +
+                "Fermez les autres postes avant de continuer.", "CONFIRMER")) return;
             try
             {
                 BackupEngine.Restore(b.Path);
@@ -535,7 +546,154 @@ namespace Etabli
             RefreshData();
         }
 
+        // 1.1.0 : §3.4 — copie horodatée d'une sauvegarde vers un dossier choisi
+        // (clé USB, disque externe). Tout reste local : aucun envoi sur Internet.
+        internal static string ExportBackupCopy(string sourcePath, string targetFolder)
+        {
+            if (string.IsNullOrEmpty(targetFolder))
+                throw new Exception("Choisissez un dossier d'export.");
+            if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath))
+                throw new Exception("Sauvegarde introuvable sur le disque.");
+            Directory.CreateDirectory(targetFolder);
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            string dest = Path.Combine(targetFolder, "etabli-sauvegarde-" + stamp + AppInfo.BackupExt);
+            int dup = 2;
+            while (File.Exists(dest))
+            {
+                dest = Path.Combine(targetFolder, "etabli-sauvegarde-" + stamp + "-" + dup + AppInfo.BackupExt);
+                dup++;
+            }
+            File.Copy(sourcePath, dest, false);
+            return dest;
+        }
+
+        private void ExportSelected()
+        {
+            if (_backupsGrid.CurrentRow == null) { Ui.Error(this, "Sélectionnez une sauvegarde à exporter."); return; }
+            BackupInfo b = _backupList[_backupsGrid.CurrentRow.Index];
+            using (FolderBrowserDialog d = new FolderBrowserDialog())
+            {
+                d.Description = "Dossier d'export de la sauvegarde (clé USB, disque externe)";
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    string dest = ExportBackupCopy(b.Path, d.SelectedPath);
+                    Ui.Notify(this, "Sauvegarde exportée : " + Path.GetFileName(dest) + ".");
+                }
+                catch (Exception ex)
+                {
+                    Ui.Error(this, ex.Message);
+                }
+            }
+        }
+
         // ---------------- licence ----------------
+
+        private TextBox _licBox;
+
+        // 1.1.0 : §3.3 — état exact affiché dans l'onglet Licence, calculé
+        // depuis l'état licence (essai, courtoisie, lecture seule, active).
+        internal static string LicenseStatusText()
+        {
+            if (LicenseState.ClockAhead || LicenseState.ClockInconsistent)
+                return LicenseState.StatusText();
+            switch (LicenseState.Mode)
+            {
+                case "licensed":
+                    if (LicenseState.Current != null)
+                    {
+                        DateTime expiry;
+                        if (LicenseState.TryParseIsoDate(LicenseState.Current.Expiry, out expiry))
+                        {
+                            string cabinet = LicenseState.Current.Cabinet == null ? "" : LicenseState.Current.Cabinet.Trim();
+                            return "Licence active jusqu'au " + expiry.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) +
+                                (cabinet.Length > 0 ? " - " + cabinet : "");
+                        }
+                    }
+                    return "Licence active";
+                case "trial":
+                    {
+                        int n = LicenseState.DaysLeft;
+                        return "Essai : " + n + (n > 1 ? " jours restants" : " jour restant");
+                    }
+                case "grace":
+                    {
+                        int n = LicenseState.DaysLeft;
+                        return "Période de courtoisie : " + n + (n > 1 ? " jours" : " jour");
+                    }
+                default:
+                    return "Lecture seule - vos données restent consultables et exportables";
+            }
+        }
+
+        // Traduit le motif technique du refus en message français clair,
+        // sans jargon (§3.3 : erreurs précises, aucune exception brute).
+        private static string FriendlyLicenseError()
+        {
+            string e = LicenseCrypto.LastError == null ? "" : LicenseCrypto.LastError;
+            if (e.Length == 0)
+                return "Fichier de licence refusé. Utilisez le fichier fourni par l'éditeur, sans le modifier.";
+            if (e.IndexOf("incomplet", StringComparison.Ordinal) >= 0)
+                return "Le fichier de licence est incomplet ou illisible : copiez ou importez le fichier fourni par l'éditeur, sans le modifier.";
+            if (e.IndexOf("illisible", StringComparison.Ordinal) >= 0 || e.IndexOf("En-tête", StringComparison.Ordinal) >= 0)
+                return "Ce fichier est illisible : ce n'est pas un fichier de licence Établi valide.";
+            if (e.IndexOf("Signature", StringComparison.Ordinal) >= 0)
+                return "Signature invalide : cette licence n'a pas été émise pour ce logiciel. Demandez un fichier neuf à l'éditeur.";
+            if (e == LicenseCrypto.NoKeyMessage)
+                return "Cette version ne peut pas vérifier les licences : contactez le support de l'éditeur.";
+            if (e.IndexOf("Clé de vérification", StringComparison.Ordinal) >= 0)
+                return "Cette version ne peut pas vérifier les licences : contactez le support de l'éditeur.";
+            return "Fichier de licence refusé. Utilisez le fichier fourni par l'éditeur, sans le modifier.";
+        }
+
+        // 1.1.0 : §3.3 — validation UNIQUE des deux voies d'activation
+        // (contenu collé ou fichier .etlic importé). Aucune duplication.
+        // verifyKeyXml : uniquement pour les tests automatisés (clé de test) ;
+        // null => clé de vérification du logiciel.
+        internal static string ActivateLicenseContent(string content, string verifyKeyXml)
+        {
+            string key = verifyKeyXml != null ? verifyKeyXml : LicenseCrypto.PublicKeyXml;
+            if (content == null) content = "";
+            content = content.Trim();
+            if (content.Length == 0)
+                throw new Exception("Collez ou importez d'abord le contenu du fichier de licence.");
+            LicenseInfo info = LicenseCrypto.ParseAndVerify(content, key);
+            if (info == null)
+                throw new Exception(FriendlyLicenseError());
+            DateTime expiry;
+            if (!LicenseState.TryParseIsoDate(info.Expiry, out expiry))
+                throw new Exception("La date de validité de cette licence est illisible. Demandez un nouveau fichier à l'éditeur.");
+            if (expiry.Date < Clock.Now().Date)
+                throw new Exception("Cette licence a expiré le " + expiry.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) +
+                    ". Contactez l'éditeur pour la renouveler.");
+            string lab = Store.Data.Settings.RaisonSociale == null ? "" : Store.Data.Settings.RaisonSociale.Trim();
+            string cabinet = info.Cabinet == null ? "" : info.Cabinet.Trim();
+            if (lab.Length > 0 && cabinet.Length > 0 && Store.Normalize(lab) != Store.Normalize(cabinet))
+                throw new Exception("Cette licence a été émise pour un autre cabinet (« " + cabinet +
+                    " »). Elle ne peut pas être activée pour ce laboratoire.");
+            File.WriteAllText(LicenseState.LicensePath, content, Encoding.UTF8);
+            LicenseState.Evaluate(key);
+            return cabinet;
+        }
+
+        // Active le contenu de la zone de collage : même validation que la voie
+        // d'import de fichier (les deux boutons passent par ActivateLicenseContent).
+        internal void PerformActivate(string verifyKeyXml)
+        {
+            try
+            {
+                string cabinet = ActivateLicenseContent(_licBox.Text, verifyKeyXml);
+                _licBox.Text = "";
+                Ui.Notify(this, "Licence activée" + (cabinet.Length > 0 ? " : " + cabinet : "") + ".");
+                RefreshData();
+                MainForm mf = FindForm() as MainForm;
+                if (mf != null) mf.UpdateStatus();
+            }
+            catch (Exception ex)
+            {
+                Ui.Error(this, ex.Message);
+            }
+        }
 
         private void BuildLicenseTab()
         {
@@ -549,65 +707,78 @@ namespace Etabli
             body.BackColor = Theme.Bg;
             tp.Controls.Add(body);
 
+            Label stateCap = Ui.Muted("État de la licence :");
+            stateCap.AutoSize = true;
+
             Label status = Ui.Caption("", true, 12f);
             status.AutoSize = true;
             status.Name = "licStatus";
 
-            Label price = Ui.Muted("Tarif : " + AppInfo.PriceText + ". Essai complet 14 jours sans carte bancaire. " +
-                "Après l'essai et la période de courtoisie, le logiciel passe en lecture seule : vos données et vos exports restent toujours accessibles.");
+            Label price = Ui.Muted("Tarif : " + AppInfo.PriceText + ". Après l'essai et la période de courtoisie, " +
+                "le logiciel passe en lecture seule : vos données et vos exports restent toujours accessibles.");
             price.AutoSize = true;
+            price.Name = "licPrice";
 
-            Label installLbl = Ui.Muted("Collez ici le contenu du fichier de licence fourni par l'éditeur :");
-            installLbl.AutoSize = true;
-            installLbl.Padding = new Padding(0, 8, 0, 2);
+            // Voie (a) : coller le contenu d'un fichier .etlic.
+            Label pasteLbl = Ui.Muted("Collez ici le contenu du fichier de licence (.etlic) reçu de l'éditeur, ou importez directement le fichier ci-dessous :");
+            pasteLbl.AutoSize = true;
+            pasteLbl.Padding = new Padding(0, 4, 0, 2);
+            _licBox = new TextBox();
+            _licBox.Name = "settings.license.input";
+            _licBox.Multiline = true;
+            _licBox.Height = 110;
+            _licBox.Font = Theme.MonoFont;
+            _licBox.BackColor = Theme.Panel;
+            _licBox.ForeColor = Theme.Text;
+            _licBox.BorderStyle = BorderStyle.FixedSingle;
 
-            TextBox lic = new TextBox();
-            lic.Name = "settings.license.input";
-            lic.Multiline = true;
-            lic.Height = 120;
-            lic.Font = Theme.MonoFont;
-            lic.BackColor = Theme.Panel;
-            lic.ForeColor = Theme.Text;
-            lic.BorderStyle = BorderStyle.FixedSingle;
-
-            FlowLayoutPanel bar = Ui.Toolbar();
-            bar.Padding = new Padding(0, 6, 0, 0);
-            FlatButton fromFile = FlatButton.SecondaryBtn("Ouvrir un fichier de licence…");
+            // Voie (b) : importer le fichier .etlic. Les deux voies sont
+            // côte à côte et aboutissent à la même validation
+            // (ActivateLicenseContent, aucune duplication de logique).
+            FlowLayoutPanel paths = Ui.Toolbar();
+            paths.Padding = new Padding(0, 6, 0, 0);
+            FlatButton activate = FlatButton.PrimaryBtn("Activer");
+            activate.Name = "settings.license.activate";
+            activate.Click += delegate { PerformActivate(null); };
+            FlatButton fromFile = FlatButton.SecondaryBtn("Importer un fichier .etlic…");
+            fromFile.Name = "settings.license.importfile";
             fromFile.Click += delegate
             {
                 using (OpenFileDialog d = new OpenFileDialog())
                 {
-                    d.Filter = "Licence (*.etlic;*.txt)|*.etlic;*.txt|Tous les fichiers (*.*)|*.*";
+                    d.Filter = "Licence Établi (*.etlic;*.txt)|*.etlic;*.txt|Tous les fichiers (*.*)|*.*";
                     if (d.ShowDialog(this) != DialogResult.OK) return;
-                    try { lic.Text = File.ReadAllText(d.FileName); }
-                    catch (Exception ex) { Ui.Error(this, ex.Message); }
+                    try
+                    {
+                        _licBox.Text = File.ReadAllText(d.FileName, Encoding.UTF8);
+                    }
+                    catch (Exception)
+                    {
+                        Ui.Error(this, "Le fichier de licence est illisible : vérifiez que vous avez bien reçu le fichier .etlic de l'éditeur.");
+                        return;
+                    }
+                    PerformActivate(null);
                 }
             };
-            FlatButton install = FlatButton.PrimaryBtn("Installer la licence");
-            install.Click += delegate
-            {
-                try
-                {
-                    string cabinet = LicenseState.Install(lic.Text.Trim());
-                    Ui.Notify("Licence installée : " + cabinet + ".");
-                    lic.Text = "";
-                    RefreshData();
-                }
-                catch (Exception ex)
-                {
-                    Ui.Error(this, ex.Message);
-                }
-            };
+            paths.Controls.Add(activate);
+            paths.Controls.Add(fromFile);
+
+            FlowLayoutPanel bar = Ui.Toolbar();
+            bar.Padding = new Padding(0, 10, 0, 0);
             FlatButton buy = FlatButton.PrimaryBtn("Acheter une licence");
-            buy.Visible = AppInfo.BuyUrl.Length > 0;
-            buy.Click += delegate { Shell.Open(AppInfo.BuyUrl); };
+            buy.Name = "settings.license.buy";
+            buy.Visible = PublisherContact.BuyUrl.Length > 0;
+            buy.Click += delegate { Shell.Open(PublisherContact.BuyUrl); };
+            FlatButton support = FlatButton.SecondaryBtn("Contacter le support");
+            support.Name = "settings.license.support";
+            support.Visible = PublisherContact.SupportEmail.Length > 0;
+            support.Click += delegate { Shell.Open("mailto:" + PublisherContact.SupportEmail); };
             FlatButton resetDates = FlatButton.SecondaryBtn("Réinitialiser le suivi de dates…");
             resetDates.Name = "settings.license.resetDates";
             resetDates.Visible = Store.CurrentUser != null && Store.CurrentUser.Role == "gerant";
             resetDates.Click += delegate { PromptResetTrialTracking(); };
-            bar.Controls.Add(install);
-            bar.Controls.Add(fromFile);
             bar.Controls.Add(buy);
+            bar.Controls.Add(support);
             bar.Controls.Add(resetDates);
 
             if (!string.IsNullOrEmpty(LicenseState.SharedClockWarning))
@@ -615,11 +786,11 @@ namespace Etabli
                 Label warn = Ui.Muted(LicenseState.SharedClockWarning);
                 warn.ForeColor = Theme.WarnText;
                 warn.AutoSize = true;
-                Ui.Form(body, status, warn, price, installLbl, lic, bar);
+                Ui.Form(body, stateCap, status, price, pasteLbl, _licBox, paths, warn, bar);
             }
             else
             {
-                Ui.Form(body, status, price, installLbl, lic, bar);
+                Ui.Form(body, stateCap, status, price, pasteLbl, _licBox, paths, bar);
             }
         }
 
@@ -1059,45 +1230,9 @@ namespace Etabli
 
         private void BuildAboutTab()
         {
-            TabPage tp = new TabPage("À propos");
-            tp.BackColor = Theme.Bg;
-            _tabs.TabPages.Add(tp);
-            Panel body = new Panel();
-            body.Dock = DockStyle.Fill;
-            body.Padding = new Padding(24);
-            body.AutoScroll = true;
-            body.BackColor = Theme.Bg;
-            tp.Controls.Add(body);
-
-            Label name = Ui.Caption(AppInfo.ProductName + " " + AppInfo.Version, true, 15f);
-            name.AutoSize = true;
-
-            Label agpl = Ui.Muted("Logiciel libre sous licence AGPL-3.0 (voir le fichier LICENSE). " +
-                "Le code source complet est disponible selon les termes de cette licence.\r\n" +
-                "Logiciel local, hors ligne par défaut : aucune donnée ne quitte votre poste, aucune télémétrie.\r\n" +
-                "Gestion de laboratoire de prothèse dentaire : travaux, production, matériaux et traçabilité, " +
-                "aide à la conformité MDR (déclaration de conformité Annexe XIII), livraisons, facturation, échange signé avec les cabinets.\r\n\r\n" +
-                "Ce logiciel ne traite aucune donnée de sécurité sociale et ne fournit aucune fonction d'analyse médicale. " +
-                "Les mentions légales et la liste exacte de ce qu'il ne fait pas figurent dans la documentation (docs/).");
-            agpl.AutoSize = true;
-            agpl.ForeColor = Theme.Text;
-
-            FlowLayoutPanel bar = Ui.Toolbar();
-            bar.Padding = new Padding(0, 6, 0, 0);
-            FlatButton logBtn = FlatButton.SecondaryBtn("Ouvrir le journal des plantages");
-            logBtn.Click += delegate
-            {
-                try
-                {
-                    string latest = CrashLog.LatestLog();
-                    if (latest == null) { Ui.Notify("Aucun plantage enregistré."); return; }
-                    Shell.Open(latest);
-                }
-                catch (Exception ex) { Ui.Error(this, ex.Message); }
-            };
-            bar.Controls.Add(logBtn);
-
-            Ui.Form(body, name, agpl, bar);
+            // 1.1.0 : §3.5 — contenu déplacé dans src/AboutUi.cs (version, éditeur,
+            // texte complet AGPL-3.0, lien vers les sources, mention Internet).
+            AboutUi.BuildAboutTab(_tabs);
         }
 
         // ---------------- rafraichissement ----------------
@@ -1181,7 +1316,9 @@ namespace Etabli
             if (found.Length > 0 && found[0] is Label)
             {
                 Label l = (Label)found[0];
-                l.Text = "Licence : " + LicenseState.StatusText();
+                // 1.1.0 : §3.3 — état exact en français (essai, courtoisie,
+                // lecture seule, licence active avec date et cabinet).
+                l.Text = LicenseStatusText();
                 l.ForeColor = LicenseState.ReadOnly ? Theme.DangerText : Theme.OkText;
             }
 
@@ -1202,6 +1339,119 @@ namespace Etabli
             }
 
             FillAudit();
+        }
+    }
+
+    // 1.1.0 : §3.3 — dialogue UNIQUE d'entrée en période de courtoisie ou en
+    // lecture seule, réutilisé partout (jamais un dialogue par écran), affiché
+    // une seule fois par session. « Entrer ma licence » ouvre l'onglet Licence ;
+    // le lien discret « Phrase de récupération » couvre le cas d'une horloge
+    // modifiée. Aucun bandeau permanent : l'état reste visible dans la barre
+    // et via les alertes « État du poste ».
+    internal static class LicenseNotice
+    {
+        private static bool _shownThisSession;
+
+        internal static void ResetForTest() { _shownThisSession = false; }
+
+        public static void ShowOnce(IWin32Window owner)
+        {
+            if (_shownThisSession) return;
+            bool grace = LicenseState.Mode == "grace" && !LicenseState.ReadOnly;
+            bool readOnly = LicenseState.ReadOnly || LicenseState.Mode == "readonly";
+            if (!grace && !readOnly) return;
+            _shownThisSession = true;
+            if (Ui.SuppressDialogs) return;
+
+            int n = LicenseState.DaysLeft;
+            string jours = n + (n > 1 ? " jours" : " jour");
+            string title;
+            string message;
+            string alert;
+            if (grace)
+            {
+                title = "Période de courtoisie";
+                if (LicenseState.Current != null)
+                {
+                    message = "Votre licence a expiré. Il reste " + jours + " de courtoisie pour la renouveler.";
+                    alert = "Licence expirée : période de courtoisie, " + jours + " pour renouveler.";
+                }
+                else
+                {
+                    message = "Votre période d'essai est terminée. Il reste " + jours +
+                        " de courtoisie avant le passage en lecture seule.";
+                    alert = "Essai terminé : période de courtoisie, " + jours + " avant la lecture seule.";
+                }
+            }
+            else
+            {
+                title = "Lecture seule";
+                message = "Votre licence n'est plus active. Le logiciel passe en lecture seule : " +
+                    "vos données restent consultables et exportables.";
+                alert = "Licence non active : lecture seule (données consultables et exportables).";
+            }
+            // Alerte visible en permanence dans « État du poste » (mécanisme Store.Alert).
+            Store.Alert(alert);
+
+            Form f = new TvForm();
+            f.Text = title;
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.ShowInTaskbar = false;
+            f.MinimizeBox = false;
+            f.MaximizeBox = false;
+            f.BackColor = Theme.Bg;
+            f.Font = Theme.BodyFont;
+            f.ClientSize = new Size(560, 280);
+
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill;
+            body.Padding = new Padding(20, 14, 20, 8);
+            body.BackColor = Theme.Bg;
+
+            Label title2 = Ui.Caption(title, true, 13f);
+            title2.AutoSize = true;
+            Label msg = Ui.Muted(message);
+            msg.AutoSize = true;
+            msg.ForeColor = Theme.Text;
+
+            LinkLabel recovery = new LinkLabel();
+            recovery.Name = "licensenotice.recovery";
+            recovery.Text = "Phrase de récupération (en cas d'horloge modifiée)";
+            recovery.AutoSize = true;
+            recovery.Font = Theme.SmallFont;
+            recovery.ForeColor = Theme.Muted;
+            recovery.LinkColor = Theme.Muted;
+            recovery.VisitedLinkColor = Theme.Muted;
+            recovery.Padding = new Padding(0, 10, 0, 0);
+            recovery.Click += delegate { SettingsPage.PromptResetTrialTracking(f); };
+
+            Ui.Form(body, title2, msg, recovery);
+
+            FlowLayoutPanel row = new FlowLayoutPanel();
+            row.Dock = DockStyle.Bottom;
+            row.Height = 54;
+            row.FlowDirection = FlowDirection.RightToLeft;
+            row.Padding = new Padding(12, 8, 12, 8);
+            row.BackColor = Theme.Bg;
+            FlatButton enter = FlatButton.PrimaryBtn("Entrer ma licence");
+            enter.Name = "licensenotice.enter";
+            enter.Click += delegate { f.DialogResult = DialogResult.OK; f.Close(); };
+            FlatButton cont = FlatButton.SecondaryBtn(grace ? "Continuer" : "Continuer en lecture seule");
+            cont.Name = "licensenotice.continue";
+            cont.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
+            row.Controls.Add(enter);
+            row.Controls.Add(cont);
+            Ui.Stack(f, body, null, new Control[] { row });
+            f.CancelButton = cont;
+
+            DialogResult r = f.ShowDialog(owner);
+            if (r == DialogResult.OK)
+            {
+                MainForm mf = owner as MainForm;
+                if (mf == null && owner is Control) mf = ((Control)owner).FindForm() as MainForm;
+                if (mf != null) mf.OpenLicenseTab();
+            }
         }
     }
 }

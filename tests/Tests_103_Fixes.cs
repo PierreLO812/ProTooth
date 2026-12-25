@@ -1034,17 +1034,18 @@ namespace Etabli.Tests
         }
 
         // --------------------------------------------------------------
-        // T124 : Version 1.0.4 et workflow CI (4 assets, 3 exécutions, strict DPI).
+        // T124 : Version et workflow CI (3 exécutions, strict DPI).
         // 1.0.4 : version cible mise à jour de 1.0.3 à 1.0.4.
+        // 1.1.0 : version cible mise à jour de 1.0.4 à 1.1.0 (convention du dépôt).
         // --------------------------------------------------------------
         private static void T124VersionAndWorkflow103()
         {
-            CheckEq("1.0.4", AppInfo.Version, "T124 AppInfo.Version == 1.0.4");
+            CheckEq("1.1.0", AppInfo.Version, "T124 AppInfo.Version == 1.1.0"); // 1.1.0
             string repo = FindRepo();
             string asm = File.ReadAllText(Path.Combine(repo, "src", "AssemblyInfo.cs"), Encoding.UTF8);
-            Check(asm.Contains("1.0.4"), "T124 AssemblyInfo.cs contient 1.0.4");
+            Check(asm.Contains("1.1.0"), "T124 AssemblyInfo.cs contient 1.1.0"); // 1.1.0
             string iss = File.ReadAllText(Path.Combine(repo, "installer", "Etabli.iss"), Encoding.UTF8);
-            Check(iss.Contains("1.0.4"), "T124 installer/Etabli.iss contient 1.0.4");
+            Check(iss.Contains("1.1.0"), "T124 installer/Etabli.iss contient 1.1.0"); // 1.1.0
 
             string wf = File.ReadAllText(Path.Combine(repo, ".github", "workflows", "build.yml"), Encoding.UTF8);
             Check(wf.Contains("Etabli.Tests.exe"), "T124 workflow publie Etabli.Tests.exe");

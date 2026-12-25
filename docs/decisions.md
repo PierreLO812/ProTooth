@@ -71,3 +71,20 @@ Les tests d'acceptation (`T01–T54` en v1.0.0, `T55–T80` en v1.0.1, `T81–T1
 ## 6. Hors périmètre
 
 Rappel des exclusions du cahier des charges : aucune interconnexion avec les systèmes de santé (pas de carte Vitale, pas de flux SESAM, pas de FSE), pas de codage LPP ni CCAM, pas de diagnostic automatique, pas de dispositif « certifié MDR ». Établi est un outil d'aide à la conformité : les documents produits (déclaration Annexe XIII, fiche de traçabilité) informent le fabricant mais n'établissent pas la conformité à sa place. Ces exclusions sont volontaires et ne sont pas des limitations techniques à lever en v1.1.
+
+## 7. Décisions v1.1.0 — règle horloge multi-postes (§3.1)
+
+Le défaut corrigé : en 1.0.4, un poste qui rouvre le lundi (J+3) après une dernière écriture d'un autre poste le vendredi (J+0) était bloqué « Horloge en avance - lecture seule », car la seule condition était `horloge > autrePoste + 2 j`. Or une date passée d'un autre poste ne prouve aucune avance : c'est une absence réelle (week-end, congés).
+
+**Règle retenue (la plus simple qui satisfait les cinq cas du cahier des charges) :**
+
+1. **Nouvelle constante `InterStationAheadDays = 7`** (la tolérance de jitter `MaxForwardJumpDays = 2` est conservée pour les sauts de un ou deux jours). Un poste n'est « en avance » que si les trois conditions sont réunies :
+   - un autre poste a une écriture fiable (`TrustedClock`/`StationClocks`) ;
+   - ce poste n'a **aucune ancre locale plausible** (jamais passé sur cette base, ou ancres marquées `|SUSPECT`) : un poste avec historique local n'est jamais bloqué par une date passée ;
+   - son horloge dépasse la dernière écriture de l'autre poste de **plus de 7 jours**.
+   Un poste neuf qui rejoint le lundi (J+3) est donc admis ; un poste neuf qui surgit à J+10 ou J+30 d'une base gelée à J0 reste bloqué (comportement N1 voulu, couvert par T111, T112, T126, T130), et un falsificateur qui supprime ses ancres locales ne regagne pas l'écriture (T132).
+2. **Consensus anti-empoisonnement** : une ancre partagée située dans le futur de l'horloge locale est écartée du consensus « aujourd'hui » (alerte seulement, jamais de rallonge) ; une ancre locale future n'est plausible que si les données partagées la corroborent (± `MaxForwardJumpDays`). Ainsi le poste fautif remis à l'heure repart normalement sans rallonge, et un poste sain ne consomme jamais une date future écrite par un poste en avance.
+3. **Cas du poste fautif seul en premier (cas 5)** : le poste sain qui ouvre une base initialisée à une date future reste en lecture seule avec une alerte claire (vérifier les dates Windows des postes ou utiliser la phrase de récupération), et `ResetTrialTracking` **nettoie** la date future (clampage à la date du jour si le début d'essai lu est dans le futur, au lieu du refus « horloge antérieure au début d'essai » de la 1.0.4) : écriture rétablie dans la même session, données intactes, horloges de postes fausses purgées. Une fois le poste fautif remis à l'heure, les deux postes repartent normalement.
+4. **Limite documentée** : un poste dont l'horloge dérive sans discontinuité et dont l'historique local reste cohérent n'est pas détectable par les dates seules ; les garde-fous sont le refus d'écriture partagée au-delà de la tolérance inter-postes, les alertes « en retard », et l'expiration de l'essai au bout de 14 + 15 jours.
+
+Tests : T131 (vendredi → lundi J+3, J+10, J+30 sans blocage, poste neuf admis), T132 (N1 ×4, empoisonnement cas 5 et récupération, M5, essai épuisé insensible à l'horloge). Non-régressions : T111, T112, T113, T114, T125, T126, T127, T130.

@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 1.1.0 — 25/12/2026
+
+Version 1.1.0 : programme d'installation Windows officiel, écran de licence clarifié, sauvegardes enrichies, et correction d'un faux blocage en multi-postes pendant l'essai.
+
+### Corrigé
+
+- **Faux blocage « Horloge en avance » le lundi en multi-postes pendant l'essai** : ce défaut existait en 1.0.4. Un poste qui rouvrait le lundi après une dernière utilisation le vendredi (par exemple) était bloqué à tort en lecture seule avec le message « Horloge en avance », alors que son horloge était parfaitement à l'heure. Le temps simplement écoulé sans activité ne déclenche plus ce blocage, ni à 3, 10 ou 30 jours d'écart. **Une vraie avance d'horloge d'un poste reste détectée et bloquée** : le poste passe en lecture seule et le message invite à vérifier la date Windows des postes ; le gérant dispose aussi de la phrase de récupération pour rétablir la situation sans perdre de données.
+- **Ouverture des bases 1.0.0 à 1.0.4 sans perte** : un dossier de données créé avec une version 1.0.0 à 1.0.4 s'ouvre en 1.1.0 à l'identique ; une sauvegarde de sécurité est créée automatiquement avant la migration.
+- **Exactitude des montants au centime près** : les calculs de factures, d'avoirs et d'écritures comptables (export FEC) ont été vérifiés au centime près : la somme des lignes, le total du document et les écritures comptables coïncident exactement, y compris avec remises, règlements partiels et avoirs.
+
+### Ajouté
+
+- **Programme d'installation Windows** (`Etabli-Setup-1.1.0.exe`) : installation en un clic, sans droits administrateur, construite et vérifiée avant publication. La mise à niveau se fait **sur place, sans perte** (données, dossier choisi et raccourcis conservés) ; **la désinstallation ne supprime jamais vos données** — un message de fin le rappelle.
+- **Écran Paramètres › Licence** : état exact et permanent de l'essai (« Essai : N jours restants », « Période de courtoisie : N jours », « Lecture seule — vos données restent consultables et exportables », ou « Licence active jusqu'au jj/mm/aaaa »), deux façons d'activer un fichier de licence (coller son contenu ou importer le fichier `.etlic`), et les coordonnées de l'éditeur (support).
+- **Paramètres › Sauvegardes** : « Sauvegarder maintenant », « Restaurer… » avec confirmation tapée (une sauvegarde de sécurité de l'état actuel est créée avant toute restauration), et « Exporter une sauvegarde vers… » pour copier une sauvegarde sur une clé USB ou un disque externe.
+- **Déclaration de conformité** : la signature reste refusée si un champ obligatoire manque, et le message liste désormais exactement les champs manquants (par exemple patient, prescripteur, description du dispositif, numéro de lot d'un matériau).
+- **Onglet « À propos »** : version, éditeur, licence AGPL-3.0 avec le texte complet, lien vers le code source, et mention « aucune donnée n'est envoyée sur Internet ».
+
 ## 1.0.4 — 20/12/2026
 
 Correctif critique du blocage après absence réelle (§3.1), sortie de secours en session courante (§3.2), affichage réel des alertes (§3.3), verrouillage strict au login et format du sélecteur mensuel (§3.4).

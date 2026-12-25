@@ -543,71 +543,8 @@ namespace Etabli
             return sb.ToString();
         }
 
-        // Export FEC : format regulatoire a 18 colonnes, JournalCode=VT,
-        // separateur tabulation, UTF-8 (avec BOM a l'enregistrement).
-        // Equilibre debit/credit par ecriture. Avoirs inverses (C 411 / D 701 / D 445710).
-        // Intervalle inclusif sur les deux bornes (from.Date <= d <= to.Date).
-        // "Genere a partir des factures du logiciel, a controler avec votre comptable."
-        public static string ExportFec(DateTime from, DateTime to)
-        {
-            EnsureClientCodes();
-            System.Globalization.CultureInfo fr = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("JournalCode\tJournalLib\tEcritureNum\tEcritureDate\tCompteNum\tCompteLib\tCompAuxNum\tCompAuxLib\tPieceRef\tPieceDate\tEcritureLib\tDebit\tCredit\tEcritureLet\tDateLet\tValidDate\tMontantdevise\tIdevise");
-            int ecriture = 0;
-            foreach (Facture f in Data.Factures.Where(x => x.Statut == "emise")
-                .OrderBy(x => x.DateEmission)
-                .ThenBy(x => x.EmiseUtc ?? "")
-                .ThenBy(x => x.TypeFacture == "avoir" ? 1 : 0)
-                .ThenBy(x => x.Numero))
-            {
-                DateTime d;
-                if (!DateTime.TryParseExact(f.DateEmission, "yyyy-MM-dd",
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out d)) continue;
-                if (d.Date < from.Date || d.Date > to.Date) continue;
-                if (f.TotalTtc == 0) continue;
-                ecriture++;
-                bool isAvoir = (f.TypeFacture == "avoir");
-                string num = ecriture.ToString("00000", System.Globalization.CultureInfo.InvariantCulture);
-                string cname = ClientName(f.ClientId);
-                string ccode = ClientCode(f.ClientId);
-                if (string.IsNullOrEmpty(ccode)) ccode = "C00000";
-                string lib = (isAvoir ? "Avoir " : "Facture ") + f.Numero + " " + cname;
-                string dd = f.DateEmission.Replace("-", "");
-                string ttcS = (f.TotalTtc / 100m).ToString("0.00", fr);
-                string htS = (f.TotalHt / 100m).ToString("0.00", fr);
-                string tvaS = (f.TotalTva / 100m).ToString("0.00", fr);
-
-                if (!isAvoir)
-                {
-                    // facture : D 411000 TTC / C 701000 HT / C 445710 TVA
-                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t411000\tClients\t" + ccode + "\t" +
-                        cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t" + ttcS + "\t0,00\t\t\t" + dd + "\t\t");
-                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t701000\tVentes de produits\t" + ccode + "\t" +
-                        cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t0,00\t" + htS + "\t\t\t" + dd + "\t\t");
-                    if (f.TotalTva != 0)
-                    {
-                        sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t445710\tTVA collectée\t" + ccode + "\t" +
-                            cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t0,00\t" + tvaS + "\t\t\t" + dd + "\t\t");
-                    }
-                }
-                else
-                {
-                    // avoir : C 411000 TTC / D 701000 HT / D 445710 TVA
-                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t411000\tClients\t" + ccode + "\t" +
-                        cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t0,00\t" + ttcS + "\t\t\t" + dd + "\t\t");
-                    sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t701000\tVentes de produits\t" + ccode + "\t" +
-                        cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t" + htS + "\t0,00\t\t\t" + dd + "\t\t");
-                    if (f.TotalTva != 0)
-                    {
-                        sb.AppendLine("VT\tVentes\t" + num + "\t" + dd + "\t445710\tTVA collectée\t" + ccode + "\t" +
-                            cname + "\t" + f.Numero + "\t" + dd + "\t" + lib + "\t" + tvaS + "\t0,00\t\t\t" + dd + "\t\t");
-                    }
-                }
-            }
-            return sb.ToString();
-        }
+        // Export FEC : deplace en 1.1.0 vers src/Fec.cs (Store.ExportFec),
+        // 18 colonnes, equilibre debit/credit verifie avant export.
 
         // Archive mensuelle des factures (PDF + CSV) : exports\factures-AAAA-MM.zip
         public static byte[] ExportInvoicesZip(string periode)
