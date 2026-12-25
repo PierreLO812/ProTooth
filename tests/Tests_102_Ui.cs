@@ -966,6 +966,8 @@ namespace Etabli.Tests
                 "T110 CHANGELOG.md contient toujours la section 1.0.3");
             Check(Regex.IsMatch(changelog, @"^##\s+1\.0\.4\b", RegexOptions.Multiline),
                 "T110 CHANGELOG.md contient la section 1.0.4");
+            Check(Regex.IsMatch(changelog, @"^##\s+1\.1\.0\b", RegexOptions.Multiline),
+                "T110 CHANGELOG.md contient la section 1.1.0"); // 1.1.0
             Check(File.Exists(Path.Combine(repo, "docs", "qa-screens", "index.md")),
                 "T110 docs/qa-screens/index.md present");
             Check(Directory.Exists(Path.Combine(repo, "docs", "qa-screens", "1.0.4")),

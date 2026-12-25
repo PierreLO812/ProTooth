@@ -41,14 +41,15 @@ namespace Etabli.Tests
                 "T80 installer/Etabli.iss OutputBaseFilename derive de {#AppVersion}");
 
             string readme = File.ReadAllText(Path.Combine(repo, "README.md"), Encoding.UTF8);
-            Check(Regex.IsMatch(readme, "Version\\s*:\\s*\\*\\*1\\.0\\.4\\*\\*"),
-                "T80 README.md affiche Version : **1.0.4**");
-            Check(Regex.IsMatch(readme, "releases/tag/v1\\.0\\.4"),
-                "T80 README.md pointe vers v1.0.4");
+            // 1.1.0 : version cible passee de 1.0.4 a 1.1.0
+            Check(Regex.IsMatch(readme, "Version\\s*:\\s*\\*\\*1\\.1\\.0\\*\\*"),
+                "T80 README.md affiche Version : **1.1.0**");
+            Check(Regex.IsMatch(readme, "releases/tag/v1\\.1\\.0"),
+                "T80 README.md pointe vers v1.1.0");
 
             string changelog = File.ReadAllText(Path.Combine(repo, "CHANGELOG.md"), Encoding.UTF8);
-            Check(Regex.IsMatch(changelog, "^##\\s+1\\.0\\.4\\s+", RegexOptions.Multiline),
-                "T80 CHANGELOG.md contient la section ## 1.0.4");
+            Check(Regex.IsMatch(changelog, "^##\\s+1\\.1\\.0\\s+", RegexOptions.Multiline),
+                "T80 CHANGELOG.md contient la section ## 1.1.0"); // 1.1.0
 
             // 2. Scripts tools\*.ps1 : smoke-ui.ps1 present, anciens supprimes, 0 API interdite
             string toolsDir = Path.Combine(repo, "tools");
